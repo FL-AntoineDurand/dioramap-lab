@@ -95,6 +95,9 @@
       }
     },
     {
+      "step": "v7-close-shape"
+    },
+    {
       "step": "v7-score-intrinsic"
     },
     {

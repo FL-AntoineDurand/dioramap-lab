@@ -15,7 +15,8 @@ python3 tests/roof-truth/bench.py --bin build/dioramap-processor --out /tmp/roof
 ```
 
 The second command prints one line per house, compares it with `baseline.json`, exits
-with 1 if a house lost more than one point, and writes to `--out`:
+with 1 if a house lost more than one point, is no longer closed, or has more surfaces that
+cross, and writes to `--out`:
 
 - `models.png`: laser points, true shape and model side by side. Look at it: it is the
   quickest way to see what a score means.
@@ -33,6 +34,9 @@ with `--save-baseline` and commit `baseline.json` with it.
 | missing | true surface with no model surface near it |
 | extra | model surface with no true surface near it, or doubled |
 | worst corner | largest distance from a model roof corner to a true roof edge |
+| open | length of edges that do not join exactly two faces. 0 means the model is watertight |
+| crossing | length along which two surfaces cut through each other |
+| volume | model volume against the true volume, for closed models |
 
 "Near" is 0.30 m for roofs and 0.50 m for walls, with normals within 25°. Every part of
 the delivered outline counts, unlike in the `model-score` artifacts, which only look at
@@ -41,6 +45,10 @@ still gives 87.5.
 
 `--self-test` proves the numbers react: the exact shape must score 100, and halved,
 enlarged, shifted, missing or doubled surfaces must all lose points on every house.
+
+Overhangs stick out of the closed shape: they count as roof area and for crossings, not for
+open edges or volume. An overhang the laser gives no clue about changes the volume a lot and
+the scores very little (`gable-wide-eaves`).
 
 ## The houses
 

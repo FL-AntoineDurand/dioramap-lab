@@ -33,6 +33,7 @@ Internal names used throughout the code, docs and journal.
 | **regularize** | Outline regularization (`v7-boundary-regularize`): snapping, corner insertion, compactness gate. |
 | **D.0 … D.8** | Numbered sub-stages of the boundary/regularize chain, as named in the step docs (`*.doc.json`) and journal entries. |
 | **wall detect** | Building the walls under the roof outlines, behind the eave overhang (`v7-wall-detect`). |
+| **close shape** | Joining roofs, walls and floor into one closed shape (`v7-close-shape`). Overhangs stay separate faces. |
 | **intrinsic score** | Ground-truth-free model-quality score (`v7-score-intrinsic*`). |
 | **dahouet** | The most-studied real test building (`data/test-cases/real-22186-dahouet-502*`). *bldgonly* = the per-building extract subset. |
 

@@ -10,9 +10,9 @@ import numpy as np
 
 from surface import Flat
 
-PLANES, CORNERS, PATHS = 0x01, 0x06, 0x0B
+PLANES, CORNERS, PATHS, HOLES = 0x01, 0x06, 0x0B, 0x13
 KINDS = {0: "roof", 1: "roof", 2: "wall", 3: "ground"}   # rg_plane_type_t; 0 = unclassified
-REJECTED = 0x0001
+REJECTED, OVERHANG = 0x0001, 0x0020
 
 
 def inline_items(buf):
@@ -29,7 +29,7 @@ def inline_items(buf):
 
 
 def read_flats(path):
-    """All live roof and wall polygons of the artifact, as Flat objects."""
+    """All live polygons of the artifact (roofs, walls, floor), as Flat objects."""
     out = []
     for blob in inline_items(open(path, "rb").read()):
         if len(blob) < 32:
@@ -45,12 +45,16 @@ def read_flats(path):
         for r in inline_items(section[PLANES]):
             pid, flags = struct.unpack_from("<IH", r, 0)
             if not flags & REJECTED:
-                planes[pid] = KINDS[r[128]]
+                planes[pid] = KINDS[r[128]], bool(flags & OVERHANG)
         corners = {struct.unpack_from("<I", r, 0)[0]: struct.unpack_from("<3d", r, 8)
                    for r in inline_items(section.get(CORNERS, b"\0" * 8))}
-        for r in inline_items(section.get(PATHS, b"\0" * 8)):
-            pid, n = struct.unpack_from("<II", r, 0)
-            ids = struct.unpack_from(f"<{n}I", r, 8)
-            if n >= 3 and planes.get(pid) in ("roof", "wall"):
-                out.append(Flat(planes[pid], np.array([corners[i] for i in ids])))
+        rings = {PATHS: [], HOLES: []}
+        for part, found in rings.items():
+            for r in inline_items(section.get(part, b"\0" * 8)):
+                pid, n = struct.unpack_from("<II", r, 0)
+                if n >= 3 and pid in planes:
+                    found.append((pid, np.array([corners[i] for i in struct.unpack_from(f"<{n}I", r, 8)])))
+        for pid, outer in rings[PATHS]:
+            kind, overhang = planes[pid]
+            out.append(Flat(kind, outer, [h for p, h in rings[HOLES] if p == pid], overhang))
     return out

@@ -1,0 +1,1407 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+// v7-close-shape — algorithm impl. See the header for the method.
+
+#define _POSIX_C_SOURCE 200809L
+
+#include "v7-close-shape-impl.h"
+#include "v3/safe_alloc.h"
+#include "v7-plan-cells.h"
+#include "v7-polygon-primitives.h"
+#include "v7-roof-graph-format.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MARGIN_M        2.0    // empty border around the building
+#define EAVE_MAX_M      1.7    // a roof edge at most this far outside a wall is its eave
+#define GAP_M           0.60   // gaps between outlines up to this width are filled
+#define NEAR_M          0.50   // two roofs this close in plan can meet
+#define MIN_EDGE_M      0.50   // shorter outline edges do not get a line of their own
+#define LONG_EDGE_M     1.5    // shorter edges must be parallel or square to a longer one
+#define NARROW_M        0.35   // thinner roof outlines are noise between two real roofs
+#define STEP_MIN_M      0.30   // height difference that makes one roof lie over another
+#define SAME_HEIGHT_M   0.05   // heights this close at one plan vertex become one corner
+#define CLEAR_M         0.5    // height error that counts as fully wrong
+#define WALL_COST       0.2    // cost of 1 m² of wall, against 1 m² of roof in the wrong place
+#define SLIVER_M2       0.005
+#define WELD_M          0.05   // corners joined by a shorter edge become one
+#define SLIVER_WIDTH_M  0.06
+#define SPECK_ROOF_M2   0.30   // smaller roof pieces go to their neighbour
+#define SPECK_SHAPE_M2  1.0    // smaller buildings are dropped
+#define SPECK_HOLE_M2   3.0    // smaller courtyards are filled
+#define FLAT_M          0.01   // a corner this close to the line between its neighbours is dropped
+#define ON_LINE_M       5e-4
+#define NOTHING         (-1)
+
+typedef struct roof {
+    const v7_cs_plane_t* plane;
+    int     source;
+    double *u, *v;      // outline in plan
+    int*    edge_wall;  // wall under each edge i→i+1, or -1
+    int     n;
+    double  lo[2], hi[2];
+    double  px, py, p0; // height = px*x + py*y + p0
+    int     block;      // first roof of the block of touching roofs this one is in
+    double  floor[3];   // what that block stands on: height = f0*x + f1*y + f2
+} roof_t;
+
+typedef struct wall {
+    int    source, roof;            // input plane, and the roof whose edge carries it
+    double ax, ay, tx, ty, nx, ny;  // start, direction, outward normal in plan
+    double len;
+    double bottom[2][3];
+} wall_t;
+
+typedef struct shape {
+    roof_t* roofs;  int n_roofs;
+    wall_t* walls;  int n_walls;
+    v7_pc_line_t* lines; int n_lines, cap_lines;
+    v7_pc_cells_t cells;
+    double*  body;          // per cell and roof, then nothing: area in favour (n_roofs + 1 columns)
+    double*  eave;          // per cell and roof: area under the overhang of that roof
+    int*     label;         // per cell: roof index or NOTHING
+    uint8_t* over;          // per cell and roof: covered by the overhang of that roof
+} shape_t;
+
+static double roof_z(const roof_t* r, double x, double y) { return r->px * x + r->py * y + r->p0; }
+static double floor_z(const roof_t* r, double x, double y) { return r->floor[0] * x + r->floor[1] * y + r->floor[2]; }
+
+static bool covers(const roof_t* r, double x, double y) {
+    return x >= r->lo[0] && x <= r->hi[0] && y >= r->lo[1] && y <= r->hi[1] &&
+           v7_pt_in_poly(x, y, r->u, r->v, r->n);
+}
+
+static double plan_dist(const roof_t* r, double x, double y) {
+    return covers(r, x, y) ? 0.0 : v7_pt_edge_dist(x, y, r->u, r->v, r->n);
+}
+
+// ── Reading the polygons ──────────────────────────────────────────
+
+static int add_roof(shape_t* s, const v7_cs_plane_t* planes, int source, const v7_cs_polygon_t* poly) {
+    const v7_cs_plane_t* p = &planes[source];
+    if (fabs(p->normal[2]) < 0.05) return 0;
+    roof_t* r = &s->roofs[s->n_roofs];
+    r->u = (double*)safe_malloc_array(poly->n_points, sizeof(double));
+    r->v = (double*)safe_malloc_array(poly->n_points, sizeof(double));
+    r->edge_wall = (int*)safe_malloc_array(poly->n_points, sizeof(int));
+    s->n_roofs++;
+    if (!r->u || !r->v || !r->edge_wall) return -1;
+    r->plane = p;
+    r->source = source;
+    r->n = (int)poly->n_points;
+    r->px = -p->normal[0] / p->normal[2];
+    r->py = -p->normal[1] / p->normal[2];
+    r->p0 = -p->d / p->normal[2];
+    r->lo[0] = r->lo[1] = INFINITY;
+    r->hi[0] = r->hi[1] = -INFINITY;
+    double area2 = 0.0, rim = 0.0;
+    for (int i = 0; i < r->n; i++) {
+        const double *a = poly->points + 3 * i, *b = poly->points + 3 * ((i + 1) % r->n);
+        r->u[i] = a[0];
+        r->v[i] = a[1];
+        area2 += a[0] * b[1] - b[0] * a[1];
+        rim += hypot(b[0] - a[0], b[1] - a[1]);
+        for (int k = 0; k < 2; k++) {
+            r->lo[k] = fmin(r->lo[k], a[k]);
+            r->hi[k] = fmax(r->hi[k], a[k]);
+        }
+    }
+    if (fabs(area2) < NARROW_M * rim) {
+        free(r->u); free(r->v); free(r->edge_wall);
+        memset(r, 0, sizeof(*r));
+        s->n_roofs--;
+        return 0;
+    }
+    for (int i = 0, j = r->n - 1; area2 < 0.0 && i < j; i++, j--) {
+        double t = r->u[i]; r->u[i] = r->u[j]; r->u[j] = t;
+        t = r->v[i]; r->v[i] = r->v[j]; r->v[j] = t;
+    }
+    return 0;
+}
+
+// Walls come from v7-wall-detect as top_a, top_b, bottom_b, bottom_a, with the
+// outside on the left of a→b in plan.
+static void add_wall(shape_t* s, int source, const v7_cs_polygon_t* poly) {
+    if (poly->n_points != 4) return;
+    const double *a = poly->points, *b = a + 3;
+    wall_t w = {.source = source, .roof = -1, .ax = a[0], .ay = a[1]};
+    w.len = hypot(b[0] - a[0], b[1] - a[1]);
+    if (w.len < 1e-3) return;
+    w.tx = (b[0] - a[0]) / w.len;
+    w.ty = (b[1] - a[1]) / w.len;
+    w.nx = -w.ty;
+    w.ny = w.tx;
+    memcpy(w.bottom[0], a + 6, sizeof(w.bottom[0]));
+    memcpy(w.bottom[1], a + 9, sizeof(w.bottom[1]));
+    double best = 0.05;
+    for (int i = 0; i < s->n_roofs; i++) {
+        const roof_t* r = &s->roofs[i];
+        if (plan_dist(r, 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])) > NEAR_M) continue;
+        const double off = fmax(fabs(roof_z(r, a[0], a[1]) - a[2]), fabs(roof_z(r, b[0], b[1]) - b[2]));
+        if (off < best) { best = off; w.roof = i; }
+    }
+    if (w.roof >= 0) s->walls[s->n_walls++] = w;
+}
+
+static int find_root(int* parent, int i) {
+    while (parent[i] != i) i = parent[i] = parent[parent[i]];
+    return i;
+}
+
+// Roofs that touch or nearly touch in plan belong to one block, which has one floor.
+static int find_blocks(shape_t* s) {
+    int* parent = (int*)safe_malloc_array((size_t)s->n_roofs, sizeof(int));
+    if (!parent) return -1;
+    for (int i = 0; i < s->n_roofs; i++) parent[i] = i;
+    for (int i = 0; i < s->n_roofs; i++)
+        for (int j = 0; j < s->n_roofs; j++) {
+            const roof_t *r = &s->roofs[i], *q = &s->roofs[j];
+            for (int k = 0; k < r->n && find_root(parent, i) != find_root(parent, j); k++)
+                if (plan_dist(q, r->u[k], r->v[k]) < EAVE_MAX_M) parent[find_root(parent, j)] = find_root(parent, i);
+        }
+    for (int i = 0; i < s->n_roofs; i++) s->roofs[i].block = find_root(parent, i);
+    free(parent);
+    return 0;
+}
+
+// The floor of a block is the ground plane most of its walls stand on, else
+// level at its lowest wall.
+static void find_floor(shape_t* s, int block, const v7_cs_plane_t* planes, size_t n_planes) {
+    double floor[3] = {0, 0, INFINITY};
+#define OF_BLOCK(wall) (s->roofs[s->walls[wall].roof].block == block)
+    for (int i = 0; i < s->n_roofs; i++)
+        for (int k = 0; k < s->roofs[i].n && s->roofs[i].block == block; k++)
+            floor[2] = fmin(floor[2], roof_z(&s->roofs[i], s->roofs[i].u[k], s->roofs[i].v[k]) - 1.0);
+    for (int i = 0; i < s->n_walls; i++)
+        if (OF_BLOCK(i)) floor[2] = fmin(floor[2], fmin(s->walls[i].bottom[0][2], s->walls[i].bottom[1][2]));
+    int most = 0;
+    for (size_t g = 0; g < n_planes; g++) {
+        const v7_cs_plane_t* p = &planes[g];
+        if (p->type != RG_PLANE_TYPE_GROUND || fabs(p->normal[2]) < 0.5) continue;
+        int n = 0;
+        for (int i = 0; i < s->n_walls; i++)
+            for (int k = 0; k < 2 && OF_BLOCK(i); k++) {
+                const double* q = s->walls[i].bottom[k];
+                n += fabs((p->normal[0] * q[0] + p->normal[1] * q[1] + p->d) / p->normal[2] + q[2]) < 0.02;
+            }
+        if (n > most) {
+            most = n;
+            for (int k = 0; k < 2; k++) floor[k] = -p->normal[k] / p->normal[2];
+            floor[2] = -p->d / p->normal[2];
+        }
+    }
+#undef OF_BLOCK
+    for (int i = 0; i < s->n_roofs; i++)
+        if (s->roofs[i].block == block) memcpy(s->roofs[i].floor, floor, sizeof(floor));
+}
+
+// ── Lines ─────────────────────────────────────────────────────────
+
+// True when a line already runs along the segment, within `tol`.
+static bool has_line(const shape_t* s, int from, double x0, double y0, double x1, double y1, double tol) {
+    const double len = hypot(x1 - x0, y1 - y0);
+    for (int i = from; i < s->n_lines; i++) {
+        const v7_pc_line_t* l = &s->lines[i];
+        if (fabs(l->a * x0 + l->b * y0 - l->c) > tol || fabs(l->a * x1 + l->b * y1 - l->c) > tol) continue;
+        if (fabs(l->a * (x1 - x0) + l->b * (y1 - y0)) < 0.17 * len) return true;
+    }
+    return false;
+}
+
+static int add_line(shape_t* s, double a, double b, double c) {
+    if (s->n_lines == s->cap_lines) {
+        const int cap = s->cap_lines ? 2 * s->cap_lines : 64;
+        v7_pc_line_t* n = (v7_pc_line_t*)safe_realloc_array(s->lines, (size_t)cap, sizeof(*n));
+        if (!n) return -1;
+        s->lines = n;
+        s->cap_lines = cap;
+    }
+    s->lines[s->n_lines++] = (v7_pc_line_t){a, b, c};
+    return 0;
+}
+
+// Where the planes of two roofs meet, if that is near both outlines.
+static int add_crease(shape_t* s, const roof_t* r, const roof_t* q) {
+    for (int k = 0; k < 2; k++)
+        if (r->lo[k] > q->hi[k] + NEAR_M || q->lo[k] > r->hi[k] + NEAR_M) return 0;
+    double a = r->px - q->px, b = r->py - q->py, c = q->p0 - r->p0;
+    const double n = hypot(a, b);
+    if (n < 0.02) return 0;
+    a /= n; b /= n; c /= n;
+    const double mx = 0.5 * (r->lo[0] + r->hi[0]), my = 0.5 * (r->lo[1] + r->hi[1]);
+    const double reach = 0.5 * hypot(r->hi[0] - r->lo[0], r->hi[1] - r->lo[1]) + NEAR_M;
+    const double off = a * mx + b * my - c;
+    if (fabs(off) > reach) return 0;
+    int run = 0;
+    for (double t = -reach; t <= reach; t += 0.1) {
+        const double x = mx - off * a - t * b, y = my - off * b + t * a;
+        run = plan_dist(r, x, y) < NEAR_M && plan_dist(q, x, y) < NEAR_M ? run + 1 : 0;
+        if (run >= 5) return add_line(s, a, b, c);
+    }
+    return 0;
+}
+
+// The wall under edge i of roof r, or -1.
+static int wall_of_edge(const shape_t* s, int r, int i) {
+    const roof_t* f = &s->roofs[r];
+    const int j = (i + 1) % f->n;
+    const double len = hypot(f->u[j] - f->u[i], f->v[j] - f->v[i]);
+    if (len < 1e-6) return -1;
+    const double nx = (f->v[j] - f->v[i]) / len, ny = -(f->u[j] - f->u[i]) / len;
+    const double mx = 0.5 * (f->u[i] + f->u[j]), my = 0.5 * (f->v[i] + f->v[j]);
+    for (int k = 0; k < s->n_walls; k++) {
+        const wall_t* w = &s->walls[k];
+        if (w->roof != r || w->nx * nx + w->ny * ny < 0.98) continue;
+        const double off = (mx - w->ax) * w->nx + (my - w->ay) * w->ny;
+        const double t = (mx - w->ax) * w->tx + (my - w->ay) * w->ty;
+        if (off > -0.25 && off < EAVE_MAX_M && t > -0.5 * len && t < w->len + 0.5 * len) return k;
+    }
+    return -1;
+}
+
+// Laser outlines often cut a corner off. A short edge at an odd angle is taken
+// for such a cut, and gets no line.
+static bool odd_angle(const shape_t* s, double tx, double ty) {
+    for (int i = 0; i < s->n_lines; i++) {
+        const double c = fabs(s->lines[i].a * tx + s->lines[i].b * ty);
+        if (c < 0.1 || c > 0.995) return false;
+    }
+    return true;
+}
+
+typedef struct segment { double x0, y0, x1, y1, len; } segment_t;
+
+static int cmp_longest(const void* a, const void* b) {
+    const double x = ((const segment_t*)a)->len, y = ((const segment_t*)b)->len;
+    return (x < y) - (x > y);
+}
+
+// Add a line per segment, longest first, unless one is there already.
+static int add_segments(shape_t* s, segment_t* g, int n, double tol) {
+    qsort(g, (size_t)n, sizeof(*g), cmp_longest);
+    for (int i = 0; i < n; i++) {
+        if (g[i].len < LONG_EDGE_M && s->n_lines &&
+            odd_angle(s, (g[i].x1 - g[i].x0) / g[i].len, (g[i].y1 - g[i].y0) / g[i].len)) continue;
+        if (has_line(s, 0, g[i].x0, g[i].y0, g[i].x1, g[i].y1, tol)) continue;
+        const double a = (g[i].y1 - g[i].y0) / g[i].len, b = -(g[i].x1 - g[i].x0) / g[i].len;
+        if (add_line(s, a, b, a * 0.5 * (g[i].x0 + g[i].x1) + b * 0.5 * (g[i].y0 + g[i].y1)) != 0) return -1;
+    }
+    return 0;
+}
+
+static int find_lines(shape_t* s) {
+    int n_edges = 0, rc = -1;
+    for (int i = 0; i < s->n_roofs; i++) n_edges += s->roofs[i].n;
+    segment_t* seg = (segment_t*)safe_malloc_array((size_t)(n_edges + s->n_walls + 1), sizeof(*seg));
+    if (!seg) return -1;
+    for (int i = 0; i < s->n_roofs; i++)
+        for (int j = i + 1; j < s->n_roofs; j++)
+            if (add_crease(s, &s->roofs[i], &s->roofs[j]) != 0) goto done;
+    int n = 0;
+    for (int i = 0; i < s->n_walls; i++) {
+        const wall_t* w = &s->walls[i];
+        seg[n++] = (segment_t){w->ax, w->ay, w->ax + w->len * w->tx, w->ay + w->len * w->ty, w->len};
+    }
+    if (add_segments(s, seg, n, 0.12) != 0) goto done;
+    for (int eaves = 1; eaves >= 0; eaves--) {
+        n = 0;
+        for (int r = 0; r < s->n_roofs; r++) {
+            const roof_t* f = &s->roofs[r];
+            for (int i = 0; i < f->n; i++) {
+                const int j = (i + 1) % f->n;
+                const double len = hypot(f->u[j] - f->u[i], f->v[j] - f->v[i]);
+                if (len >= MIN_EDGE_M && (f->edge_wall[i] >= 0) == eaves)
+                    seg[n++] = (segment_t){f->u[i], f->v[i], f->u[j], f->v[j], len};
+            }
+        }
+        if (add_segments(s, seg, n, eaves ? 0.10 : GAP_M) != 0) goto done;
+    }
+    rc = 0;
+done:
+    free(seg);
+    return rc;
+}
+
+// ── Which roof covers what ────────────────────────────────────────
+
+// True where roof r has run past one of its walls: straight on, away from the
+// wall, the roof ends within reach of an eave, and not at a wall further out.
+static bool past_wall(const shape_t* s, int roof, double x, double y) {
+    const roof_t* f = &s->roofs[roof];
+    for (int k = 0; k < s->n_walls; k++) {
+        const wall_t* w = &s->walls[k];
+        if (w->roof != roof) continue;
+        const double off = (x - w->ax) * w->nx + (y - w->ay) * w->ny;
+        const double t = (x - w->ax) * w->tx + (y - w->ay) * w->ty;
+        if (off <= 0.0 || off >= EAVE_MAX_M || t < -EAVE_MAX_M || t > w->len + EAVE_MAX_M) continue;
+        double end = INFINITY;
+        int edge = -1;
+        for (int i = 0; i < f->n; i++) {
+            const int j = (i + 1) % f->n;
+            const double si = (f->u[i] - x) * w->tx + (f->v[i] - y) * w->ty;
+            const double sj = (f->u[j] - x) * w->tx + (f->v[j] - y) * w->ty;
+            if ((si > 0.0) == (sj > 0.0)) continue;
+            const double di = (f->u[i] - x) * w->nx + (f->v[i] - y) * w->ny;
+            const double dj = (f->u[j] - x) * w->nx + (f->v[j] - y) * w->ny;
+            const double d = di + si / (si - sj) * (dj - di);
+            if (d > 0.0 && d < end) { end = d; edge = i; }
+        }
+        if (off + end > EAVE_MAX_M) continue;
+        const int other = f->edge_wall[edge];
+        if (other >= 0 && other != k && s->walls[other].nx * w->nx + s->walls[other].ny * w->ny > 0.98 &&
+            (s->walls[other].ax - w->ax) * w->nx + (s->walls[other].ay - w->ay) * w->ny > 0.15) continue;
+        return true;
+    }
+    return false;
+}
+
+// True when some roof other than r starts within `reach` of a point, going (dx, dy).
+static bool roof_ahead(const shape_t* s, int r, double x, double y, double dx, double dy, double reach) {
+    for (double t = reach; t > 0.0; t -= 0.1)
+        for (int q = 0; q < s->n_roofs; q++)
+            if (q != r && covers(&s->roofs[q], x + t * dx, y + t * dy)) return true;
+    return false;
+}
+
+// Distance from an uncovered point back to an edge of the roof that has no
+// wall, straight across the edge. INFINITY when there is none. In the open,
+// another roof must follow at the far side of the gap.
+static double gap_to(const shape_t* s, int r, double x, double y, bool under_eave) {
+    const roof_t* f = &s->roofs[r];
+    double best = INFINITY;
+    for (int i = 0; i < f->n; i++) {
+        if (f->edge_wall[i] >= 0) continue;
+        const int j = (i + 1) % f->n;
+        const double dx = f->u[j] - f->u[i], dy = f->v[j] - f->v[i], len = hypot(dx, dy);
+        if (len < 1e-6) continue;
+        const double t = ((x - f->u[i]) * dx + (y - f->v[i]) * dy) / len;
+        const double off = ((x - f->u[i]) * dy - (y - f->v[i]) * dx) / len;
+        if (t < 0.0 || t > len || off < 0.0 || off >= best) continue;
+        // An eave cut short is still an eave.
+        const double back = off + 0.02;
+        if (!under_eave && !roof_ahead(s, r, x, y, dy / len, -dx / len, GAP_M - off)) continue;
+        if (!past_wall(s, r, x - back * dy / len, y + back * dx / len)) best = off;
+    }
+    return best;
+}
+
+typedef struct vote { double* body; double* over; } vote_t;   // body has one extra slot for "nothing"
+
+static void vote_at(const shape_t* s, double x, double y, double weight, const vote_t* v) {
+    int top = NOTHING, eave = NOTHING;
+    double top_z = -INFINITY, eave_z = -INFINITY;
+    for (int r = 0; r < s->n_roofs; r++) {
+        if (!covers(&s->roofs[r], x, y)) continue;
+        const double z = roof_z(&s->roofs[r], x, y);
+        if (past_wall(s, r, x, y)) {
+            v->over[r] += weight;
+            if (z > eave_z) { eave_z = z; eave = r; }
+        } else if (z > top_z && z > floor_z(&s->roofs[r], x, y) + STEP_MIN_M) {
+            top_z = z;
+            top = r;
+        }
+    }
+    // Under an eave the LiDAR sees nothing: a lower roof runs on to the wall.
+    // Elsewhere only narrow gaps between outlines are filled.
+    if (top == NOTHING) {
+        double nearest = eave == NOTHING ? GAP_M : EAVE_MAX_M;
+        for (int r = 0; r < s->n_roofs; r++) {
+            const roof_t* f = &s->roofs[r];
+            if (x < f->lo[0] - nearest || x > f->hi[0] + nearest || y < f->lo[1] - nearest || y > f->hi[1] + nearest)
+                continue;
+            if (r == eave || (eave != NOTHING && roof_z(f, x, y) > eave_z - STEP_MIN_M)) continue;
+            const double gap = gap_to(s, r, x, y, eave != NOTHING);
+            if (gap < nearest) { nearest = gap; top = r; }
+        }
+    }
+    v->body[top == NOTHING ? s->n_roofs : top] += weight;
+}
+
+static int label_cells(shape_t* s) {
+    const int nr = s->n_roofs;
+    s->label = (int*)safe_malloc_array((size_t)s->cells.n_cells, sizeof(int));
+    s->over = (uint8_t*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr, 1);
+    s->body = (double*)safe_calloc_array((size_t)s->cells.n_cells * ((size_t)nr + 1), sizeof(double));
+    s->eave = (double*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr, sizeof(double));
+    if (!s->label || !s->over || !s->body || !s->eave) return -1;
+    for (int ci = 0; ci < s->cells.n_cells; ci++) {
+        const v7_pc_cell_t* c = &s->cells.cells[ci];
+        const double *X = s->cells.x, *Y = s->cells.y;
+        const vote_t vote = {s->body + (size_t)ci * ((size_t)nr + 1), s->eave + (size_t)ci * (size_t)nr};
+        // Fan of triangles, each split into m² equal ones with a sample in the middle.
+        for (int k = 1; k + 1 < c->n; k++) {
+            const int a = c->v[0], b = c->v[k], d = c->v[k + 1];
+            const double ux = X[b] - X[a], uy = Y[b] - Y[a], wx = X[d] - X[a], wy = Y[d] - Y[a];
+            const double area = 0.5 * (ux * wy - wx * uy);
+            int m = (int)ceil(sqrt(area / 0.05));
+            m = m < 2 ? 2 : m > 12 ? 12 : m;
+            for (int i = 0; i < m; i++)
+                for (int j = 0; j < 2 * (m - i) - 1; j++) {
+                    const double t = j % 2 ? 2.0 / 3.0 : 1.0 / 3.0;
+                    const double p = (i + t) / m, q = (j / 2 + t) / m;
+                    vote_at(s, X[a] + p * ux + q * wx, Y[a] + p * uy + q * wy, area / (m * m), &vote);
+                }
+        }
+        int best = nr;
+        for (int r = 0; r < nr; r++)
+            if (vote.body[r] > vote.body[best]) best = r;
+        s->label[ci] = best == nr ? NOTHING : best;
+    }
+    return 0;
+}
+
+// How far the top of a cell labelled a would be above that of one labelled b.
+static double rise(const shape_t* s, int a, int b, int v) {
+    const double x = s->cells.x[v], y = s->cells.y[v];
+    if (a == b) return 0.0;
+    const double za = a == NOTHING ? floor_z(&s->roofs[b], x, y) : roof_z(&s->roofs[a], x, y);
+    return za - (b == NOTHING ? floor_z(&s->roofs[a], x, y) : roof_z(&s->roofs[b], x, y));
+}
+
+// Least height of `label` above `other` over a cell.
+static double clearance(const shape_t* s, const v7_pc_cell_t* c, int label, int other) {
+    double least = INFINITY;
+    for (int k = 0; k < c->n; k++) least = fmin(least, rise(s, label, other, c->v[k]));
+    return least;
+}
+
+// An overhang is kept where it is clear above the closed shape, and does not
+// cut through the overhang of another roof with more votes.
+static void mark_overhangs(shape_t* s) {
+    const int nr = s->n_roofs;
+    for (int i = 0; i < s->cells.n_cells; i++) {
+        const v7_pc_cell_t* c = &s->cells.cells[i];
+        const double* votes = s->eave + (size_t)i * (size_t)nr;
+        uint8_t* over = s->over + (size_t)i * (size_t)nr;
+        const double most = 0.5 * v7_pc_cell_area(&s->cells, i);
+        for (int r = 0; r < nr; r++)
+            over[r] = r != s->label[i] && votes[r] > most && clearance(s, c, r, s->label[i]) > -SAME_HEIGHT_M;
+        for (int r = 0; r < nr; r++)
+            for (int q = 0; q < nr && over[r]; q++)
+                if (q != r && over[q] && (votes[q] > votes[r] || (votes[q] >= votes[r] && q < r)) &&
+                    clearance(s, c, r, q) < -SAME_HEIGHT_M && clearance(s, c, q, r) < -SAME_HEIGHT_M) over[r] = 0;
+    }
+}
+
+static double edge_len(const shape_t* s, const v7_pc_edge_t* e) {
+    return hypot(s->cells.x[e->v1] - s->cells.x[e->v0], s->cells.y[e->v1] - s->cells.y[e->v0]);
+}
+
+// Cost in m² of giving a cell this label: the area where the laser saw
+// something else, plus a share of the walls it needs towards its neighbours.
+static double label_cost(const shape_t* s, const v7_pc_edge_t* edges, const int* mine, int n_mine, int cell, int label) {
+    const int nr = s->n_roofs;
+    const v7_pc_cell_t* c = &s->cells.cells[cell];
+    const double* votes = s->body + (size_t)cell * ((size_t)nr + 1);
+    double cost = 0.0;
+    for (int r = 0; r <= nr; r++) {
+        const int seen = r == nr ? NOTHING : r;
+        if (votes[r] <= 0.0 || seen == label) continue;
+        double off = 1.0;    // how wrong: fully from CLEAR_M height difference on
+        if (seen != NOTHING && label != NOTHING) {
+            off = 0.0;
+            for (int k = 0; k < c->n; k++) off += fabs(rise(s, seen, label, c->v[k])) / c->n;
+            off = fmin(1.0, off / CLEAR_M);
+        }
+        cost += votes[r] * off;
+    }
+    for (int k = 0; k < n_mine; k++) {
+        const v7_pc_edge_t* e = &edges[mine[k]];
+        const int next = e->left == cell ? e->right : e->left;
+        const int other = next < 0 ? NOTHING : s->label[next];
+        if (other == label) continue;
+        cost += WALL_COST * edge_len(s, e) * 0.5 *
+                (fabs(rise(s, other, label, e->v0)) + fabs(rise(s, other, label, e->v1)));
+    }
+    return cost;
+}
+
+// Relabel cells one by one while that makes the shape simpler at little cost.
+static int smooth_labels(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
+    const int n = s->cells.n_cells;
+    int rc = -1;
+    int* first = (int*)safe_calloc_array((size_t)n + 2, sizeof(int));     // edges of cell i: list[first[i]..first[i+1])
+    int* list = (int*)safe_malloc_array(2 * (size_t)n_edges + 1, sizeof(int));
+    if (!first || !list) goto done;
+    for (int k = 0; k < n_edges; k++) {
+        if (edges[k].left >= 0) first[edges[k].left + 2]++;
+        if (edges[k].right >= 0) first[edges[k].right + 2]++;
+    }
+    for (int i = 2; i <= n + 1; i++) first[i] += first[i - 1];
+    for (int k = 0; k < n_edges; k++) {
+        if (edges[k].left >= 0) list[first[edges[k].left + 1]++] = k;
+        if (edges[k].right >= 0) list[first[edges[k].right + 1]++] = k;
+    }
+    for (int pass = 0, moved = 1; moved && pass < 20; pass++) {
+        moved = 0;
+        for (int i = 0; i < n; i++) {
+            const int* mine = list + first[i];
+            const int n_mine = first[i + 1] - first[i];
+            int best = s->label[i];
+            double cost = label_cost(s, edges, mine, n_mine, i, best) - 1e-6;
+            for (int k = 0; k < n_mine; k++) {
+                const v7_pc_edge_t* e = &edges[mine[k]];
+                const int next = e->left == i ? e->right : e->left;
+                const int l = next < 0 ? NOTHING : s->label[next];
+                if (l == best || l == s->label[i]) continue;
+                const double c = label_cost(s, edges, mine, n_mine, i, l);
+                if (c < cost) { cost = c; best = l; }
+            }
+            if (best != s->label[i]) { s->label[i] = best; moved++; }
+        }
+    }
+    rc = 0;
+done:
+    free(first);
+    free(list);
+    return rc;
+}
+
+// ── Clean-up of the cells ─────────────────────────────────────────
+
+// Give every group of cells picked by `area` and `label` rules to the
+// neighbour it shares the longest border with. Groups are connected cells
+// with the same label (mode 0: single cells that are slivers; 1: small roof
+// pieces; 2: small shapes and small empty spots, whatever the roof).
+static int merge_small(shape_t* s, const v7_pc_edge_t* edges, int n_edges, int mode) {
+    const int n = s->cells.n_cells, nr = s->n_roofs;
+    int rc = -1;
+    int* parent = (int*)safe_malloc_array((size_t)n, sizeof(int));
+    double* area = (double*)safe_calloc_array((size_t)n, sizeof(double));
+    double* rim = (double*)safe_calloc_array((size_t)n, sizeof(double));
+    bool* border = (bool*)safe_calloc_array((size_t)n, sizeof(bool));    // touches the plan border
+    double* shared = (double*)safe_malloc_array((size_t)nr + 1, sizeof(double));
+    if (!parent || !area || !rim || !border || !shared) goto done;
+    for (int i = 0; i < n; i++) parent[i] = i;
+    for (int k = 0; k < n_edges && mode; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        if (e->left < 0 || e->right < 0) continue;
+        const int a = s->label[e->left], b = s->label[e->right];
+        if (a == b || (mode == 2 && a != NOTHING && b != NOTHING))
+            parent[find_root(parent, e->left)] = find_root(parent, e->right);
+    }
+    for (int i = 0; i < n; i++) area[find_root(parent, i)] += v7_pc_cell_area(&s->cells, i);
+    for (int k = 0; k < n_edges; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        const int a = e->left < 0 ? -1 : find_root(parent, e->left), b = e->right < 0 ? -1 : find_root(parent, e->right);
+        if (a < 0) border[b] = true;
+        if (b < 0) border[a] = true;
+        if (a >= 0 && a != b) rim[a] += edge_len(s, e);
+        if (b >= 0 && a != b) rim[b] += edge_len(s, e);
+    }
+    for (int g = 0; g < n; g++) {
+        if (parent[g] != g || border[g]) continue;
+        const int label = s->label[g];
+        const bool small = mode == 0 ? area[g] < SLIVER_M2 || 2.0 * area[g] < SLIVER_WIDTH_M * rim[g]
+                         : mode == 1 ? label != NOTHING && area[g] < SPECK_ROOF_M2
+                                     : area[g] < (label == NOTHING ? SPECK_HOLE_M2 : SPECK_SHAPE_M2);
+        if (!small) continue;
+        int take = NOTHING;
+        double longest = 0.0;
+        if (!(mode == 2 && label != NOTHING)) {   // a tiny building just disappears
+            memset(shared, 0, ((size_t)nr + 1) * sizeof(double));
+            for (int k = 0; k < n_edges; k++) {
+                const v7_pc_edge_t* e = &edges[k];
+                if (e->left < 0 || e->right < 0) continue;
+                const int a = find_root(parent, e->left), b = find_root(parent, e->right);
+                if ((a == g) == (b == g)) continue;
+                const int other = a == g ? e->right : e->left;
+                const int l = s->label[other];
+                double* w = &shared[l == NOTHING ? nr : l];
+                *w += edge_len(s, e);
+                if (*w > longest) { longest = *w; take = l; }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (find_root(parent, i) != g) continue;
+            s->label[i] = take;
+            // Filled holes were not seen, so any neighbour may continue into them.
+            if (mode == 2) memset(s->body + (size_t)i * ((size_t)nr + 1), 0, ((size_t)nr + 1) * sizeof(double));
+        }
+    }
+    rc = 0;
+done:
+    free(parent); free(area); free(rim); free(border); free(shared);
+    return rc;
+}
+
+// Blocks that ended up side by side need one floor: the one of the first.
+static void join_blocks(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
+    for (int k = 0; k < n_edges; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        if (e->left < 0 || e->right < 0 || s->label[e->left] == NOTHING || s->label[e->right] == NOTHING) continue;
+        const int a = s->roofs[s->label[e->left]].block, b = s->roofs[s->label[e->right]].block;
+        for (int i = 0; i < s->n_roofs && a != b; i++)
+            if (s->roofs[i].block == b) {
+                s->roofs[i].block = a;
+                memcpy(s->roofs[i].floor, s->roofs[a].floor, sizeof(s->roofs[i].floor));
+            }
+    }
+}
+
+// The floor stays clear below every roof of its block.
+static void lower_floors(shape_t* s) {
+    for (int b = 0; b < s->n_roofs; b++) {
+        double least = INFINITY;
+        for (int i = 0; i < s->cells.n_cells; i++) {
+            const int l = s->label[i];
+            if (l != NOTHING && s->roofs[l].block == b)
+                least = fmin(least, clearance(s, &s->cells.cells[i], l, NOTHING));
+        }
+        for (int i = 0; i < s->n_roofs && least < STEP_MIN_M; i++)
+            if (s->roofs[i].block == b) s->roofs[i].floor[2] -= STEP_MIN_M - least;
+    }
+}
+
+// Two roofs that cross along one plan edge get a corner at the crossing.
+static int split_crossings(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
+    for (int k = 0; k < n_edges; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        const int a = e->left < 0 ? NOTHING : s->label[e->left], b = e->right < 0 ? NOTHING : s->label[e->right];
+        if (a == b || a == NOTHING || b == NOTHING) continue;
+        const double x0 = s->cells.x[e->v0], y0 = s->cells.y[e->v0], x1 = s->cells.x[e->v1], y1 = s->cells.y[e->v1];
+        const double d0 = roof_z(&s->roofs[a], x0, y0) - roof_z(&s->roofs[b], x0, y0);
+        const double d1 = roof_z(&s->roofs[a], x1, y1) - roof_z(&s->roofs[b], x1, y1);
+        if (d0 * d1 >= 0.0 || fmin(fabs(d0), fabs(d1)) <= SAME_HEIGHT_M) continue;
+        const double t = d0 / (d0 - d1);
+        if (v7_pc_split_edge(&s->cells, e, x0 + t * (x1 - x0), y0 + t * (y1 - y0)) < 0) return -1;
+    }
+    return 0;
+}
+
+// ── Corners: plan vertices at the heights in use ──────────────────
+
+typedef struct level {
+    int    v, who;      // plan vertex, and roof index, or n_roofs + block for its floor
+    bool   solid;       // used by the closed shape, not only by an overhang
+    double z;
+    int    corner;
+} level_t;
+
+typedef struct corners {
+    level_t* levels; int n_levels;
+    double*  xyz;    bool* solid; int n;   // corners of one plan vertex are consecutive, lowest first
+} corners_t;
+
+static int cmp_level(const void* pa, const void* pb) {
+    const level_t *a = (const level_t*)pa, *b = (const level_t*)pb;
+    if (a->v != b->v) return a->v < b->v ? -1 : 1;
+    if (a->z != b->z) return a->z < b->z ? -1 : 1;
+    return (a->who > b->who) - (a->who < b->who);
+}
+
+static int cmp_who(const void* pa, const void* pb) {
+    const level_t *a = (const level_t*)pa, *b = (const level_t*)pb;
+    if (a->v != b->v) return a->v < b->v ? -1 : 1;
+    return (a->who > b->who) - (a->who < b->who);
+}
+
+static int corner_of(const corners_t* c, int v, int who) {
+    level_t key = {.v = v, .who = who};
+    const level_t* l = (const level_t*)bsearch(&key, c->levels, (size_t)c->n_levels, sizeof(key), cmp_who);
+    return l ? l->corner : -1;
+}
+
+static int build_corners(const shape_t* s, const v7_pc_edge_t* edges, int n_edges, corners_t* out) {
+    const int nr = s->n_roofs;
+    size_t n = (size_t)n_edges * 2;
+    for (int i = 0; i < s->cells.n_cells; i++) {
+        size_t uses = s->label[i] != NOTHING;
+        for (int r = 0; r < nr; r++) uses += s->over[(size_t)i * (size_t)nr + (size_t)r];
+        n += uses * (size_t)s->cells.cells[i].n;
+    }
+    level_t* l = (level_t*)safe_malloc_array(n + 1, sizeof(*l));
+    if (!l) return -1;
+    out->levels = l;
+    size_t m = 0;
+    for (int i = 0; i < s->cells.n_cells; i++) {
+        const v7_pc_cell_t* c = &s->cells.cells[i];
+        for (int r = 0; r < nr; r++) {
+            const bool solid = s->label[i] == r;
+            if (!solid && !s->over[(size_t)i * (size_t)nr + (size_t)r]) continue;
+            for (int k = 0; k < c->n; k++)
+                l[m++] = (level_t){c->v[k], r, solid, roof_z(&s->roofs[r], s->cells.x[c->v[k]], s->cells.y[c->v[k]]), -1};
+        }
+    }
+    for (int k = 0; k < n_edges; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        const int a = e->left < 0 ? NOTHING : s->label[e->left], b = e->right < 0 ? NOTHING : s->label[e->right];
+        if ((a == NOTHING) == (b == NOTHING)) continue;
+        for (int j = 0; j < 2; j++) {
+            const int v = j ? e->v1 : e->v0;
+            const roof_t* r = &s->roofs[a == NOTHING ? b : a];
+            l[m++] = (level_t){v, nr + r->block, true, floor_z(r, s->cells.x[v], s->cells.y[v]), -1};
+        }
+    }
+    // One entry per vertex and roof.
+    qsort(l, m, sizeof(*l), cmp_who);
+    size_t u = 0;
+    for (size_t i = 0; i < m; i++) {
+        if (u && cmp_who(&l[u - 1], &l[i]) == 0) l[u - 1].solid |= l[i].solid;
+        else l[u++] = l[i];
+    }
+    out->n_levels = (int)u;
+    qsort(l, u, sizeof(*l), cmp_level);
+    out->xyz = (double*)safe_malloc_array(3 * u + 3, sizeof(double));
+    out->solid = (bool*)safe_calloc_array(u + 1, sizeof(bool));
+    if (!out->xyz || !out->solid) return -1;
+    for (size_t i = 0; i < u;) {
+        size_t j = i;
+        double sum = 0.0;
+        while (j < u && l[j].v == l[i].v && l[j].z - l[i].z <= SAME_HEIGHT_M) {
+            sum += l[j].z;
+            out->solid[out->n] |= l[j].solid;
+            l[j++].corner = out->n;
+        }
+        out->xyz[3 * out->n] = s->cells.x[l[i].v];
+        out->xyz[3 * out->n + 1] = s->cells.y[l[i].v];
+        out->xyz[3 * out->n + 2] = sum / (double)(j - i);
+        out->n++;
+        i = j;
+    }
+    qsort(l, u, sizeof(*l), cmp_who);
+    return 0;
+}
+
+// ── Faces from directed edges ─────────────────────────────────────
+
+typedef struct arrow { int group, from, to; bool used; } arrow_t;
+
+typedef struct arrows { arrow_t* a; size_t n, cap; } arrows_t;
+
+static int push_arrow(arrows_t* s, int group, int from, int to) {
+    if (from == to) return 0;
+    if (s->n == s->cap) {
+        const size_t cap = s->cap ? 2 * s->cap : 256;
+        arrow_t* a = (arrow_t*)safe_realloc_array(s->a, cap, sizeof(*a));
+        if (!a) return -1;
+        s->a = a;
+        s->cap = cap;
+    }
+    s->a[s->n++] = (arrow_t){group, from, to, false};
+    return 0;
+}
+
+static int cmp_pair(const void* pa, const void* pb) {
+    const arrow_t *a = (const arrow_t*)pa, *b = (const arrow_t*)pb;
+    if (a->group != b->group) return a->group < b->group ? -1 : 1;
+    const int alo = a->from < a->to ? a->from : a->to, blo = b->from < b->to ? b->from : b->to;
+    if (alo != blo) return alo < blo ? -1 : 1;
+    const int ahi = a->from + a->to - alo, bhi = b->from + b->to - blo;
+    if (ahi != bhi) return ahi < bhi ? -1 : 1;
+    return (a->from > b->from) - (a->from < b->from);
+}
+
+static int cmp_from(const void* pa, const void* pb) {
+    const arrow_t *a = (const arrow_t*)pa, *b = (const arrow_t*)pb;
+    if (a->group != b->group) return a->group < b->group ? -1 : 1;
+    if (a->from != b->from) return a->from < b->from ? -1 : 1;
+    return (a->to > b->to) - (a->to < b->to);
+}
+
+// Edges walked both ways lie inside a face: remove them in pairs.
+static void cancel_inner(arrows_t* s) {
+    if (s->n == 0) return;
+    qsort(s->a, s->n, sizeof(*s->a), cmp_pair);
+    size_t m = 0;
+    for (size_t i = 0; i < s->n;) {
+        size_t j = i;
+        int fwd = 0, back = 0;
+        const int lo = s->a[i].from < s->a[i].to ? s->a[i].from : s->a[i].to, hi = s->a[i].from + s->a[i].to - lo;
+        const int group = s->a[i].group;
+        for (; j < s->n && s->a[j].group == group; j++) {
+            const int l = s->a[j].from < s->a[j].to ? s->a[j].from : s->a[j].to;
+            if (l != lo || s->a[j].from + s->a[j].to - l != hi) break;
+            if (s->a[j].from == lo) fwd++; else back++;
+        }
+        for (int k = back; k < fwd; k++) s->a[m++] = (arrow_t){group, lo, hi, false};
+        for (int k = fwd; k < back; k++) s->a[m++] = (arrow_t){group, hi, lo, false};
+        i = j;
+    }
+    s->n = m;
+    qsort(s->a, s->n, sizeof(*s->a), cmp_from);
+}
+
+typedef struct builder {
+    v7_cs_outputs_t* out;
+    size_t cap_indices, cap_rings, cap_faces;
+} builder_t;
+
+static int push_index(builder_t* b, uint32_t v) {
+    v7_cs_outputs_t* o = b->out;
+    if (o->n_indices == b->cap_indices) {
+        const size_t cap = b->cap_indices ? 2 * b->cap_indices : 256;
+        uint32_t* p = (uint32_t*)safe_realloc_array(o->indices, cap, sizeof(*p));
+        if (!p) return -1;
+        o->indices = p;
+        b->cap_indices = cap;
+    }
+    o->indices[o->n_indices++] = v;
+    return 0;
+}
+
+static int push_ring(builder_t* b, v7_cs_ring_t r) {
+    v7_cs_outputs_t* o = b->out;
+    if (o->n_rings == b->cap_rings) {
+        const size_t cap = b->cap_rings ? 2 * b->cap_rings : 64;
+        v7_cs_ring_t* p = (v7_cs_ring_t*)safe_realloc_array(o->rings, cap, sizeof(*p));
+        if (!p) return -1;
+        o->rings = p;
+        b->cap_rings = cap;
+    }
+    o->rings[o->n_rings++] = r;
+    return 0;
+}
+
+static int push_face(builder_t* b, v7_cs_face_t f) {
+    v7_cs_outputs_t* o = b->out;
+    if (o->n_faces == b->cap_faces) {
+        const size_t cap = b->cap_faces ? 2 * b->cap_faces : 32;
+        v7_cs_face_t* p = (v7_cs_face_t*)safe_realloc_array(o->faces, cap, sizeof(*p));
+        if (!p) return -1;
+        o->faces = p;
+        b->cap_faces = cap;
+    }
+    o->faces[o->n_faces++] = f;
+    return 0;
+}
+
+// Coordinates in the plane of a face, seen from outside.
+typedef struct frame { double u[3], v[3]; } frame_t;
+
+static double dot3(const double* a, const double* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+static double ring_area(const v7_cs_outputs_t* o, v7_cs_ring_t r, const double* xyz, const frame_t* f) {
+    double a = 0.0;
+    for (uint32_t i = 0; i < r.n; i++) {
+        const double* p = xyz + 3 * o->indices[r.first + i];
+        const double* q = xyz + 3 * o->indices[r.first + (i + 1) % r.n];
+        a += dot3(p, f->u) * dot3(q, f->v) - dot3(q, f->u) * dot3(p, f->v);
+    }
+    return 0.5 * a;
+}
+
+static bool ring_has(const v7_cs_outputs_t* o, v7_cs_ring_t r, const double* xyz, const frame_t* f, const double* pt) {
+    const double pu = dot3(pt, f->u), pv = dot3(pt, f->v);
+    bool in = false;
+    for (uint32_t i = 0; i < r.n; i++) {
+        const double* p = xyz + 3 * o->indices[r.first + i];
+        const double* q = xyz + 3 * o->indices[r.first + (i + 1) % r.n];
+        const double p_v = dot3(p, f->v), q_v = dot3(q, f->v);
+        if ((p_v > pv) == (q_v > pv)) continue;
+        if (pu < dot3(p, f->u) + (pv - p_v) / (q_v - p_v) * (dot3(q, f->u) - dot3(p, f->u))) in = !in;
+    }
+    return in;
+}
+
+// Chain the arrows of one group into rings and turn them into faces like `like`.
+static int emit_group(builder_t* b, arrow_t* a, size_t n, const double* xyz, const frame_t* f, v7_cs_face_t like) {
+    v7_cs_outputs_t* o = b->out;
+    const size_t first_ring = o->n_rings;
+    for (size_t start = 0; start < n; start++) {
+        if (a[start].used) continue;
+        v7_cs_ring_t ring = {(uint32_t)o->n_indices, 0};
+        size_t at = start;
+        for (;;) {
+            a[at].used = true;
+            if (push_index(b, (uint32_t)a[at].from) != 0) return -1;
+            ring.n++;
+            if (a[at].to == a[start].from) break;
+            // Sharpest left turn, so that rings touching at a corner stay apart.
+            const double *p = xyz + 3 * a[at].from, *q = xyz + 3 * a[at].to;
+            const double du = dot3(q, f->u) - dot3(p, f->u), dv = dot3(q, f->v) - dot3(p, f->v);
+            size_t lo = 0, hi = n;
+            while (lo < hi) {
+                const size_t mid = (lo + hi) / 2;
+                if (a[mid].from < a[at].to) lo = mid + 1; else hi = mid;
+            }
+            size_t next = SIZE_MAX;
+            double best = -INFINITY;
+            for (size_t k = lo; k < n && a[k].from == a[at].to; k++) {
+                if (a[k].used) continue;
+                const double* w = xyz + 3 * a[k].to;
+                const double eu = dot3(w, f->u) - dot3(q, f->u), ev = dot3(w, f->v) - dot3(q, f->v);
+                const double turn = atan2(du * ev - dv * eu, du * eu + dv * ev);
+                if (turn > best) { best = turn; next = k; }
+            }
+            if (next == SIZE_MAX) { o->n_indices = ring.first; ring.n = 0; break; }
+            at = next;
+        }
+        if (ring.n >= 3 && push_ring(b, ring) != 0) return -1;
+    }
+    // Rings are appended in any order: rebuild the list as outline + its holes.
+    const size_t n_rings = o->n_rings - first_ring;
+    if (n_rings == 0) return 0;
+    v7_cs_ring_t* rings = (v7_cs_ring_t*)safe_malloc_array(n_rings, sizeof(*rings));
+    int* owner = (int*)safe_malloc_array(n_rings, sizeof(int));
+    int rc = rings && owner ? 0 : -1;
+    if (rc == 0) {
+        memcpy(rings, o->rings + first_ring, n_rings * sizeof(*rings));
+        o->n_rings = first_ring;
+        for (size_t i = 0; i < n_rings; i++) {
+            owner[i] = -1;
+            if (ring_area(o, rings[i], xyz, f) > 0.0) continue;
+            double smallest = INFINITY;
+            for (size_t j = 0; j < n_rings; j++) {
+                const double area = ring_area(o, rings[j], xyz, f);
+                if (area <= 0.0 || area >= smallest) continue;
+                bool in = false;
+                for (uint32_t k = 0; k < rings[i].n && !in; k++) {
+                    const double* p = xyz + 3 * o->indices[rings[i].first + k];
+                    const double* q = xyz + 3 * o->indices[rings[i].first + (k + 1) % rings[i].n];
+                    const double mid[3] = {0.5 * (p[0] + q[0]), 0.5 * (p[1] + q[1]), 0.5 * (p[2] + q[2])};
+                    in = ring_has(o, rings[j], xyz, f, mid);
+                }
+                if (in) { smallest = area; owner[i] = (int)j; }
+            }
+        }
+        for (size_t i = 0; i < n_rings && rc == 0; i++) {
+            if (ring_area(o, rings[i], xyz, f) <= 0.0) continue;
+            like.first_ring = (uint32_t)o->n_rings;
+            rc = push_ring(b, rings[i]);
+            for (size_t j = 0; j < n_rings && rc == 0; j++)
+                if (owner[j] == (int)i) rc = push_ring(b, rings[j]);
+            like.n_rings = (uint32_t)o->n_rings - like.first_ring;
+            if (rc == 0) rc = push_face(b, like);
+        }
+    }
+    free(rings);
+    free(owner);
+    return rc;
+}
+
+static int emit_groups(builder_t* b, arrows_t* s, const double* xyz,
+                       void (*describe)(const shape_t*, int group, v7_cs_face_t*, frame_t*), const shape_t* shape) {
+    cancel_inner(s);
+    for (size_t i = 0; i < s->n;) {
+        size_t j = i;
+        while (j < s->n && s->a[j].group == s->a[i].group) j++;
+        v7_cs_face_t like = {.source = -1};
+        frame_t f;
+        describe(shape, s->a[i].group, &like, &f);
+        if (emit_group(b, s->a + i, j - i, xyz, &f, like) != 0) return -1;
+        i = j;
+    }
+    s->n = 0;
+    return 0;
+}
+
+static void unit3(double* v) {
+    const double n = sqrt(dot3(v, v));
+    for (int k = 0; k < 3; k++) v[k] /= n;
+}
+
+// Groups of roof cells are numbered roof + n_roofs * component, so the roof is
+// the remainder. The same goes for overhangs.
+static void describe_roof(const shape_t* s, int group, v7_cs_face_t* f, frame_t* fr) {
+    const roof_t* r = &s->roofs[group % s->n_roofs];
+    *fr = (frame_t){{1, 0, 0}, {0, 1, 0}};
+    f->kind = V7_CS_ROOF;
+    f->source = r->source;
+    f->normal[0] = -r->px; f->normal[1] = -r->py; f->normal[2] = 1.0;
+    unit3(f->normal);
+    f->d = -r->p0 * f->normal[2];
+}
+
+static void describe_overhang(const shape_t* s, int group, v7_cs_face_t* f, frame_t* fr) {
+    describe_roof(s, group, f, fr);
+    f->kind = V7_CS_OVERHANG;
+}
+
+static void describe_floor(const shape_t* s, int group, v7_cs_face_t* f, frame_t* fr) {
+    const double* floor = s->roofs[group].floor;
+    *fr = (frame_t){{0, 1, 0}, {1, 0, 0}};   // seen from below
+    f->kind = V7_CS_FLOOR;
+    f->normal[0] = floor[0]; f->normal[1] = floor[1]; f->normal[2] = -1.0;
+    unit3(f->normal);
+    f->d = -floor[2] * f->normal[2];
+}
+
+// Wall groups are 2 * line, plus 1 when the outside is on the negative side.
+static void describe_wall(const shape_t* s, int group, v7_cs_face_t* f, frame_t* fr) {
+    const v7_pc_line_t* l = &s->lines[group / 2];
+    const double k = group % 2 ? -1.0 : 1.0;
+    f->kind = V7_CS_WALL;
+    f->normal[0] = k * l->a; f->normal[1] = k * l->b;
+    f->d = -k * l->c;
+    *fr = (frame_t){{-f->normal[1], f->normal[0], 0}, {0, 0, 1}};
+}
+
+static int line_under(const shape_t* s, int v0, int v1) {
+    int best = -1;
+    double dist = INFINITY;
+    for (int i = 0; i < s->n_lines; i++) {
+        const v7_pc_line_t* l = &s->lines[i];
+        const double d = fmax(fabs(l->a * s->cells.x[v0] + l->b * s->cells.y[v0] - l->c),
+                              fabs(l->a * s->cells.x[v1] + l->b * s->cells.y[v1] - l->c));
+        if (d < dist) { dist = d; best = i; }
+    }
+    return dist < ON_LINE_M ? best : -1;
+}
+
+// One vertical side of a wall piece, passing by every corner on the way.
+static int push_side(arrows_t* s, const corners_t* c, int group, int from, int to) {
+    const int step = from < to ? 1 : -1;
+    int prev = from;
+    for (int k = from; k != to;) {
+        k += step;
+        if (k != to && !c->solid[k]) continue;
+        if (push_arrow(s, group, prev, k) != 0) return -1;
+        prev = k;
+    }
+    return 0;
+}
+
+static int build_faces(const shape_t* s, const v7_pc_edge_t* edges, int n_edges, const corners_t* c, builder_t* b) {
+    const int nr = s->n_roofs, n_cells = s->cells.n_cells;
+    arrows_t ar = {0};
+    int rc = -1;
+    int* parent = (int*)safe_malloc_array((size_t)n_cells, sizeof(int));
+    if (!parent) return -1;
+
+    // Roofs, then the overhangs of each roof. Layer -1 is the roof cover itself.
+    for (int layer = -1; layer < nr; layer++) {
+#define IN_LAYER(cell) ((cell) >= 0 && (layer < 0 ? s->label[cell] != NOTHING : s->over[(size_t)(cell) * (size_t)nr + (size_t)layer] != 0))
+#define ROOF_IN(cell) (layer < 0 ? s->label[cell] : layer)
+        for (int i = 0; i < n_cells; i++) parent[i] = i;
+        for (int k = 0; k < n_edges; k++) {
+            const int l = edges[k].left, r = edges[k].right;
+            if (IN_LAYER(l) && IN_LAYER(r) && ROOF_IN(l) == ROOF_IN(r))
+                parent[find_root(parent, l)] = find_root(parent, r);
+        }
+        for (int i = 0; i < n_cells; i++) {
+            if (!IN_LAYER(i)) continue;
+            const v7_pc_cell_t* cell = &s->cells.cells[i];
+            const int roof = ROOF_IN(i), group = roof + nr * find_root(parent, i);
+            for (int k = 0; k < cell->n; k++)
+                if (push_arrow(&ar, group, corner_of(c, cell->v[k], roof),
+                               corner_of(c, cell->v[(k + 1) % cell->n], roof)) != 0) goto done;
+        }
+        if (emit_groups(b, &ar, c->xyz, layer < 0 ? describe_roof : describe_overhang, s) != 0) goto done;
+#undef IN_LAYER
+#undef ROOF_IN
+    }
+
+    // Walls: wherever two neighbouring cells are not at the same height.
+    for (int k = 0; k < n_edges; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        int a = e->left < 0 ? NOTHING : s->label[e->left], d = e->right < 0 ? NOTHING : s->label[e->right];
+        if (a == d) continue;
+        int v0 = e->v0, v1 = e->v1;
+        const int a_who = a == NOTHING ? nr + s->roofs[d].block : a, d_who = d == NOTHING ? nr + s->roofs[a].block : d;
+        const int a0 = corner_of(c, v0, a_who), a1 = corner_of(c, v1, a_who);
+        const int d0 = corner_of(c, v0, d_who), d1 = corner_of(c, v1, d_who);
+        const bool left_high = d == NOTHING || (a != NOTHING && a0 + a1 >= d0 + d1);
+        const int line = line_under(s, v0, v1);
+        if (line < 0) continue;
+        // Walk with the high side on the left, so the outside is on the right.
+        const int lo0 = left_high ? d0 : a1, lo1 = left_high ? d1 : a0;
+        const int hi0 = left_high ? a0 : d1, hi1 = left_high ? a1 : d0;
+        if (!left_high) { const int t = v0; v0 = v1; v1 = t; }
+        const double ox = s->cells.y[v1] - s->cells.y[v0], oy = -(s->cells.x[v1] - s->cells.x[v0]);
+        const int group = 2 * line + (ox * s->lines[line].a + oy * s->lines[line].b < 0.0);
+        if (lo0 == hi0 && lo1 == hi1) continue;
+        if (push_arrow(&ar, group, lo0, lo1) != 0 || push_side(&ar, c, group, lo1, hi1) != 0 ||
+            push_arrow(&ar, group, hi1, hi0) != 0 || push_side(&ar, c, group, hi0, lo0) != 0) goto done;
+    }
+    if (emit_groups(b, &ar, c->xyz, describe_wall, s) != 0) goto done;
+
+    for (int k = 0; k < n_edges; k++) {
+        const v7_pc_edge_t* e = &edges[k];
+        const bool in_l = e->left >= 0 && s->label[e->left] != NOTHING;
+        const bool in_r = e->right >= 0 && s->label[e->right] != NOTHING;
+        if (in_l == in_r) continue;
+        const int block = s->roofs[s->label[in_l ? e->left : e->right]].block;
+        const int f0 = corner_of(c, e->v0, nr + block), f1 = corner_of(c, e->v1, nr + block);
+        if (push_arrow(&ar, block, in_l ? f1 : f0, in_l ? f0 : f1) != 0) goto done;
+    }
+    if (emit_groups(b, &ar, c->xyz, describe_floor, s) != 0) goto done;
+    rc = 0;
+done:
+    free(ar.a);
+    free(parent);
+    return rc;
+}
+
+// ── Finish ────────────────────────────────────────────────────────
+
+// Drop corners in the middle of a straight edge, from all faces at once.
+static int drop_flat_corners(v7_cs_outputs_t* o) {
+    int rc = -1;
+    int64_t* ends = (int64_t*)safe_malloc_array(2 * o->n_points + 1, sizeof(int64_t));
+    bool* drop = (bool*)safe_malloc_array(o->n_points + 1, sizeof(bool));
+    if (!ends || !drop) goto done;
+    for (int pass = 0; pass < 100; pass++) {
+        for (size_t v = 0; v < 2 * o->n_points; v++) ends[v] = -1;
+        memset(drop, 1, o->n_points);
+        for (size_t r = 0; r < o->n_rings; r++) {
+            const v7_cs_ring_t g = o->rings[r];
+            for (uint32_t i = 0; i < g.n; i++) {
+                const uint32_t v = o->indices[g.first + i];
+                const int64_t p = o->indices[g.first + (i + g.n - 1) % g.n], q = o->indices[g.first + (i + 1) % g.n];
+                const int64_t lo = p < q ? p : q, hi = p < q ? q : p;
+                if (g.n == 3) { drop[v] = false; continue; }
+                if (ends[2 * v] < 0) { ends[2 * v] = lo; ends[2 * v + 1] = hi; }
+                if (ends[2 * v] != lo || ends[2 * v + 1] != hi) drop[v] = false;
+            }
+        }
+        size_t n_drop = 0;
+        for (size_t v = 0; v < o->n_points; v++) {
+            if (ends[2 * v] < 0 || !drop[v]) { drop[v] = false; continue; }
+            const double *p = o->points + 3 * ends[2 * v], *q = o->points + 3 * ends[2 * v + 1], *m = o->points + 3 * v;
+            double d[3], w[3];
+            for (int k = 0; k < 3; k++) { d[k] = q[k] - p[k]; w[k] = m[k] - p[k]; }
+            const double len2 = dot3(d, d), t = len2 > 0.0 ? dot3(w, d) / len2 : -1.0;
+            for (int k = 0; k < 3; k++) w[k] -= t * d[k];
+            // One of two neighbours at a time.
+            if (t <= 0.0 || t >= 1.0 || dot3(w, w) > FLAT_M * FLAT_M ||
+                ((size_t)ends[2 * v] < v && drop[ends[2 * v]]) || ((size_t)ends[2 * v + 1] < v && drop[ends[2 * v + 1]]))
+                drop[v] = false;
+            n_drop += drop[v];
+        }
+        // A ring must keep three corners.
+        for (size_t r = 0; r < o->n_rings; r++) {
+            const v7_cs_ring_t g = o->rings[r];
+            uint32_t kept = 0;
+            for (uint32_t i = 0; i < g.n; i++) kept += !drop[o->indices[g.first + i]];
+            for (uint32_t i = 0; i < g.n && kept < 3; i++) {
+                const uint32_t v = o->indices[g.first + i];
+                if (drop[v]) { drop[v] = false; kept++; n_drop--; }
+            }
+        }
+        if (n_drop == 0) break;
+        for (size_t r = 0; r < o->n_rings; r++) {
+            v7_cs_ring_t* g = &o->rings[r];
+            uint32_t n = 0;
+            for (uint32_t i = 0; i < g->n; i++) {
+                const uint32_t v = o->indices[g->first + i];
+                if (!drop[v]) o->indices[g->first + n++] = v;
+            }
+            g->n = n;
+        }
+    }
+    rc = 0;
+done:
+    free(ends);
+    free(drop);
+    return rc;
+}
+
+// Remove repeats and there-and-back spikes from a ring.
+static void tidy_ring(uint32_t* v, uint32_t* n) {
+    for (bool again = true; again && *n > 0;) {
+        again = false;
+        for (uint32_t i = 0; i < *n && !again; i++) {
+            const uint32_t prev = v[(i + *n - 1) % *n], next = v[(i + 1) % *n];
+            // Dropping v[i] turns a spike a-b-a into a repeat a-a, dropped next.
+            if (*n < 3 || v[i] == next || prev == next) {
+                memmove(v + i, v + i + 1, (*n - i - 1) * sizeof(*v));
+                (*n)--;
+                again = true;
+            }
+        }
+    }
+}
+
+// Join corners that are a few centimetres apart along an edge. Every face that
+// uses the edge loses it, so the shape stays closed. Faces left with fewer
+// than three corners had no width and go away.
+static void weld_corners(v7_cs_outputs_t* o) {
+    for (size_t r = 0; r < o->n_rings; r++) {
+        for (uint32_t i = 0; i < o->rings[r].n; i++) {
+            const v7_cs_ring_t g = o->rings[r];
+            const uint32_t a = o->indices[g.first + i], b = o->indices[g.first + (i + 1) % g.n];
+            const double *p = o->points + 3 * a, *q = o->points + 3 * b;
+            const double dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+            if (a == b || dx * dx + dy * dy + dz * dz >= WELD_M * WELD_M) continue;
+            const uint32_t keep = a < b ? a : b, gone = a < b ? b : a;
+            for (size_t s = 0; s < o->n_rings; s++) {
+                v7_cs_ring_t* h = &o->rings[s];
+                bool hit = false;
+                for (uint32_t k = 0; k < h->n; k++)
+                    if (o->indices[h->first + k] == gone) { o->indices[h->first + k] = keep; hit = true; }
+                if (hit) tidy_ring(o->indices + h->first, &h->n);
+            }
+            i = UINT32_MAX;   // start this ring again
+        }
+    }
+    size_t faces = 0;
+    for (size_t f = 0; f < o->n_faces; f++) {
+        v7_cs_face_t face = o->faces[f];
+        if (o->rings[face.first_ring].n < 3) continue;
+        uint32_t n = 1;
+        for (uint32_t r = 1; r < face.n_rings; r++)
+            if (o->rings[face.first_ring + r].n >= 3) o->rings[face.first_ring + n++] = o->rings[face.first_ring + r];
+        for (uint32_t r = n; r < face.n_rings; r++) o->rings[face.first_ring + r].n = 0;
+        face.n_rings = n;
+        o->faces[faces++] = face;
+    }
+    o->n_faces = faces;
+}
+
+// Renumber the points in use, and measure and name the faces.
+static int finish(const shape_t* s, const v7_cs_plane_t* planes, size_t n_planes, v7_cs_outputs_t* o) {
+    weld_corners(o);
+    if (drop_flat_corners(o) != 0) return -1;
+    int64_t* map = (int64_t*)safe_malloc_array(o->n_points + 1, sizeof(int64_t));
+    bool* taken = (bool*)safe_calloc_array(n_planes + 1, sizeof(bool));
+    uint32_t* packed = (uint32_t*)safe_malloc_array(o->n_indices + 1, sizeof(uint32_t));
+    if (!map || !taken || !packed) { free(map); free(taken); free(packed); return -1; }
+    for (size_t v = 0; v < o->n_points; v++) map[v] = -1;
+    size_t n = 0;
+    for (size_t r = 0; r < o->n_rings; r++)
+        for (uint32_t i = 0; i < o->rings[r].n; i++) map[o->indices[o->rings[r].first + i]] = 0;
+    for (size_t v = 0; v < o->n_points; v++) {
+        if (map[v] < 0) continue;
+        memmove(o->points + 3 * n, o->points + 3 * v, 3 * sizeof(double));
+        map[v] = (int64_t)n++;
+    }
+    o->n_points = n;
+    size_t m = 0;
+    for (size_t r = 0; r < o->n_rings; r++) {
+        const uint32_t first = o->rings[r].first;
+        o->rings[r].first = (uint32_t)m;
+        for (uint32_t i = 0; i < o->rings[r].n; i++) packed[m + i] = (uint32_t)map[o->indices[first + i]];
+        m += o->rings[r].n;
+    }
+    free(o->indices);
+    o->indices = packed;
+    o->n_indices = m;
+
+    uint32_t next_id = 0;
+    for (size_t i = 0; i < n_planes; i++)
+        if (planes[i].id >= next_id) next_id = planes[i].id + 1;
+    for (size_t i = 0; i < o->n_faces; i++) {
+        v7_cs_face_t* f = &o->faces[i];
+        double area[3] = {0};
+        const v7_cs_ring_t g = o->rings[f->first_ring];
+        for (uint32_t r = 0; r < f->n_rings; r++) {
+            const v7_cs_ring_t h = o->rings[f->first_ring + r];
+            for (uint32_t k = 0; k < h.n; k++) {
+                const double *p = o->points + 3 * o->indices[h.first + k], *q = o->points + 3 * o->indices[h.first + (k + 1) % h.n];
+                area[0] += 0.5 * (p[1] * q[2] - p[2] * q[1]);
+                area[1] += 0.5 * (p[2] * q[0] - p[0] * q[2]);
+                area[2] += 0.5 * (p[0] * q[1] - p[1] * q[0]);
+            }
+        }
+        f->area_m2 = dot3(area, f->normal);
+        for (uint32_t k = 0; k < g.n; k++)
+            for (int c = 0; c < 3; c++) f->centroid[c] += o->points[3 * o->indices[g.first + k] + (size_t)c] / g.n;
+        if (f->kind != V7_CS_WALL) continue;
+        // A wall keeps the id of the detected wall it stands on.
+        for (int k = 0; k < s->n_walls && f->source < 0; k++) {
+            const wall_t* w = &s->walls[k];
+            const double x = w->ax + 0.5 * w->len * w->tx, y = w->ay + 0.5 * w->len * w->ty;
+            if (taken[w->source] || w->nx * f->normal[0] + w->ny * f->normal[1] < 0.98) continue;
+            if (fabs(x * f->normal[0] + y * f->normal[1] + f->d) > 0.15) continue;
+            const double at[3] = {x, y, 0.5 * (w->bottom[0][2] + w->bottom[1][2]) + 0.1};
+            const frame_t fr = {{-f->normal[1], f->normal[0], 0}, {0, 0, 1}};
+            if (ring_has(o, g, o->points, &fr, at)) { f->source = w->source; taken[w->source] = true; }
+        }
+        if (f->source >= 0) f->plane_id = planes[f->source].id;
+    }
+    // The largest face on a roof plane keeps the id, the others get new ones.
+    for (int r = 0; r < s->n_roofs; r++) {
+        size_t best = SIZE_MAX;
+        for (size_t i = 0; i < o->n_faces; i++)
+            if (o->faces[i].kind == V7_CS_ROOF && o->faces[i].source == s->roofs[r].source &&
+                (best == SIZE_MAX || o->faces[i].area_m2 > o->faces[best].area_m2)) best = i;
+        for (size_t i = 0; i < o->n_faces; i++) {
+            if (o->faces[i].source != s->roofs[r].source) continue;
+            if (i == best) o->faces[i].plane_id = s->roofs[r].plane->id;
+            else o->faces[i].source = -1;
+        }
+    }
+    for (size_t i = 0; i < o->n_faces; i++)
+        if (o->faces[i].source < 0) o->faces[i].plane_id = next_id++;
+    free(map);
+    free(taken);
+    return 0;
+}
+
+void v7_cs_outputs_free(v7_cs_outputs_t* o) {
+    if (!o) return;
+    free(o->points);
+    free(o->indices);
+    free(o->rings);
+    free(o->faces);
+    memset(o, 0, sizeof(*o));
+}
+
+int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
+                  const v7_cs_polygon_t* polygons, size_t n_polygons,
+                  v7_cs_outputs_t* out) {
+    if (!out) return -1;
+    memset(out, 0, sizeof(*out));
+    if (!planes || !polygons || !n_planes || !n_polygons) return 0;
+    int rc = -1;
+    shape_t s = {0};
+    corners_t c = {0};
+    v7_pc_edge_t* edges = NULL;
+    int n_edges = 0;
+    builder_t b = {.out = out};
+    s.roofs = (roof_t*)safe_calloc_array(n_polygons, sizeof(roof_t));
+    s.walls = (wall_t*)safe_calloc_array(n_polygons, sizeof(wall_t));
+    if (!s.roofs || !s.walls) goto done;
+    for (int walls = 0; walls < 2; walls++)
+        for (size_t i = 0; i < n_polygons; i++) {
+            size_t k = 0;
+            while (k < n_planes && planes[k].id != polygons[i].plane_id) k++;
+            if (k == n_planes || planes[k].rejected || planes[k].type == RG_PLANE_TYPE_GROUND ||
+                polygons[i].n_points < 3 || (planes[k].type == RG_PLANE_TYPE_WALL) != walls) continue;
+            if (walls) add_wall(&s, (int)k, &polygons[i]);
+            else if (add_roof(&s, planes, (int)k, &polygons[i]) != 0) goto done;
+        }
+    if (s.n_roofs == 0) { rc = 0; goto done; }
+    for (int r = 0; r < s.n_roofs; r++)
+        for (int i = 0; i < s.roofs[r].n; i++) s.roofs[r].edge_wall[i] = wall_of_edge(&s, r, i);
+    if (find_blocks(&s) != 0) goto done;
+    for (int i = 0; i < s.n_roofs; i++)
+        if (s.roofs[i].block == i) find_floor(&s, i, planes, n_planes);
+
+    double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+    for (int i = 0; i < s.n_roofs; i++)
+        for (int k = 0; k < 2; k++) {
+            lo[k] = fmin(lo[k], s.roofs[i].lo[k] - MARGIN_M);
+            hi[k] = fmax(hi[k], s.roofs[i].hi[k] + MARGIN_M);
+        }
+    if (find_lines(&s) != 0 || v7_pc_init(&s.cells, lo[0], lo[1], hi[0], hi[1]) != 0) goto done;
+    for (int i = 0; i < s.n_lines; i++)
+        if (v7_pc_cut(&s.cells, s.lines[i]) != 0) goto done;
+    if (label_cells(&s) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
+    if (smooth_labels(&s, edges, n_edges) != 0) goto done;
+    if (merge_small(&s, edges, n_edges, 2) != 0 || smooth_labels(&s, edges, n_edges) != 0) goto done;
+    for (int mode = 0; mode < 3; mode++)
+        if (merge_small(&s, edges, n_edges, mode) != 0) goto done;
+    join_blocks(&s, edges, n_edges);
+    lower_floors(&s);
+    mark_overhangs(&s);
+    if (split_crossings(&s, edges, n_edges) != 0) goto done;
+    free(edges);
+    edges = NULL;
+    if (v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
+    if (build_corners(&s, edges, n_edges, &c) != 0) goto done;
+    if (build_faces(&s, edges, n_edges, &c, &b) != 0) goto done;
+    out->points = c.xyz;
+    out->n_points = (size_t)c.n;
+    c.xyz = NULL;
+    rc = finish(&s, planes, n_planes, out);
+done:
+    for (int i = 0; s.roofs && i < s.n_roofs; i++) { free(s.roofs[i].u); free(s.roofs[i].v); free(s.roofs[i].edge_wall); }
+    free(s.roofs);
+    free(s.walls);
+    free(s.lines);
+    free(s.body);
+    free(s.eave);
+    free(s.label);
+    free(s.over);
+    v7_pc_free(&s.cells);
+    free(edges);
+    free(c.levels);
+    free(c.xyz);
+    free(c.solid);
+    if (rc != 0) v7_cs_outputs_free(out);
+    return rc;
+}

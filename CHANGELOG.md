@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Closed building shape (`v7-close-shape`, artifact `closed-roof-graph`)**: roofs, walls
+  and floor now form one watertight solid with shared corners, and walls no longer cut
+  through each other. Overhangs are kept as separate faces. The roof graph format gains the
+  section `POLYGON_HOLES` (0x13) and the plane flag `overhang` (0x0020). The lab UI draws
+  the solid faces. The roof shape check now scores this artifact, and also measures open
+  edges, crossing surfaces and volume.
 - **Roof shape check** ([tests/roof-truth](tests/roof-truth/README.md)): scores roofs and
   walls against 24 synthetic houses whose exact shape is known, with side by side images.
 - **Walls (`v7-wall-detect` v3) are now built from the roof outlines**: placed where the

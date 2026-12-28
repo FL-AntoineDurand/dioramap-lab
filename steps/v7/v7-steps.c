@@ -28,6 +28,7 @@ int v7_register_steps(void) {
     if (step_register(&v7_boundary_classify_def) != 0) return -1;
     if (step_register(&v7_boundary_regularize_def) != 0) return -1;
     if (step_register(&v7_wall_detect_def) != 0) return -1;
+    if (step_register(&v7_close_shape_def) != 0) return -1;
     if (step_register(&v7_score_intrinsic_def) != 0) return -1;
     if (step_register(&v7_score_intrinsic_postwall_def) != 0) return -1;
     return 0;

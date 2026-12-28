@@ -9,8 +9,8 @@ from shapely.geometry import Polygon
 class Flat:
     """One planar polygon, with its own 2D frame."""
 
-    def __init__(self, kind, outer, holes=()):
-        self.kind, self.outer = kind, np.asarray(outer, float)
+    def __init__(self, kind, outer, holes=(), overhang=False):
+        self.kind, self.outer, self.holes, self.overhang = kind, np.asarray(outer, float), holes, overhang
         nxt = np.roll(self.outer, -1, 0)
         n = np.cross(self.outer - self.outer[0], nxt - self.outer[0]).sum(0)
         size = np.linalg.norm(n)

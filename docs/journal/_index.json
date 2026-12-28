@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 191,
+  "total": 192,
   "categoryCounts": {
     "design": 16,
-    "development": 75,
+    "development": 76,
     "finding": 25,
     "idea": 31,
     "review": 14,
@@ -13,7 +13,7 @@
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 152,
+    "concluded": 153,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 32,
+    "v7": 33,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -166,7 +166,7 @@
     "lambert": 1,
     "normals": 4,
     "pca": 8,
-    "walls": 2,
+    "walls": 3,
     "arena": 2,
     "pure-thesis": 1,
     "radon": 2,
@@ -286,7 +286,7 @@
     "lod2": 2,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 3,
+    "synthetic": 4,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -483,7 +483,11 @@
     "framework": 1,
     "pvgis": 1,
     "feasibility": 1,
-    "eave": 1
+    "eave": 1,
+    "close-shape": 1,
+    "watertight": 1,
+    "overhang": 1,
+    "scoring": 1
   },
   "milestones": [
     {
@@ -572,6 +576,28 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-28-closed-building-shape",
+      "date": "2026-12-28",
+      "title": "One closed building shape — no gaps, no crossing walls",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "watertight",
+        "walls",
+        "overhang",
+        "synthetic",
+        "scoring",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-walls-from-roof-outlines",
+        "2026-12-28-roof-truth-synthetic-shape-check"
+      ],
+      "path": "2026/12/2026-12-28-closed-building-shape.md"
+    },
     {
       "id": "2026-12-28-walls-from-roof-outlines",
       "date": "2026-12-28",

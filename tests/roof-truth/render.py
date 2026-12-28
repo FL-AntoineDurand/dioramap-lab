@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from surface import flats
 
-COLOURS = {"roof": (205, 92, 66), "wall": (200, 196, 184)}
+COLOURS = {"roof": (205, 92, 66), "wall": (200, 196, 184), "ground": (120, 130, 110)}
 W, H, TITLE = 520, 400, 34
 SUN = np.array([0.35, -0.5, 0.79])
 

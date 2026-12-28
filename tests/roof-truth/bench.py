@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 import render
+import watertight
 from graph import read_flats
 from houses import House, catalogue, flat, gable, random_houses
 from scan import scan, write_case
@@ -29,8 +30,9 @@ from surface import Flat, flats
 HERE = Path(__file__).resolve().parent
 PIPELINE = HERE.parents[1] / "pipelines/smoke/v7.json"
 BASELINE = HERE / "baseline.json"
-ARTIFACT = "wall-detect-roof-graph"
+ARTIFACT = "closed-roof-graph"
 DROP = 1.0      # points a house may lose before the run counts as a regression
+CROSS_DROP = 0.5    # metres of surfaces cutting through each other it may gain
 
 
 def run_house(job):
@@ -51,6 +53,7 @@ def run_house(job):
     model = read_flats(out / "out" / f"{ARTIFACT}.bin")
     s = score(flats(house.faces), model)
     s["seconds"] = seconds
+    s["closed"] = watertight.check(house, model)
     title = f"{name}:  roof {s['roof']['score']:.0f},  walls {s['wall']['score']:.0f}"
     return name, s, render.row(house, scan(house, args.seed), model, title)
 
@@ -62,7 +65,7 @@ def summary(results):
 
 def report(results, baseline):
     print(f"{'house':20s} {'roof':>6s} {'walls':>6s}  {'roof m²: missing extra':>23s}  {'walls m²: missing extra':>24s} "
-          f"{'worst corner':>13s} {'time':>6s}")
+          f"{'worst corner':>13s} {'open':>6s} {'crossing':>8s} {'volume':>7s} {'time':>6s}")
     worse = []
     for name, r in results.items():
         if "error" in r:
@@ -76,10 +79,18 @@ def report(results, baseline):
                 notes.append(f"{k} {old:.0f} → {r[k]['score']:.0f}")
                 if r[k]["score"] < old:
                     worse.append(f"{name}: {notes[-1]}")
+        if r["closed"]["open_m"] > 0:
+            worse.append(f"{name}: not closed, {r['closed']['open_m']:.1f} m of open edges")
+        cross, old = r["closed"]["crossing_m"], baseline.get(name, {}).get("crossing_m")
+        if old is not None and cross > old + CROSS_DROP:
+            worse.append(f"{name}: crossing {old:.1f} m → {cross:.1f} m")
         corner = f"{r['corner_m']:.2f} m" if r["corner_m"] is not None else "no roof"
+        c = r["closed"]
+        vol = "-" if c["volume_off"] is None else f"{c['volume_off']:+.1f}%"
         print(f"{name:20s} {r['roof']['score']:6.1f} {r['wall']['score']:6.1f}  "
               f"{r['roof']['missing_m2']:15.1f} {r['roof']['extra_m2']:7.1f}  "
-              f"{r['wall']['missing_m2']:16.1f} {r['wall']['extra_m2']:7.1f} {corner:>13s} {r['seconds']:5.0f}s  "
+              f"{r['wall']['missing_m2']:16.1f} {r['wall']['extra_m2']:7.1f} {corner:>13s} "
+              f"{c['open_m']:6.1f} {c['crossing_m']:8.1f} {vol:>7s} {r['seconds']:5.0f}s  "
               + ", ".join(notes))
     m = summary(results)
     print(f"{'mean':20s} {m['roof']:6.1f} {m['wall']:6.1f}")
@@ -115,6 +126,21 @@ def self_test():
     check(abs(area(house, "wall") - (2 * 30 + 2 * (18 + 9))) < 1e-3, "gable wall area, gable triangles included")
     pair = House("pair", [flat(6, 10, 5), flat(6, 10, 3, at=(6, 0))])
     check(abs(area(pair, "wall") - (2 * 6 * 5 + 10 * 5 + 10 * 2 + 2 * 6 * 3 + 10 * 3)) < 0.2, "wall between two heights")
+
+    # The closed-shape measures, on a box with every face seen from outside.
+    def closed_box():
+        base = np.array([[-3, -5, 0], [3, -5, 0], [3, 5, 0], [-3, 5, 0]], float)
+        top = base + [0, 0, 3]
+        sides = [Flat("wall", [base[i], base[(i + 1) % 4], top[(i + 1) % 4], top[i]]) for i in range(4)]
+        return [Flat("roof", top), Flat("ground", base[::-1]), *sides]
+    whole = watertight.check(box, closed_box())
+    check(whole["open_m"] == 0 and whole["crossing_m"] == 0 and abs(whole["volume_off"]) < 0.1, "closed box")
+    check(abs(watertight.true_volume(house) - 6 * 10 * 4.5) < 1, "gable volume")
+    check(abs(watertight.open_length(closed_box()[1:]) - 32) < 1e-6, "box without roof: the 32 m around it are open")
+    apart = [Flat(f.kind, f.outer + (f.n * 0.1 if f.kind == "wall" else 0)) for f in closed_box()]
+    check(watertight.open_length(apart) > 80, "walls 10 cm away from the roof leave it open")
+    inside = [Flat("wall", f.outer - f.n) for f in closed_box() if f.kind == "wall"]
+    check(abs(watertight.crossing_length(inside) - 4 * 3) < 0.5, "walls 1 m further in cross at the four corners")
 
     def grow(k):
         return lambda r: r.mean(0) + (r - r.mean(0)) * k
@@ -190,7 +216,8 @@ def main():
         render.sheet(rows, Path(args.out, "models.png"))
         print("images:", Path(args.out, "models.png"))
     if args.save_baseline and not any("error" in r for r in results.values()):
-        baseline.update({n: {k: round(r[k]["score"], 1) for k in ("roof", "wall")} for n, r in results.items()})
+        baseline.update({n: {k: round(r[k]["score"], 1) for k in ("roof", "wall")}
+                         | {"crossing_m": round(r["closed"]["crossing_m"], 1)} for n, r in results.items()})
         BASELINE.write_text(json.dumps(baseline, indent=1) + "\n")
         return 0
     if worse:
