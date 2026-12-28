@@ -6,6 +6,13 @@ add/remove curated `EXPOSED_VISIBILITY_TOGGLES` entries (PLAN-VIEWER-SDK-PORT
 
 ## Unreleased
 
+- **Data credits follow the scene's country.** With a processor that has the
+  `scene-credits` artifact, the "Data: …" credits come with the scene (IGN and
+  cadastre in France, AHN, Beeldmateriaal and Kadaster in the Netherlands).
+  With older processors nothing changes.
+- Error texts no longer name IGN or France, since a server can cover several
+  countries.
+
 ## 0.10.0 — 2026-11-25
 
 **Additive**: failures are shown and reported instead of freezing the loading bar (docs/ERRORS.md).

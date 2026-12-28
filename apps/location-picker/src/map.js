@@ -1,44 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// MapLibre map initialization with IGN Plan + IGN ortho basemaps (Géoplateforme WMTS).
+// MapLibre map initialization with each country's street map and orthophoto
+// basemaps (countries.js).
 
 import * as maplibregl from 'maplibre-gl';
+import { COUNTRIES } from './countries.js';
 import { installMaplibreWorker } from './maplibre-worker.js';
-
-// Plan IGN v2 street map. Replaces direct use of tile.openstreetmap.org, whose
-// tile usage policy does not allow heavy or embedded use. The `basemap`
-// option keeps accepting 'osm' as an alias of 'plan' for compatibility.
-const PLAN_SOURCE = {
-  type: 'raster',
-  tiles: [
-    'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
-  ],
-  tileSize: 256,
-  maxzoom: 19,
-  attribution: '&copy; IGN &mdash; Plan IGN',
-};
-
-const ORTHO_SOURCE = {
-  type: 'raster',
-  tiles: [
-    'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
-  ],
-  tileSize: 256,
-  maxzoom: 18,
-  attribution: '&copy; IGN &mdash; BD ORTHO',
-};
 
 /**
  * Create the MapLibre map inside the given container div.
  * Returns { map, mapDiv, setBasemap }.
  */
-export function createMap(containerEl, { center, zoom, basemap }) {
+export function createMap(containerEl, { center, zoom, basemap, countries }) {
   const mapDiv = document.createElement('div');
   mapDiv.className = 'dioramap-picker-map';
   containerEl.style.position = 'relative';
   containerEl.appendChild(mapDiv);
 
-  const { sources, layers } = buildStyle(basemap);
+  const { sources, layers } = buildStyle(basemap, countries);
 
   installMaplibreWorker();
   const map = new maplibregl.Map({
@@ -56,7 +35,7 @@ export function createMap(containerEl, { center, zoom, basemap }) {
   map.addControl(new maplibregl.ScaleControl(), 'bottom-left');
 
   function setBasemap(mode) {
-    const { sources: s, layers: l } = buildStyle(mode);
+    const { sources: s, layers: l } = buildStyle(mode, countries);
     map.setStyle({
       version: 8,
       sources: s,
@@ -67,18 +46,18 @@ export function createMap(containerEl, { center, zoom, basemap }) {
   return { map, mapDiv, setBasemap };
 }
 
-function buildStyle(basemap) {
+// `basemap` keeps accepting 'osm' as an alias of 'plan' for compatibility.
+function buildStyle(basemap, countries) {
   const sources = {};
   const layers = [];
-
-  if (basemap === 'plan' || basemap === 'osm' || basemap === 'both') {
-    sources.plan = PLAN_SOURCE;
-    layers.push({ id: 'plan-tiles', type: 'raster', source: 'plan', minzoom: 0, maxzoom: 22 });
-  }
-  if (basemap === 'ortho' || basemap === 'both') {
-    sources.ortho = ORTHO_SOURCE;
-    layers.push({ id: 'ortho-tiles', type: 'raster', source: 'ortho', minzoom: 0, maxzoom: 20 });
-  }
-
+  const add = (kind, maxzoom) => {
+    for (const id of countries) {
+      const name = `${id}-${kind}`;
+      sources[name] = COUNTRIES[id][kind];
+      layers.push({ id: `${name}-tiles`, type: 'raster', source: name, minzoom: 0, maxzoom });
+    }
+  };
+  if (basemap === 'plan' || basemap === 'osm' || basemap === 'both') add('plan', 22);
+  if (basemap === 'ortho' || basemap === 'both') add('ortho', 20);
   return { sources, layers };
 }

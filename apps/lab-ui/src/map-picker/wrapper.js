@@ -60,15 +60,14 @@ export class MapPicker {
     document.addEventListener('keydown', keyHandler);
     this._keyHandler = keyHandler;
 
-    // Seed center: Paris default if no valid seed.
-    const seedLat = Number.isFinite(lat) ? lat : 48.8566;
-    const seedLon = Number.isFinite(lon) ? lon : 2.3522;
+    // Start on the current place, or on all countries when there is none.
+    const seeded = Number.isFinite(lat) && Number.isFinite(lon);
     const seedRadius = Number.isFinite(radius) ? radius : 75;
 
     initPicker({
       container: host,
-      center: [seedLon, seedLat],
-      zoom: Number.isFinite(lat) ? 17 : 6,
+      countries: ['fr', 'nl'],
+      ...(seeded ? { center: [lon, lat], zoom: 17 } : {}),
       radius: seedRadius,
       basemap: 'both',
       onPick: ({ lat, lon, radius }) => {
