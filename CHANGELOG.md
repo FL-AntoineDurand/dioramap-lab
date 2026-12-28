@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The Netherlands is the second country.** Scenes and roof modelling work from any Dutch
+  address, with AHN point clouds, PDOK photos and terrain, BAG buildings and cadastral
+  parcels. The country is chosen from the location.
+- **Country provider layer** ([docs/plan/PLAN-PROVIDERS.md](docs/plan/PLAN-PROVIDERS.md)): one
+  descriptor per country over shared protocol drivers. French scenes and caches are
+  unchanged. `--providers` / `DIORAMAP_PROVIDERS` limits the countries served.
+- **Roof reconstruction from an address** (`v7-from-address.json`), with scan angles, flight
+  lines and return numbers read from the tiles (new step `laz-extract-attributes`).
+- **Credits per scene** (`scene-credits` artifact). Viewer SDK versions older than this
+  release show IGN credits on Dutch scenes: serve those pages with `--providers fr-ign`.
+- Location picker: `countries` option, default `['fr']`.
+- New build dependency: libtiff.
+
 - **Roof reconstruction (`v7.json`): the ground is no longer treated as a building
   surface.** Eaves above terrain are tagged as eaves instead of overhangs, no wall is
   extruded around the terrain, and the outline clean-up is faster on buildings with

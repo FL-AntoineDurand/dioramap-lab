@@ -50,11 +50,13 @@ export function createMap(containerEl, { center, zoom, basemap, countries }) {
 function buildStyle(basemap, countries) {
   const sources = {};
   const layers = [];
+  const world = Math.max(0, ...countries.map((id) => COUNTRIES[id].orthoWorldMaxzoom ?? 0));
   const add = (kind, maxzoom) => {
     for (const id of countries) {
       const name = `${id}-${kind}`;
       sources[name] = COUNTRIES[id][kind];
-      layers.push({ id: `${name}-tiles`, type: 'raster', source: name, minzoom: 0, maxzoom });
+      const minzoom = kind === 'ortho' && !COUNTRIES[id].orthoWorldMaxzoom ? world : 0;
+      layers.push({ id: `${name}-tiles`, type: 'raster', source: name, minzoom, maxzoom });
     }
   };
   if (basemap === 'plan' || basemap === 'osm' || basemap === 'both') add('plan', 22);

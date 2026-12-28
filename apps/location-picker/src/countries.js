@@ -31,6 +31,9 @@ export const COUNTRIES = {
       maxzoom: 18,
       attribution: '&copy; IGN &mdash; BD ORTHO',
     },
+    // IGN also serves imagery of the whole world, up to this map zoom. Other
+    // countries' photos start there: theirs are white outside the border.
+    orthoWorldMaxzoom: 12,
     geocode: (q, limit) => ({
       url: `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=${limit}`,
       parse: (json) => (json.features ?? []).map((f) => ({

@@ -893,6 +893,7 @@ static void print_usage(FILE* out) {
                  "Environment:\n"
                  "  DIORAMAP_LOG_LEVEL   debug|info|warn|error  (default: info)\n"
                  "  DIORAMAP_CACHE_DIR   path to cache root     (default: /tmp/dioramap-cache)\n"
+                 "  DIORAMAP_PROVIDERS   countries to serve, e.g. fr-ign,nl-ahn (default: all)\n"
                  "  DIORAMAP_TOKEN       shared token for serve (default: none = no auth)\n");
 }
 

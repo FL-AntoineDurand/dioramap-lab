@@ -13,14 +13,16 @@
 
 **Dioramap Lab** is a C engine and browser lab for turning **open aerial LiDAR point
 clouds** into **3D building models (LoD2 roof reconstruction)** and **3D scenes of real
-places** you can embed in any web page. Give it a French address: it downloads the
+places** you can embed in any web page. Give it an address in France or the
+Netherlands: it downloads the
 **COPC** LiDAR tiles, orthophotos, elevation and cadastre on demand, co-registers them,
 classifies ground and vegetation, removes shadows from the photo, and streams the scene
 to a three.js viewer over WebSocket. Give it a building: it segments the **roof
 planes**, builds the roof topology and outlines, regularizes them and detects walls.
 
-It targets **IGN LiDAR HD** (France) today. Data-provider plugins for other national
-LiDAR programmes are on the [roadmap](#roadmap).
+It covers **France** (IGN LiDAR HD) and the **Netherlands** (AHN). Each country is one
+descriptor behind a common [provider layer](docs/plan/PLAN-PROVIDERS.md); more are on the
+[roadmap](#roadmap).
 
 > **Status: research release (v0.1).** Maintained on a best-effort basis. APIs and
 > file formats may change.
@@ -37,10 +39,10 @@ LiDAR programmes are on the [roadmap](#roadmap).
 |---|---|
 | **Engine** (`core/`) | `dioramap-processor`: a C11 step-graph runner with a content-addressed cache, a batch CLI and a WebSocket server |
 | **Steps** (`steps/`) | the processing algorithms: data fetchers, COPC/LAZ reading, rasters, co-registration, classification, ground, shadows, and the `v7` roof reconstruction chain |
-| **Pipelines** (`pipelines/smoke/`) | JSON graphs that wire steps together, from a single slice (`viewer-pointcloud.json`) to the full scene (`viewer-full.json`) and the roof chain (`v7.json`) |
+| **Pipelines** (`pipelines/smoke/`) | JSON graphs that wire steps together, from a single slice (`viewer-pointcloud.json`) to the full scene (`viewer-full.json`) the roof chain (`v7.json`), and the roof chain from an address (`v7-from-address.json`) |
 | **Lab UI** (`apps/lab-ui`) | the browser workbench: pick a pipeline, run it, inspect every artifact in 2D or 3D, browse the DAG and the run history |
 | **Viewer SDK** (`apps/viewer-sdk`) | an embeddable 3D viewer for one place, with sun, shadows, compass and GLB model placement |
-| **Location picker** (`apps/location-picker`) | a MapLibre address search and disc picker on IGN basemaps |
+| **Location picker** (`apps/location-picker`) | a MapLibre address search and disc picker on each country's own basemaps |
 | **Shared JS** (`apps/scene-base`, `apps/protocol`) | three.js scene composers and the WebSocket protocol client, used by the lab and the SDK |
 | **Data** (`data/test-cases/`) | 44 real-building LiDAR extracts from IGN LiDAR HD, ready to run offline |
 | **Docs** (`docs/`) | architecture, hash model, plans, quality, glossary, and a 188-entry research journal |
@@ -222,12 +224,15 @@ on re-runs thanks to the cache):
   --produce model-score-postwall,wall-detect-roof-graph --output-dir out/
 ```
 
-**Stream a 3D scene of any French address into the lab UI:**
+**Stream a 3D scene of any French or Dutch address into the lab UI:**
 
 ```bash
 ./build/dioramap-processor serve --pipelines-dir pipelines/smoke   # ws://127.0.0.1:7801
 cd apps/lab-ui && npm ci && npm run dev                      # http://127.0.0.1:5181
 ```
+
+`--providers fr-ign` (or `nl-ahn`, or both) limits the server to some countries; the
+default is all of them.
 
 The server listens on `127.0.0.1` with no authentication by default. To expose it,
 use `--bind <addr>` together with `--token <secret>`; clients then connect with
@@ -261,10 +266,7 @@ like *v7*, *GRM*, *bp2* or *WSD* are explained there.
 
 ## Roadmap
 
-- Extend `laz-extract-disc` with scan angle, point source ID and return numbers, so
-  the v7 roof chain runs directly from an address (`v7-from-address`)
-- Data-provider interface for other countries
-  ([design](docs/plan/PLAN-PROVIDERS.md)): 🇳🇱 AHN, 🇺🇸 USGS 3DEP, 🇩🇰, 🇪🇸 PNOA,
+- More countries ([how to add one](docs/plan/PLAN-PROVIDERS.md#adding-a-country)): 🇺🇸 USGS 3DEP, 🇩🇰, 🇪🇸 PNOA,
   🇨🇭 swisstopo, 🇬🇧 EA, 🇦🇹, plus OSM/Overture footprints
 - CityJSON / glTF export of reconstructed buildings
 
@@ -278,7 +280,8 @@ are signed off under the DCO.
 Code: **[Apache License 2.0](LICENSE)**, © 2026 Antoine Durand. See [NOTICE](NOTICE)
 for third-party components.
 Data: IGN LiDAR HD, BD ORTHO, BD TOPO and cadastre extracts, © IGN, under
-[Licence Ouverte 2.0](DATA-LICENSE.md).
+[Licence Ouverte 2.0](DATA-LICENSE.md). Scenes built at run time use the open data of the
+country they are in; see the same file.
 
 ## Citation
 

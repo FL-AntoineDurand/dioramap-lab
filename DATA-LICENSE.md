@@ -17,8 +17,22 @@ These datasets are distributed under the
 which permits reuse, including commercial reuse, provided the source and the date
 of last update are cited.
 
-At run time the processor fetches the same datasets from the IGN Géoplateforme
-(`data.geopf.fr`). Outputs derived from them carry the same attribution requirement.
-The viewer displays it automatically from each pipeline's `attributions` field.
+## Data fetched at run time
+
+The processor downloads open data of the country a scene is in. Outputs derived from it
+carry the same attribution requirement. The public artifact `scene-credits` lists the
+credits of a scene, and the viewer displays them.
+
+**France** (`data.geopf.fr`): the IGN datasets above, same licence.
+
+**Netherlands** (`basisdata.nl`, `service.pdok.nl`, `api.pdok.nl`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **AHN5, AHN6** (point clouds) | AHN | CC BY 4.0 |
+| **AHN4** (point clouds), **AHN terrain model** | AHN | CC0 |
+| **Luchtfoto RGB and infrared** (orthophotos) | Beeldmateriaal Nederland | CC BY 4.0 |
+| **Kadastrale kaart** (parcels) | Kadaster | CC BY 4.0 |
+| **BAG** (building outlines) | Kadaster | public domain |
 
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).
