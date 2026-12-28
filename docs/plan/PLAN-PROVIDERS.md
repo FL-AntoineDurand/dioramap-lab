@@ -4,7 +4,7 @@
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) becomes the first *provider* and keeps its exact current
-behaviour. The Netherlands is the recommended second provider.
+behaviour. The Netherlands is the second provider (chosen 2026-12-28).
 
 **Out of scope:** the `v7` roof chain. It reads point columns, not web services, and
 is being worked on separately.
@@ -138,9 +138,11 @@ These would produce a plausible but wrong scene, with no error.
   usually outside the window. The search must be centred on solar noon,
   `12 h − lon / 15`. The March–October range also excludes the southern summer.
   The Netherlands is fine as is. The existing window stays for IGN so results do not move.
-- **No-data in elevation.** `compute-scene-origin` ignores only `-99999`. Any other
-  sentinel, such as the float maximum, would put the scene origin at an absurd height.
-- **Terrain holes.** Terrain models may be empty under buildings and water. The viewer
+- **No-data in elevation.** `compute-scene-origin` ignores only `-99999`. The Dutch
+  service marks no-data with the float maximum (3.4e38), which would put the scene
+  origin at an absurd height.
+- **Terrain holes.** The Dutch terrain model is empty under buildings and water: 57% of
+  the cells in a 150 m square in the centre of Delft, 25% in a 1.2 km square. The viewer
   fills gaps for the surroundings, but the inner grid needs the same treatment.
 - **Class codes.** Ground is class 2 everywhere we looked, but the rest varies: the
   Netherlands uses 26 for bridges and similar structures, and Wallonia uses 1 for
@@ -152,9 +154,10 @@ These would produce a plausible but wrong scene, with no error.
 ## 6. Reading tiles by range
 
 `fetch-copc-tiles` downloads each tile whole. IGN tiles are about 100 MB. Dutch COPC
-sheets are reported at 100 to 370 MB for 1 km², and a disc on a sheet corner touches
+sheets sampled were 117 to 361 MB for 1 km², and a disc on a sheet corner touches
 four of them. COPC is designed for reading only the needed octree nodes over HTTP
-range requests.
+range requests. Measured on three Dutch sheets of 170 to 361 MB, a 75 m disc needs 28 to
+30 MB in 33 to 45 requests, about 10 s without any parallelism.
 
 Plan: add `fetch_get_range` to the fetch layer (a 200 answer instead of 206 is an
 error), read the header and hierarchy, merge the needed node ranges, and fetch them.
@@ -174,11 +177,12 @@ points in the same order. Moving IGN over is a separate, later decision.
 
 ## 8. Countries compared
 
-Checked on 2026-12-28 from public pages. No download was tried, see §10.
+Checked on 2026-12-28 from public pages. The Dutch services were also tested with live
+requests (§10).
 
 | | Point cloud | Photos | Buildings and parcels | Licence | Fit |
 |---|---|---|---|---|---|
-| **Netherlands** (AHN) | National. COPC reported for AHN2–AHN6 [1]. AHN5/6 specified at ≥ 10 pts/m² [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
+| **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
 | **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Not verified | Open, credit required [10] | Second; needs a LAS reader |
 | **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | Not verified | No national parcel map known; not verified | 3DEP on AWS: US public domain [12] | Large audience, most work |
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
@@ -217,21 +221,52 @@ Each is one or more reviewable pull requests.
 P0 comes first because it is the only proof that IGN did not change. P4 comes
 before release because whole Dutch tiles are too heavy for a public service.
 
-## 10. To confirm with live requests before P3
+## 10. Live checks
 
-- AHN: address and schema of the COPC sheet index. The portal says it has no formal API
-  and that file locations may change [14], so the index needs a clear failure
-  message and a daily check.
-- AHN: HTTP range support, real tile sizes, and which edition covers which area. AHN6
-  started with the north-east in October 2025 [15]. Proposed rule: newest edition
-  available at that place, one edition per scene.
-- PDOK elevation: `dtm_05m` over WCS returns GeoTIFF. Check compression and no-data, then
-  choose between a small reader and `libtiff`.
-- PDOK infrared photo: confirm that near infrared is the red channel, as at IGN.
-- PDOK: output in EPSG:28992 for buildings and parcels, page limits, and rate limits.
-- PROJ: error on the scene centre without the Dutch grid file. It would only shift
-  the disc slightly, because all layers share the native CRS.
-- Switzerland: whether the STAC API lists both COPC and older zipped LAS tiles.
+Run on 2026-12-28, mostly on the centre of Delft.
+
+**Confirmed for the Netherlands**
+
+- **Tile index.** The download portal's JSON files (`AHN6_KM_PC_COPC.json`,
+  `AHN5_KM_PC.json`, `AHN4_KM_PC.json`) list every 1 km sheet with its outline in
+  EPSG:28992, URL, size, date and SHA-256. File names are irregular
+  (`AHN6_2026_C_84000_…` but `AHN5_C_084000_…`), so URLs must come from the index and
+  never be built.
+- **Coverage.** The AHN6 index has 27,030 COPC sheets and AHN5 has 25,071. AHN4 has 37,883.
+  AHN6 already covers four of five sampled places (Delft, Amsterdam, Groningen, Texel);
+  Maastricht is on AHN5.
+- **Range requests** work (HTTP 206), and an independent COPC reader decoded the points.
+- **Classes** seen in three discs: 1, 2, 6, 9 and 26. Trees are in class 1, which suits
+  the engine because it finds vegetation from NDVI and geometry.
+- **Photos.** RGB and infrared return JPEG in EPSG:28992, up to 2500 px. Near infrared is
+  the red channel and red is the green channel, as at IGN.
+- **Elevation.** WCS `dtm_05m` returns deflate-compressed float32 GeoTIFF at the requested
+  size, so a TIFF decoder is needed. Licence CC0.
+- **Buildings and parcels.** The OGC APIs return GeoJSON in EPSG:28992 (102 buildings and
+  121 parcels in a 150 m square).
+- **Geocoder.** The PDOK Locatieserver answers without a key.
+
+**Consequences for P3**
+
+- The index is about 12 MB and changes as AHN6 grows, while the URL cache never
+  expires. It needs a dated cache key, refreshed daily.
+- Use the photo set named `Actueel_orthoHR` with `Actueel_orthoHRIR`. In Delft the two match
+  pixel for pixel, while the 25 cm infrared is from another flight.
+- Use the newest edition available at the place, one edition per scene. Density can go
+  down with a newer edition: 19 pts/m² in AHN6 against 36 in AHN5 in Delft.
+  Compare both in the P3 review.
+
+**Still open**
+
+- The portal says it has no formal API and that file locations may change [14]. The provider
+  needs a clear failure message and a daily check.
+- Rate limits, and paging above 1,000 features.
+- The engine's own reader (`copc-lib`) on a Dutch sheet.
+- PROJ reports 1 m accuracy for the scene centre without the Dutch grid file. That only
+  shifts the disc, because all layers share the native CRS.
+
+**Switzerland.** The STAC API works. All sheets listed in Bern, and the 2017 and 2018 sheets
+in St. Gallen, are zipped LAS. The 2024 sheets in St. Gallen are COPC.
 
 ## 11. Sources
 
