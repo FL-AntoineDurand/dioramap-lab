@@ -2,9 +2,8 @@
 // Copyright 2026 Antoine Durand
 // core/tests/v7_wall_detect_test.c
 //
-// Implementation tests for v7-wall-detect. Each test asserts a spec
-// invariant from bench-v2 lib/pipeline/steps/wall-detect.js (meta.version=4).
-// Inputs are hand-crafted minimal roof-graphs + point clouds.
+// Implementation tests for v7-wall-detect, on hand-made roof outlines and points.
+// Frame: metres, y up. Roof outlines are given in plan as (x, z).
 
 #define _POSIX_C_SOURCE 200809L
 #define _XOPEN_SOURCE   700
@@ -44,282 +43,244 @@ static int g_failed = 0;
 
 // ─── helpers ────────────────────────────────────────────────────────
 
-static v7_wd_input_plane_t mk_roof_plane(uint32_t id, double y) {
-    v7_wd_input_plane_t p; memset(&p, 0, sizeof(p));
-    p.id = id; p.tilt_deg = 0.0; p.rejected = false;
-    p.normal[0] = 0.0; p.normal[1] = 1.0; p.normal[2] = 0.0;
-    p.d = -y;
+#define MAX_PTS 20000
+
+typedef struct {
+    v7_wd_input_plane_t planes[8];
+    size_t n_planes;
+    v7_wd_input_ring_t rings[8];
+    size_t n_rings;
+    double ring_pts[8][8 * 3];
+    float pos[3 * MAX_PTS];
+    int32_t owner[MAX_PTS];
+    size_t n_pts;
+} fixture_t;
+
+static fixture_t fx;
+
+static void add_point(double x, double y, double z, int32_t owner) {
+    fx.pos[3 * fx.n_pts] = (float)x;
+    fx.pos[3 * fx.n_pts + 1] = (float)y;
+    fx.pos[3 * fx.n_pts + 2] = (float)z;
+    fx.owner[fx.n_pts++] = owner;
+}
+
+// Points every 0.25 m on y = h + slope * x over a rectangle.
+static void add_surface(double x0, double z0, double x1, double z1, double h, double slope, int32_t owner) {
+    for (double x = x0 + 0.125; x < x1; x += 0.25)
+        for (double z = z0 + 0.125; z < z1; z += 0.25) add_point(x, h + slope * x, z, owner);
+}
+
+static v7_wd_input_plane_t* add_plane(uint32_t id, uint8_t type, double nx, double ny, double nz, double d) {
+    v7_wd_input_plane_t* p = &fx.planes[fx.n_planes++];
+    memset(p, 0, sizeof(*p));
+    p->id = id;
+    p->plane_type = type;
+    p->normal[0] = nx; p->normal[1] = ny; p->normal[2] = nz;
+    p->d = d;
+    p->tilt_deg = acos(fabs(ny)) * 180.0 / M_PI;
     return p;
 }
 
-static v7_wd_input_plane_t mk_wall_plane(uint32_t id, double nx, double nz, double d) {
-    v7_wd_input_plane_t p; memset(&p, 0, sizeof(p));
-    p.id = id; p.tilt_deg = 90.0; p.rejected = false;
-    p.normal[0] = nx; p.normal[1] = 0.0; p.normal[2] = nz;
-    p.d = d;
-    return p;
+// Rectangular roof y = h + slope * x, with its outline and its points.
+static void add_roof(uint32_t id, double x0, double z0, double x1, double z1, double h, double slope) {
+    const double k = 1.0 / sqrt(1.0 + slope * slope);
+    add_plane(id, RG_PLANE_TYPE_ROOF, -slope * k, k, 0.0, -h * k);
+    const double xz[4][2] = {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}};
+    double* v = fx.ring_pts[fx.n_rings];
+    for (int i = 0; i < 4; i++) {
+        v[3 * i] = xz[i][0];
+        v[3 * i + 1] = h + slope * xz[i][0];
+        v[3 * i + 2] = xz[i][1];
+    }
+    fx.rings[fx.n_rings++] = (v7_wd_input_ring_t){.plane_id = id, .n_points = 4, .points = v};
+    add_surface(x0, z0, x1, z1, h, slope, (int32_t)id);
 }
 
-static v7_wd_input_corner_t mk_corner(uint32_t id, double x, double y, double z) {
-    v7_wd_input_corner_t c; memset(&c, 0, sizeof(c));
-    c.id = id;
-    c.point[0] = x; c.point[1] = y; c.point[2] = z;
-    return c;
+// Flat ground at y = 0 around the origin, with a hole where the building is.
+static void add_ground(double x0, double z0, double x1, double z1) {
+    add_plane(90, RG_PLANE_TYPE_GROUND, 0.0, 1.0, 0.0, 0.0)->rejected = true;
+    for (double x = -10; x < 20; x += 0.5)
+        for (double z = -10; z < 20; z += 0.5)
+            if (x < x0 || x > x1 || z < z0 || z > z1) add_point(x, 0.0, z, 90);
 }
 
-static v7_wd_input_edge_t mk_edge(uint32_t id, uint32_t ca, uint32_t cb,
-                                    uint32_t* pids_owned, uint32_t n_pids) {
-    v7_wd_input_edge_t e; memset(&e, 0, sizeof(e));
-    e.id = id; e.corner_a = ca; e.corner_b = cb;
-    e.plane_ids = pids_owned; e.n_plane_ids = n_pids;
-    return e;
+static void reset(void) { memset(&fx, 0, sizeof(fx)); }
+
+static v7_wd_outputs_t run(void) {
+    v7_wd_params_t params; v7_wd_params_default(&params);
+    v7_wd_outputs_t out;
+    const int rc = v7_wd_compute(fx.planes, fx.n_planes, fx.rings, fx.n_rings, fx.pos, fx.n_pts,
+                                 fx.owner, 0.12, 100, 1000, &params, &out);
+    CHECK(rc == 0);
+    CHECK(out.n_wall_corners == 4 * out.n_wall_planes);
+    CHECK(out.n_walls_created + out.n_walls_merged == out.n_wall_planes);
+    return out;
 }
 
-static v7_wd_input_perim_tag_t mk_perim_perimeter(uint32_t edge_id, float ox, float oz) {
-    v7_wd_input_perim_tag_t t; memset(&t, 0, sizeof(t));
-    t.edge_id = edge_id; t.tag = V7_BCLASS_TAG_PERIMETER;
-    t.has_outward_xz = true; t.outward_xz[0] = ox; t.outward_xz[1] = oz;
-    return t;
+// The wall facing (nx, nz) at distance `off` from the origin, or -1.
+static int find_wall(const v7_wd_outputs_t* o, double nx, double nz, double off) {
+    for (size_t i = 0; i < o->n_wall_planes; i++) {
+        const v7_wd_wall_plane_t* w = &o->wall_planes[i];
+        if (w->normal[0] * nx + w->normal[2] * nz > 0.99 && fabs(-w->d - off) < 0.1) return (int)i;
+    }
+    return -1;
+}
+
+static double total_area(const v7_wd_outputs_t* o) {
+    double a = 0.0;
+    for (size_t i = 0; i < o->n_wall_planes; i++) a += o->wall_planes[i].area_m2;
+    return a;
 }
 
 // ─── tests ──────────────────────────────────────────────────────────
 
-// Lone perimeter edge over a flat ground → wall created, 4 corners, owner stays unchanged.
-static void test_lone_perimeter_creates_wall(void) {
-    fprintf(stderr, "== test_lone_perimeter_creates_wall\n");
-    v7_wd_input_plane_t planes[1] = { mk_roof_plane(0, 5.0) };
-    v7_wd_input_corner_t corners[2] = {
-        mk_corner(0, 0.0, 5.0, 0.0),
-        mk_corner(1, 4.0, 5.0, 0.0),
-    };
-    uint32_t* pids = (uint32_t*)malloc(sizeof(uint32_t)); pids[0] = 0;
-    v7_wd_input_edge_t edges[1] = { mk_edge(100, 0, 1, pids, 1) };
-    v7_wd_input_perim_tag_t tags[1] = { mk_perim_perimeter(100, 0.0f, -1.0f) };
-    // Two ground points so building_ground_y becomes 0.
-    float positions[6] = { 1.0f, 0.0f, 0.5f,  3.0f, 0.0f, 0.5f };
-    int32_t owner[2] = { 0, 0 };
+static void test_bad_and_empty_inputs(void) {
+    fprintf(stderr, "== test_bad_and_empty_inputs\n");
     v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 1, corners, 2, edges, 1, tags, 1,
-                            positions, 2, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_walls_created == 1);
-    CHECK(out.n_walls_merged == 0);
-    CHECK(out.n_wall_planes == 1);
-    CHECK(out.n_wall_corners == 4);
-    if (out.n_wall_planes >= 1) {
-        const v7_wd_wall_plane_t* w = &out.wall_planes[0];
-        CHECK(w->is_merged == false);
-        CHECK(w->existing_plane_id == UINT32_MAX);
-        CHECK(w->tilt_deg == 90.0);
-        CHECK_CLOSE(w->normal[1], 0.0, 1e-9);
-        CHECK_CLOSE(w->area_m2, 4.0 * 5.0, 1e-6);  // width=4 m, height=5-0=5 m
-    }
+    v7_wd_outputs_t out;
+    CHECK(v7_wd_compute(NULL, 0, NULL, 0, NULL, 0, NULL, 0.12, 0, 0, &params, &out) == -1);
+    reset();
+    add_ground(0, 0, 0, 0);
+    out = run();                       // no roof at all
+    CHECK(out.n_wall_planes == 0);
     v7_wd_outputs_free(&out);
-    free(pids);
 }
 
-// Existing wall plane near the eave → merge, no new plane.
-static void test_existing_wall_merge(void) {
-    fprintf(stderr, "== test_existing_wall_merge\n");
-    // Roof at y=5 (id 0). Wall already present at id 1, normal=(0,0,-1), d=0
-    // (the plane z=0 facing -z).
-    v7_wd_input_plane_t planes[2] = {
-        mk_roof_plane(0, 5.0),
-        mk_wall_plane(1, 0.0, -1.0, 0.0),
-    };
-    v7_wd_input_corner_t corners[2] = {
-        mk_corner(0, 0.0, 5.0, 0.0),
-        mk_corner(1, 4.0, 5.0, 0.0),
-    };
-    uint32_t* pids = (uint32_t*)malloc(sizeof(uint32_t)); pids[0] = 0;
-    v7_wd_input_edge_t edges[1] = { mk_edge(100, 0, 1, pids, 1) };
-    // Outward = (0, -1) (away from polygon centroid at +z).
-    v7_wd_input_perim_tag_t tags[1] = { mk_perim_perimeter(100, 0.0f, -1.0f) };
-    float positions[6] = { 1.0f, 0.0f, 0.5f,  3.0f, 0.0f, 0.5f };
-    int32_t owner[2] = { 0, 0 };
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 2, corners, 2, edges, 1, tags, 1,
-                            positions, 2, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_walls_created == 0);
+// No overhang: four walls right under the edges, from the roof to the ground.
+static void test_box_without_overhang(void) {
+    fprintf(stderr, "== test_box_without_overhang\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    for (double y = 0.5; y < 5.0; y += 0.25)
+        for (double z = 0.5; z < 6.0; z += 0.5) add_point(8.0, y, z, -1);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK_CLOSE(total_area(&out), 2 * (8 + 6) * 5.0, 0.5);
+    const int w = find_wall(&out, 1, 0, 8.0);
+    CHECK(w >= 0);
+    if (w >= 0) {
+        CHECK(out.wall_planes[w].id >= 100);
+        CHECK(out.wall_planes[w].overhang_source == V7_WD_OVERHANG_SEEN);
+        CHECK(out.wall_planes[w].roof_plane_id == 1);
+        CHECK(out.n_points_grabbed > 0);
+        for (size_t i = 0; i < fx.n_pts; i++)
+            if (fx.pos[3 * i] == 8.0f && fx.pos[3 * i + 1] > 0.0f && fx.pos[3 * i + 1] < 5.0f &&
+                fx.owner[i] != 90)
+                CHECK(fx.owner[i] == (int32_t)out.wall_planes[w].id);
+    }
+    v7_wd_outputs_free(&out);
+}
+
+// Wall points 0.6 m behind one eave: that wall stands there, the unseen ones
+// take the same overhang, and all four close at the corners.
+static void test_overhang_from_points(void) {
+    fprintf(stderr, "== test_overhang_from_points\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    for (double y = 0.5; y < 4.0; y += 0.25)
+        for (double z = 0.8; z < 5.2; z += 0.5) add_point(7.4, y, z, -1);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK(find_wall(&out, 1, 0, 7.4) >= 0);
+    CHECK(find_wall(&out, -1, 0, -0.6) >= 0);
+    CHECK(find_wall(&out, 0, 1, 5.4) >= 0);
+    CHECK(find_wall(&out, 0, -1, -0.6) >= 0);
+    CHECK_CLOSE(total_area(&out), 2 * (6.8 + 4.8) * 5.0, 0.5);
+    v7_wd_outputs_free(&out);
+}
+
+// Nothing seen under the eaves: the default overhang applies.
+static void test_default_overhang(void) {
+    fprintf(stderr, "== test_default_overhang\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK(find_wall(&out, 1, 0, 7.7) >= 0);
+    if (out.n_wall_planes) CHECK(out.wall_planes[0].overhang_source == V7_WD_OVERHANG_GUESSED);
+    v7_wd_outputs_free(&out);
+}
+
+// Two slopes meeting at a ridge: walls all around, none under the ridge.
+static void test_no_wall_under_ridge(void) {
+    fprintf(stderr, "== test_no_wall_under_ridge\n");
+    reset();
+    add_roof(1, 0, 0, 4, 10, 3.0, 0.5);
+    add_roof(2, 4, 0, 8, 10, 7.0, -0.5);
+    add_ground(0, 0, 8, 10);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 6);     // two eaves, two halves per gable end
+    CHECK(find_wall(&out, 1, 0, 4.0) < 0);
+    CHECK(find_wall(&out, -1, 0, -4.0) < 0);
+    v7_wd_outputs_free(&out);
+}
+
+// A low roof against a high one: the high wall stops at the low roof, and
+// the low roof has no wall on the shared side.
+static void test_wall_stands_on_lower_roof(void) {
+    fprintf(stderr, "== test_wall_stands_on_lower_roof\n");
+    reset();
+    add_roof(1, 0, 0, 6, 6, 8.0, 0.0);
+    add_roof(2, 6, 0, 10, 6, 3.0, 0.0);
+    add_ground(0, 0, 10, 6);
+    for (double y = 3.5; y < 8.0; y += 0.25)
+        for (double z = 0.5; z < 6.0; z += 0.5) add_point(6.0, y, z, -1);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 7);
+    CHECK(find_wall(&out, -1, 0, -6.0) < 0);
+    const int w = find_wall(&out, 1, 0, 6.0);
+    CHECK(w >= 0);
+    if (w >= 0) {
+        CHECK_CLOSE(out.wall_corners[4 * w].point[1], 8.0, 1e-6);
+        CHECK_CLOSE(out.wall_corners[4 * w + 2].point[1], 3.0, 1e-6);
+    }
+    v7_wd_outputs_free(&out);
+}
+
+// The model misses a roof face, but the LiDAR shows the roof goes on.
+static void test_no_wall_where_points_continue_the_roof(void) {
+    fprintf(stderr, "== test_no_wall_where_points_continue_the_roof\n");
+    reset();
+    add_roof(1, 0, 0, 6, 6, 5.0, 0.0);
+    add_surface(6, 0, 9, 6, 8.0, -0.5, -1);
+    add_ground(0, 0, 9, 6);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 3);
+    for (size_t i = 0; i < out.n_wall_planes; i++) CHECK(out.wall_planes[i].normal[0] < 0.5);
+    v7_wd_outputs_free(&out);
+}
+
+// A raw wall plane lends its id to the wall built in the same place, once.
+static void test_raw_wall_keeps_its_id(void) {
+    fprintf(stderr, "== test_raw_wall_keeps_its_id\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    add_plane(7, RG_PLANE_TYPE_WALL, -1.0, 0.0, 0.0, 8.0);   // x = 8, facing in
+    for (double y = 0.5; y < 4.0; y += 0.25)
+        for (double z = 0.5; z < 6.0; z += 0.5) add_point(8.0, y, z, 7);
+    v7_wd_outputs_t out = run();
     CHECK(out.n_walls_merged == 1);
-    if (out.n_wall_planes >= 1) {
-        const v7_wd_wall_plane_t* w = &out.wall_planes[0];
-        CHECK(w->is_merged == true);
-        CHECK(w->existing_plane_id == 1);
-        CHECK(w->id == 1);  // reuses existing id
-    }
+    CHECK(out.n_walls_created == 3);
+    const int w = find_wall(&out, 1, 0, 8.0);
+    CHECK(w >= 0);
+    if (w >= 0) CHECK(out.wall_planes[w].id == 7 && out.wall_planes[w].is_merged);
     v7_wd_outputs_free(&out);
-    free(pids);
-}
-
-// Edge with non-perimeter tag (e.g. interior-shared) → ignored.
-static void test_non_perimeter_tag_ignored(void) {
-    fprintf(stderr, "== test_non_perimeter_tag_ignored\n");
-    v7_wd_input_plane_t planes[1] = { mk_roof_plane(0, 5.0) };
-    v7_wd_input_corner_t corners[2] = {
-        mk_corner(0, 0.0, 5.0, 0.0),
-        mk_corner(1, 4.0, 5.0, 0.0),
-    };
-    uint32_t* pids = (uint32_t*)malloc(sizeof(uint32_t)); pids[0] = 0;
-    v7_wd_input_edge_t edges[1] = { mk_edge(100, 0, 1, pids, 1) };
-    v7_wd_input_perim_tag_t tags[1] = { 0 };
-    tags[0].edge_id = 100;
-    tags[0].tag = V7_BCLASS_TAG_INTERIOR_SHARED;
-    tags[0].has_outward_xz = false;
-    float positions[6] = { 1.0f, 0.0f, 0.5f,  3.0f, 0.0f, 0.5f };
-    int32_t owner[2] = { 0, 0 };
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 1, corners, 2, edges, 1, tags, 1,
-                            positions, 2, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_walls_created == 0);
-    CHECK(out.n_walls_merged == 0);
-    CHECK(out.n_debug == 0);  // no debug entry; only perimeter/level-transition trigger walls
-    v7_wd_outputs_free(&out);
-    free(pids);
-}
-
-// Perimeter edge without outwardXZ → skipped (debug entry with skipped=true).
-static void test_missing_outward_skipped(void) {
-    fprintf(stderr, "== test_missing_outward_skipped\n");
-    v7_wd_input_plane_t planes[1] = { mk_roof_plane(0, 5.0) };
-    v7_wd_input_corner_t corners[2] = {
-        mk_corner(0, 0.0, 5.0, 0.0),
-        mk_corner(1, 4.0, 5.0, 0.0),
-    };
-    uint32_t* pids = (uint32_t*)malloc(sizeof(uint32_t)); pids[0] = 0;
-    v7_wd_input_edge_t edges[1] = { mk_edge(100, 0, 1, pids, 1) };
-    v7_wd_input_perim_tag_t tags[1] = { 0 };
-    tags[0].edge_id = 100;
-    tags[0].tag = V7_BCLASS_TAG_PERIMETER;
-    tags[0].has_outward_xz = false;  // missing outwardXZ
-    float positions[6] = { 1.0f, 0.0f, 0.5f,  3.0f, 0.0f, 0.5f };
-    int32_t owner[2] = { 0, 0 };
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 1, corners, 2, edges, 1, tags, 1,
-                            positions, 2, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_walls_created == 0);
-    CHECK(out.n_edges_skipped == 1);
-    CHECK(out.n_debug == 1);
-    if (out.n_debug >= 1) CHECK(out.debug[0].skipped == true);
-    v7_wd_outputs_free(&out);
-    free(pids);
-}
-
-// Point-grab — unassigned point near the wall plane gets reassigned.
-static void test_point_grab(void) {
-    fprintf(stderr, "== test_point_grab\n");
-    v7_wd_input_plane_t planes[1] = { mk_roof_plane(0, 5.0) };
-    v7_wd_input_corner_t corners[2] = {
-        mk_corner(0, 0.0, 5.0, 0.0),
-        mk_corner(1, 4.0, 5.0, 0.0),
-    };
-    uint32_t* pids = (uint32_t*)malloc(sizeof(uint32_t)); pids[0] = 0;
-    v7_wd_input_edge_t edges[1] = { mk_edge(100, 0, 1, pids, 1) };
-    v7_wd_input_perim_tag_t tags[1] = { mk_perim_perimeter(100, 0.0f, -1.0f) };
-    // 3 points: one unassigned ON the wall (should be grabbed), one
-    // already owned (won't change), one unassigned far away outside
-    // the wall's xz bbox (won't grab). NO inward witnesses so the
-    // wall stays at its naive z=0 position.
-    float positions[9] = {
-        2.0f, 0.0f, 0.0f,   // unassigned, ON the wall plane (perp=0, z=0) — grab
-        2.0f, 3.0f, 0.0f,   // owner=0 — untouched (and on the eave line P_p=0 → not a witness)
-        5.0f, 2.0f, 5.0f,   // outside xz bbox — won't grab
-    };
-    int32_t owner[3] = { -1, 0, -1 };
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 1, corners, 2, edges, 1, tags, 1,
-                            positions, 3, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_walls_created == 1);
-    if (out.n_wall_planes >= 1) {
-        const uint32_t wall_id = out.wall_planes[0].id;
-        CHECK(owner[0] == (int32_t)wall_id);  // grabbed
-        CHECK(owner[1] == 0);                  // untouched (had owner != -1)
-        CHECK(owner[2] == -1);                 // untouched (outside bbox)
-    }
-    CHECK(out.n_owner_changes == 1);
-    v7_wd_outputs_free(&out);
-    free(pids);
-}
-
-// Null inputs → reject with rc=-1.
-static void test_null_inputs_rejected(void) {
-    fprintf(stderr, "== test_null_inputs_rejected\n");
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0.12, &params, &out);
-    CHECK(rc == -1);
-    v7_wd_outputs_free(&out);
-}
-
-// Zero-edge inputs → rc=0, no work.
-static void test_zero_edges_no_work(void) {
-    fprintf(stderr, "== test_zero_edges_no_work\n");
-    v7_wd_input_plane_t planes[1] = { mk_roof_plane(0, 5.0) };
-    v7_wd_input_corner_t corners[1] = { mk_corner(0, 0.0, 5.0, 0.0) };
-    v7_wd_input_edge_t edges[1]; memset(edges, 0, sizeof(edges));
-    v7_wd_input_perim_tag_t tags[1]; memset(tags, 0, sizeof(tags));
-    float positions[3] = { 0.0f, 0.0f, 0.0f };
-    int32_t owner[1] = { 0 };
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 1, corners, 1, edges, 0, tags, 0,
-                            positions, 1, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_walls_created == 0);
-    v7_wd_outputs_free(&out);
-}
-
-// Beam-bound — point's beam crosses inside the building footprint, raises
-// delta_min above the naive zero. Validates the back-projection math.
-static void test_beam_bound_raises_delta(void) {
-    fprintf(stderr, "== test_beam_bound_raises_delta\n");
-    // Roof at y=5, edge along x from (0,5,0) to (4,5,0), outward=(0,-1).
-    // Point at (2, 2, 1) — inside footprint by 1 m in z (P_p = 1). With
-    // a vertical beam (0,-1,0), P_t = P_p so delta_this = 1 m. Capped
-    // at OVERHANG_CAP=1.5.
-    v7_wd_input_plane_t planes[1] = { mk_roof_plane(0, 5.0) };
-    v7_wd_input_corner_t corners[2] = {
-        mk_corner(0, 0.0, 5.0, 0.0),
-        mk_corner(1, 4.0, 5.0, 0.0),
-    };
-    uint32_t* pids = (uint32_t*)malloc(sizeof(uint32_t)); pids[0] = 0;
-    v7_wd_input_edge_t edges[1] = { mk_edge(100, 0, 1, pids, 1) };
-    v7_wd_input_perim_tag_t tags[1] = { mk_perim_perimeter(100, 0.0f, -1.0f) };
-    float positions[3] = { 2.0f, 2.0f, 1.0f };  // 1 m inward of eave
-    int32_t owner[1] = { 0 };
-    v7_wd_params_t params; v7_wd_params_default(&params);
-    v7_wd_outputs_t out; v7_wd_outputs_init(&out);
-    int rc = v7_wd_compute(planes, 1, corners, 2, edges, 1, tags, 1,
-                            positions, 1, NULL, owner, 0.12, &params, &out);
-    CHECK(rc == 0);
-    CHECK(out.n_debug == 1);
-    if (out.n_debug >= 1) {
-        CHECK(out.debug[0].delta_source == V7_WD_DELTA_BEAM_BOUND);
-        CHECK_CLOSE(out.debug[0].delta_min_m, 1.0, 1e-6);
-        CHECK(out.debug[0].witness_count == 1);
-    }
-    v7_wd_outputs_free(&out);
-    free(pids);
 }
 
 int main(void) {
-    test_null_inputs_rejected();
-    test_zero_edges_no_work();
-    test_lone_perimeter_creates_wall();
-    test_existing_wall_merge();
-    test_non_perimeter_tag_ignored();
-    test_missing_outward_skipped();
-    test_point_grab();
-    test_beam_bound_raises_delta();
+    test_bad_and_empty_inputs();
+    test_box_without_overhang();
+    test_overhang_from_points();
+    test_default_overhang();
+    test_no_wall_under_ridge();
+    test_wall_stands_on_lower_roof();
+    test_no_wall_where_points_continue_the_roof();
+    test_raw_wall_keeps_its_id();
     fprintf(stderr, "\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

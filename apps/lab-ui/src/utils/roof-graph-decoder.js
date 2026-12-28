@@ -45,6 +45,7 @@ export const RG_SECT = Object.freeze({
   NUDGE_TRAJECTORIES:    0x0F,
   RESIDUALS_OVERLAY:     0x10,
   PLANE_CONTOURS:        0x11,
+  POLYGON_HOLES:         0x13,
 });
 
 const SECT_NAME = Object.fromEntries(
@@ -58,6 +59,7 @@ export const RG_PLANE_FLAGS = Object.freeze({
   HAS_CLASS_STATS: 0x0004,
   HAS_POLYGON:     0x0008,
   HAS_DOF:         0x0010,
+  OVERHANG:        0x0020,
 });
 // plane_type field values (v7-roof-graph-format.h rg_plane_type_t) — an exclusive
 // classification, NOT flags.
@@ -362,8 +364,13 @@ class RoofGraphReader {
     }
   }
 
-  *polygonPaths() {
-    for (const { dv, record } of this.rawRecords(RG_SECT.POLYGON_PATHS)) {
+  *polygonPaths() { yield* this._rings(RG_SECT.POLYGON_PATHS); }
+
+  // Holes of the polygons in polygonPaths(), one record per hole.
+  *polygonHoles() { yield* this._rings(RG_SECT.POLYGON_HOLES); }
+
+  *_rings(section) {
+    for (const { dv, record } of this.rawRecords(section)) {
       const planeId = dv.getUint32(0, true);
       const n       = dv.getUint32(4, true);
       const corners = new Uint32Array(record.buffer, record.byteOffset + 8, n);

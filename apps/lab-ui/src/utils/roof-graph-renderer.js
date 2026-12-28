@@ -1342,24 +1342,88 @@ export function renderPerimeterTags(ctx, rg, opts = {}) {
   }
 }
 
-export function renderRoofGraph(ctx, rgOrBytesOrArtifact, snapshotName, opts = {}) {
-  let rg;
-  const input = rgOrBytesOrArtifact;
-  if (input && typeof input === 'object' && typeof input.has === 'function') {
-    rg = input;
-  } else if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
-    rg = decodeRoofGraph(input);
-  } else if (input && (input.isRoofGraphArray || input.isRoofGraph)) {
-    const bldgIdx = opts.buildingIdx ?? ctx.sceneState?.selection?.buildingIdx ?? 0;
-    rg = pickRoofGraph(input, bldgIdx);
-    if (!rg) {
-      ctx.renderHTML(`<div class="render-placeholder">${snapshotName}: no graph for building ${bldgIdx} (n=${input.items?.length ?? '?'}).</div>`);
-      return;
+// Filled faces of a closed building shape, coloured by plane type.
+export function renderSurfaces(ctx, input, snapshotName, opts = {}) {
+  const rg = resolveRoofGraph(ctx, input, opts);
+  if (!rg || !rg.has(RG_SECT.POLYGON_PATHS) || !rg.has(RG_SECT.CORNERS)) return;
+  const corners = new Map();
+  for (const c of rg.corners()) corners.set(c.id, c.point);
+  const planes = new Map();
+  for (const p of rg.planes()) planes.set(p.id, p);
+  const holes = new Map();
+  if (rg.has(RG_SECT.POLYGON_HOLES)) {
+    for (const h of rg.polygonHoles()) {
+      if (!holes.has(h.planeId)) holes.set(h.planeId, []);
+      holes.get(h.planeId).push(h.corners);
     }
-  } else {
-    ctx.renderHTML(`<div class="render-placeholder">${snapshotName}: no roof-graph bytes (got ${typeof input}).</div>`);
-    return;
   }
+  const origin = ensureOrigin(ctx, [...corners.values()]);
+
+  ctx.render3D({
+    layer: {
+      id: `${snapshotName}/surfaces`,
+      label: 'Surfaces',
+      path: ['Roof Graph', snapshotName],
+      defaultVisible: true,
+    },
+    build: () => {
+      const positions = [], colors = [];
+      for (const { planeId, corners: outline } of rg.polygonPaths()) {
+        const plane = planes.get(planeId);
+        if (!plane) continue;
+        const rings = [outline, ...(holes.get(planeId) ?? [])]
+          .map(ids => [...ids].map(id => corners.get(id)));
+        if (rings.some(r => r.length < 3 || r.includes(undefined))) continue;
+        // Drop the axis the face is most square to.
+        const n = plane.normal.map(Math.abs);
+        const drop = n.indexOf(Math.max(...n));
+        const flat = rings.map(r => r.map(p => new THREE.Vector2(...p.filter((_, k) => k !== drop))));
+        const points = rings.flat();
+        // Fixed light, so that neighbouring faces of one type stay apart.
+        const light = 0.6 + 0.4 * Math.abs(plane.normal[0] * 0.35 - plane.normal[1] * 0.5 + plane.normal[2] * 0.79);
+        const color = new THREE.Color(planeTypeColor(plane.planeType)).multiplyScalar(light);
+        for (const triangle of THREE.ShapeUtils.triangulateShape(flat[0], flat.slice(1))) {
+          for (const i of triangle) {
+            const [x, y, z] = points[i];
+            positions.push(x - origin.x, y - origin.y, z - origin.z);
+            colors.push(color.r, color.g, color.b);
+          }
+        }
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geom.computeBoundingSphere();
+      const mat = new THREE.MeshBasicMaterial({
+        vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.8,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      });
+      return {
+        object: new THREE.Mesh(geom, mat),
+        dispose: () => { geom.dispose(); mat.dispose(); },
+      };
+    },
+  });
+}
+
+// Decoded graph of the selected building, or null after `onMissing(why)`.
+function resolveRoofGraph(ctx, input, opts = {}, onMissing = () => {}) {
+  if (input && typeof input === 'object' && typeof input.has === 'function') return input;
+  if (input instanceof Uint8Array || input instanceof ArrayBuffer) return decodeRoofGraph(input);
+  if (input && (input.isRoofGraphArray || input.isRoofGraph)) {
+    const bldgIdx = opts.buildingIdx ?? ctx.sceneState?.selection?.buildingIdx ?? 0;
+    const rg = pickRoofGraph(input, bldgIdx);
+    if (!rg) onMissing(`no graph for building ${bldgIdx} (n=${input.items?.length ?? '?'})`);
+    return rg ?? null;
+  }
+  onMissing(`no roof-graph bytes (got ${typeof input})`);
+  return null;
+}
+
+export function renderRoofGraph(ctx, input, snapshotName, opts = {}) {
+  const rg = resolveRoofGraph(ctx, input, opts, (why) =>
+    ctx.renderHTML(`<div class="render-placeholder">${snapshotName}: ${why}.</div>`));
+  if (!rg) return;
   renderRoofGraphSync(ctx, rg, snapshotName, opts);
 }
 

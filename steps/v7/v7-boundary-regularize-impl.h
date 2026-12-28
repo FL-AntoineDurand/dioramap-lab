@@ -151,9 +151,9 @@ typedef struct v7_br_params {
     // is left to v7-wall-detect. See journal 2026-07-03-type-aware-
     // regularization-plan §5 steps 2 and 4.
     bool    skip_ground_planes;          // false
-    bool    skip_wall_planes;            // false — not enabled yet: wall-detect only
-                                         // reshapes walls it merges with an eave, so an
-                                         // unmerged wall would keep its raw bp2 ring
+    bool    skip_wall_planes;            // false (v7.json turns both on: wall-detect
+                                         // builds walls from the roof outlines and
+                                         // drops the raw wall rings)
 
     // Cost-shape saturator. 0=gaussian (1 - exp(-x²/2σ²)), 1=huber,
     // 2=linear, 3=quadratic-clamp. Matches v2 enum.

@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+#include "v7-plan-cells.h"
+#include "v3/safe_alloc.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ON_LINE_M 1e-4   // a vertex this close to a line is on it
+
+static int add_vertex(v7_pc_cells_t* p, double x, double y) {
+    if (p->n_verts == p->cap_verts) {
+        const int cap = p->cap_verts ? 2 * p->cap_verts : 64;
+        double* nx = (double*)safe_realloc_array(p->x, (size_t)cap, sizeof(double));
+        if (!nx) return -1;
+        p->x = nx;
+        double* ny = (double*)safe_realloc_array(p->y, (size_t)cap, sizeof(double));
+        if (!ny) return -1;
+        p->y = ny;
+        p->cap_verts = cap;
+    }
+    p->x[p->n_verts] = x;
+    p->y[p->n_verts] = y;
+    return p->n_verts++;
+}
+
+static int cell_push(v7_pc_cell_t* c, int v) {
+    if (c->n == c->cap) {
+        const int cap = c->cap ? 2 * c->cap : 8;
+        int* nv = (int*)safe_realloc_array(c->v, (size_t)cap, sizeof(int));
+        if (!nv) return -1;
+        c->v = nv;
+        c->cap = cap;
+    }
+    c->v[c->n++] = v;
+    return 0;
+}
+
+static int add_cell(v7_pc_cells_t* p, v7_pc_cell_t c) {
+    if (p->n_cells == p->cap_cells) {
+        const int cap = p->cap_cells ? 2 * p->cap_cells : 32;
+        v7_pc_cell_t* nc = (v7_pc_cell_t*)safe_realloc_array(p->cells, (size_t)cap, sizeof(*nc));
+        if (!nc) return -1;
+        p->cells = nc;
+        p->cap_cells = cap;
+    }
+    p->cells[p->n_cells++] = c;
+    return 0;
+}
+
+int v7_pc_init(v7_pc_cells_t* p, double x0, double y0, double x1, double y1) {
+    memset(p, 0, sizeof(*p));
+    const double xy[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+    v7_pc_cell_t c = {0};
+    for (int i = 0; i < 4; i++) {
+        const int v = add_vertex(p, xy[i][0], xy[i][1]);
+        if (v < 0 || cell_push(&c, v) != 0) { free(c.v); return -1; }
+    }
+    if (add_cell(p, c) != 0) { free(c.v); return -1; }
+    return 0;
+}
+
+void v7_pc_free(v7_pc_cells_t* p) {
+    if (!p) return;
+    for (int i = 0; i < p->n_cells; i++) free(p->cells[i].v);
+    free(p->cells);
+    free(p->x);
+    free(p->y);
+    memset(p, 0, sizeof(*p));
+}
+
+typedef struct cut { int v0, v1, mid; } cut_t;
+
+int v7_pc_cut(v7_pc_cells_t* p, v7_pc_line_t line) {
+    const int n_verts = p->n_verts, n_cells = p->n_cells;
+    int rc = -1;
+    size_t n_cuts = 0, cap_cuts = 0;
+    cut_t* cuts = NULL;     // one new vertex per cut edge
+    double* side = (double*)safe_malloc_array((size_t)n_verts, sizeof(double));
+    if (!side) return -1;
+    for (int v = 0; v < n_verts; v++) {
+        const double s = line.a * p->x[v] + line.b * p->y[v] - line.c;
+        side[v] = fabs(s) < ON_LINE_M ? 0.0 : s;
+    }
+    for (int ci = 0; ci < n_cells; ci++) {
+        const v7_pc_cell_t c = p->cells[ci];
+        int pos = 0, neg = 0;
+        for (int i = 0; i < c.n; i++) { pos += side[c.v[i]] > 0; neg += side[c.v[i]] < 0; }
+        if (!pos || !neg) continue;
+        v7_pc_cell_t part[2] = {{0}, {0}};
+        bool ok = true;
+        for (int i = 0; i < c.n && ok; i++) {
+            const int a = c.v[i], b = c.v[(i + 1) % c.n];
+            if (side[a] >= 0) ok = ok && cell_push(&part[0], a) == 0;
+            if (side[a] <= 0) ok = ok && cell_push(&part[1], a) == 0;
+            if (side[a] * side[b] >= 0) continue;
+            const int lo = a < b ? a : b, hi = a < b ? b : a;
+            int mid = -1;
+            for (size_t k = 0; k < n_cuts && mid < 0; k++)
+                if (cuts[k].v0 == lo && cuts[k].v1 == hi) mid = cuts[k].mid;
+            if (mid < 0) {
+                const double t = side[lo] / (side[lo] - side[hi]);
+                mid = add_vertex(p, p->x[lo] + t * (p->x[hi] - p->x[lo]), p->y[lo] + t * (p->y[hi] - p->y[lo]));
+                if (n_cuts == cap_cuts) {
+                    const size_t cap = cap_cuts ? 2 * cap_cuts : 64;
+                    cut_t* nc = (cut_t*)safe_realloc_array(cuts, cap, sizeof(*nc));
+                    if (nc) { cuts = nc; cap_cuts = cap; }
+                }
+                ok = ok && mid >= 0 && n_cuts < cap_cuts;
+                if (ok) cuts[n_cuts++] = (cut_t){lo, hi, mid};
+            }
+            ok = ok && cell_push(&part[0], mid) == 0 && cell_push(&part[1], mid) == 0;
+        }
+        if (!ok || add_cell(p, part[1]) != 0) { free(part[0].v); free(part[1].v); goto done; }
+        free(p->cells[ci].v);
+        p->cells[ci] = part[0];
+    }
+    rc = 0;
+done:
+    free(cuts);
+    free(side);
+    return rc;
+}
+
+static int cmp_edge(const void* pa, const void* pb) {
+    const v7_pc_edge_t *a = (const v7_pc_edge_t*)pa, *b = (const v7_pc_edge_t*)pb;
+    if (a->v0 != b->v0) return a->v0 < b->v0 ? -1 : 1;
+    if (a->v1 != b->v1) return a->v1 < b->v1 ? -1 : 1;
+    return 0;
+}
+
+int v7_pc_edges(const v7_pc_cells_t* p, v7_pc_edge_t** out, int* n_out) {
+    size_t n = 0;
+    for (int i = 0; i < p->n_cells; i++) n += (size_t)p->cells[i].n;
+    v7_pc_edge_t* e = (v7_pc_edge_t*)safe_malloc_array(n + 1, sizeof(*e));
+    if (!e) return -1;
+    n = 0;
+    for (int i = 0; i < p->n_cells; i++) {
+        const v7_pc_cell_t* c = &p->cells[i];
+        for (int k = 0; k < c->n; k++) {
+            const int a = c->v[k], b = c->v[(k + 1) % c->n];
+            e[n++] = a < b ? (v7_pc_edge_t){a, b, i, -1} : (v7_pc_edge_t){b, a, -1, i};
+        }
+    }
+    qsort(e, n, sizeof(*e), cmp_edge);
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (m && cmp_edge(&e[m - 1], &e[i]) == 0) {
+            if (e[i].left >= 0) e[m - 1].left = e[i].left;
+            if (e[i].right >= 0) e[m - 1].right = e[i].right;
+        } else {
+            e[m++] = e[i];
+        }
+    }
+    *out = e;
+    *n_out = (int)m;
+    return 0;
+}
+
+int v7_pc_split_edge(v7_pc_cells_t* p, const v7_pc_edge_t* e, double x, double y) {
+    const int v = add_vertex(p, x, y);
+    if (v < 0) return -1;
+    for (int s = 0; s < 2; s++) {
+        const int ci = s ? e->right : e->left;
+        if (ci < 0) continue;
+        const int from = s ? e->v1 : e->v0;
+        v7_pc_cell_t* c = &p->cells[ci];
+        int at = 0;
+        while (at < c->n && c->v[at] != from) at++;
+        if (at == c->n || cell_push(c, v) != 0) return -1;
+        memmove(c->v + at + 2, c->v + at + 1, (size_t)(c->n - at - 2) * sizeof(int));
+        c->v[at + 1] = v;
+    }
+    return v;
+}
+
+double v7_pc_cell_area(const v7_pc_cells_t* p, int cell) {
+    const v7_pc_cell_t* c = &p->cells[cell];
+    double a = 0.0;
+    for (int i = 0; i < c->n; i++) {
+        const int u = c->v[i], w = c->v[(i + 1) % c->n];
+        a += p->x[u] * p->y[w] - p->x[w] * p->y[u];
+    }
+    return 0.5 * a;
+}

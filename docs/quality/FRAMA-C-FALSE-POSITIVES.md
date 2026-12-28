@@ -100,6 +100,9 @@ analyzer/harness/stub-limitation alarms belong here.
 
 ### 10. `module-v7_wd_impl` — sqrt-of-sum-of-squares + id-map sizing
 
+> Describes v7-wall-detect v2. The step was rewritten in v3 (2026-12-28) and its harness
+> updated, but the audit has not been run again.
+
 - **Where**: `steps/v7/v7-wall-detect-impl.c` driven by `wall_detect_harness.c`. Just **3 unproven, 0 sure alarms**, and all 20 `v7_wd_compute` preconditions check **Valid** at both (NULL-beam + explicit-beam) call sites — the cleanest of the new-step audits.
 - **The 3 unproven** (all Unknown):
   - **2 × `sqrt` `not_negative`** — `sqrt(x)` where `x` is a sum of squared deltas (a length / distance). Always ≥ 0 mathematically, but Eva can't prove the FP sum stays non-negative, so the libc `sqrt` precondition is left Unknown. Standard sum-of-squares FP.

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// v7-wall-detect — algorithm impl. Port of bench-v2 wall-detect.js v4.
+// v7-wall-detect — algorithm impl. See the header for the method.
 
 #define _POSIX_C_SOURCE 200809L
 
 #include "v7-wall-detect-impl.h"
 #include "v3/safe_alloc.h"
+#include "v7-polygon-primitives.h"
+#include "v7-roof-graph-format.h"
 
-#include <assert.h>
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,31 +18,40 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-// ── Defaults ──────────────────────────────────────────────────────
+#define SAMPLE_M         0.10   // spacing of the probes along an edge
+#define STEP_MIN_M       0.30   // two roofs closer than this in height are continuous
+#define RING_NOISE_M     0.10   // outline vertices closer than this to a straight line are dropped
+#define RUN_MIN_M        0.50   // shorter stretches are absorbed by their neighbour
+#define WALL_MIN_M2      0.30
+#define WALL_MIN_HEIGHT  0.20
+#define SEEN_WINDOW_M    0.16   // thickness of a wall as seen by the LiDAR
+#define SEEN_MIN_POINTS  5
+#define SEEN_CLEAR_M     0.40   // height margin to roof and floor for a point to be on a wall
+#define EDGE_END_M       1.00   // stretch near an edge end where the next wall's points show up
+#define SAME_LINE_COS    0.995  // eaves on one line share one wall line
+#define SAME_LINE_M      0.30
+#define SIDE_M           0.80   // depth of the strips checked on both sides of an eave
+#define SIDE_GAP_M       0.25   // the outer strip starts here, past points on the wall itself
+#define SIDE_HALF_LEN_M  0.50   // length of a strip along the eave, either way
+#define SIDE_MIN_POINTS  3
+#define ROOF_GOES_ON     0.70   // share of roof-level points outside that means "no eave here"
+#define ROOF_IS_THERE    0.50   // share of a real eave's length with roof-level points inside
+#define STEEPEST_SLOPE   2.0    // a missing roof face can fall this fast from the edge
+#define CORNER_STRETCH_M 2.0    // stretch of a neighbouring edge that decides if it carries a wall
+#define CORNER_REACH_M   3.0    // a wall end never moves further than this from its eave corner
+
+static const double GAP_PROBES_M[]   = {0.10, 0.30, 0.60};  // outside the eave
+static const double FLOOR_PROBES_M[] = {0.20, 0.50};        // outside the wall
+#define N_PROBES(a) (sizeof(a) / sizeof((a)[0]))
 
 void v7_wd_params_default(v7_wd_params_t* p) {
     if (!p) return;
-    p->search_width_m                  = 2.0;
-    p->search_length_buffer_m          = 1.0;
-    p->overhang_cap_m                  = 1.5;
-    p->merge_angle_deg                 = 10.0;
-    p->merge_offset_m                  = 0.30;       // parity-only (unused by v2 algo)
-    p->point_match_dist_m              = 0.0;        // 0 → consumer passes ppThresh
-    p->min_beam_downness               = 0.05;
-    p->y_top_buffer_m                  = 0.10;
-    p->wall_tilt_min_deg               = 72.0;
-    p->search_outward_tolerance_m      = 0.10;
-    p->overhang_cap_search_buffer_m    = 0.30;
-    p->point_match_y_pad_m             = 0.10;
-    p->point_match_xz_pad_m            = 0.05;
-    p->point_in_footprint_eps          = 0.05;
-    p->min_edge_len_3d                 = 0.10;
-    p->min_edge_len_xz                 = 0.01;
-    p->min_existing_wall_normal_xz     = 0.5;
-    p->up_axis                         = 1;          // y-up (v2 default)
+    p->overhang_cap_m     = 1.5;
+    p->default_overhang_m = 0.3;
+    p->merge_angle_deg    = 10.0;
+    p->wall_tilt_min_deg  = 72.0;
+    p->point_match_dist_m = 0.0;
 }
-
-// ── Outputs lifecycle ─────────────────────────────────────────────
 
 void v7_wd_outputs_init(v7_wd_outputs_t* o) {
     if (o) memset(o, 0, sizeof(*o));
@@ -52,426 +61,559 @@ void v7_wd_outputs_free(v7_wd_outputs_t* o) {
     if (!o) return;
     free(o->wall_planes);
     free(o->wall_corners);
-    free(o->owner_changes);
-    free(o->debug);
-    free(o->viz_edges);
     memset(o, 0, sizeof(*o));
 }
 
-// ── Internal: id maps ─────────────────────────────────────────────
+// ── Faces: outlines seen from above ───────────────────────────────
 
-typedef struct id_map {
-    uint32_t* idx;
-    uint32_t  cap;
-} id_map_t;
+typedef struct face {
+    const v7_wd_input_plane_t* plane;
+    double* u;      // x of each vertex, counter-clockwise in (x, z)
+    double* v;      // z of each vertex
+    int     n;
+    double  lo[2], hi[2];
+} face_t;
 
-static int id_map_build(id_map_t* m, uint32_t max_id_plus_one) {
-    m->cap = max_id_plus_one;
-    if (m->cap == 0) { m->idx = NULL; return 0; }
-    m->idx = (uint32_t*)safe_malloc_array(m->cap, sizeof(uint32_t));
-    if (!m->idx) return -1;
-    for (uint32_t i = 0; i < m->cap; i++) m->idx[i] = UINT32_MAX;
+static double height_at(const v7_wd_input_plane_t* p, double x, double z) {
+    return -(p->normal[0] * x + p->normal[2] * z + p->d) / p->normal[1];
+}
+
+static bool face_covers(const face_t* f, double x, double z) {
+    if (x < f->lo[0] || x > f->hi[0] || z < f->lo[1] || z > f->hi[1]) return false;
+    return v7_pt_in_poly(x, z, f->u, f->v, f->n);
+}
+
+static double line_dist(double px, double pz, double ax, double az, double bx, double bz) {
+    const double dx = bx - ax, dz = bz - az, len = hypot(dx, dz);
+    if (len < 1e-9) return hypot(px - ax, pz - az);
+    return fabs((px - ax) * dz - (pz - az) * dx) / len;
+}
+
+// Copy a ring, drop vertices that lie on a straight line, orient it.
+static int face_build(face_t* f, const v7_wd_input_plane_t* plane, const v7_wd_input_ring_t* r) {
+    memset(f, 0, sizeof(*f));
+    f->plane = plane;
+    f->u = (double*)safe_malloc_array(r->n_points, sizeof(double));
+    f->v = (double*)safe_malloc_array(r->n_points, sizeof(double));
+    if (!f->u || !f->v) return -1;
+    int n = (int)r->n_points;
+    for (int i = 0; i < n; i++) {
+        f->u[i] = r->points[3 * i + 0];
+        f->v[i] = r->points[3 * i + 2];
+    }
+    while (n > 3) {
+        int flattest = -1;
+        double best = RING_NOISE_M;
+        for (int i = 0; i < n; i++) {
+            const int a = (i + n - 1) % n, b = (i + 1) % n;
+            const double dist = line_dist(f->u[i], f->v[i], f->u[a], f->v[a], f->u[b], f->v[b]);
+            if (dist < best) { best = dist; flattest = i; }
+        }
+        if (flattest < 0) break;
+        memmove(f->u + flattest, f->u + flattest + 1, (size_t)(n - flattest - 1) * sizeof(double));
+        memmove(f->v + flattest, f->v + flattest + 1, (size_t)(n - flattest - 1) * sizeof(double));
+        n--;
+    }
+    double area2 = 0.0;
+    f->lo[0] = f->lo[1] = INFINITY;
+    f->hi[0] = f->hi[1] = -INFINITY;
+    for (int i = 0; i < n; i++) {
+        const int j = (i + 1) % n;
+        area2 += f->u[i] * f->v[j] - f->u[j] * f->v[i];
+        f->lo[0] = fmin(f->lo[0], f->u[i]); f->hi[0] = fmax(f->hi[0], f->u[i]);
+        f->lo[1] = fmin(f->lo[1], f->v[i]); f->hi[1] = fmax(f->hi[1], f->v[i]);
+    }
+    if (area2 < 0.0) {
+        for (int i = 0, j = n - 1; i < j; i++, j--) {
+            double t = f->u[i]; f->u[i] = f->u[j]; f->u[j] = t;
+            t = f->v[i]; f->v[i] = f->v[j]; f->v[j] = t;
+        }
+    }
+    f->n = n;
     return 0;
 }
-static void id_map_free(id_map_t* m) { free(m->idx); m->idx = NULL; m->cap = 0; }
-static inline uint32_t id_map_lookup(const id_map_t* m, uint32_t id) {
-    if (!m->idx || id >= m->cap) return UINT32_MAX;
-    return m->idx[id];
+
+typedef struct scene {
+    face_t* roofs; size_t n_roofs;
+    const float* positions; size_t n_points;
+    double lowest;   // height of the lowest points, where no ground plane is known
+} scene_t;
+
+// What a wall stands on at (x, z): the highest roof below `top`, else `ground`.
+// `self` is the roof that carries the wall. NULL means "no plane, use lowest".
+static const v7_wd_input_plane_t* floor_at(const scene_t* s, const face_t* self,
+                                           const v7_wd_input_plane_t* ground,
+                                           double x, double z, double top) {
+    const v7_wd_input_plane_t* best = ground;
+    double best_y = -INFINITY;
+    for (size_t i = 0; i < s->n_roofs; i++) {
+        const face_t* f = &s->roofs[i];
+        if (f == self || !face_covers(f, x, z)) continue;
+        const double y = height_at(f->plane, x, z);
+        if (y < top - STEP_MIN_M && y > best_y) { best_y = y; best = f->plane; }
+    }
+    return best;
 }
-static inline void id_map_set(id_map_t* m, uint32_t id, uint32_t idx) {
-    if (id < m->cap) m->idx[id] = idx;
+
+static double floor_height(const scene_t* s, const v7_wd_input_plane_t* floor, double x, double z) {
+    return floor ? height_at(floor, x, z) : s->lowest;
 }
 
-// ── Growable vector helpers ───────────────────────────────────────
+// ── Eaves: roof edges that carry a wall ───────────────────────────
 
-#define VEC_INIT(field, cap0, T)                                        \
-    do {                                                                \
-        out->field = (T*)safe_malloc_array((cap0), sizeof(T));          \
-        if (!out->field) goto cleanup;                                  \
-        out->n_##field = 0;                                              \
-    } while (0)
+typedef struct eave {
+    const face_t* roof;
+    const v7_wd_input_plane_t* ground;  // ground plane nearest to the eave, or NULL
+    int    index;           // edge index in the roof outline
+    double ax, az, tx, tz;  // start and unit direction, in plan
+    double nx, nz;          // unit outward normal, in plan
+    double len;
+    int    n_samples;
+    bool*  open;            // per sample: nothing continues the roof here
+    double overhang;        // eave to wall
+    double seen;            // overhang measured on this eave alone
+    size_t n_seen;          // wall points behind it
+    double at_least;        // the LiDAR saw the ground this far under the eave
+} eave_t;
 
-#define VEC_PUSH(field, cap_var, val, T)                                   \
-    do {                                                                   \
-        if (out->n_##field == (cap_var)) {                                 \
-            size_t _nc = (cap_var) * 2;                                    \
-            T* _nb = (T*)safe_realloc_array(out->field, _nc, sizeof(T));   \
-            if (!_nb) goto cleanup;                                        \
-            out->field = _nb;                                              \
-            (cap_var) = _nc;                                               \
-        }                                                                  \
-        out->field[out->n_##field++] = (val);                              \
-    } while (0)
+static int eave_sample(const eave_t* e, double t) {
+    const int k = (int)(t / e->len * e->n_samples);
+    return k < 0 ? 0 : k >= e->n_samples ? e->n_samples - 1 : k;
+}
+
+// True where no other roof outline continues or covers the roof just outside.
+static bool outline_is_open(const scene_t* s, const eave_t* e, double t) {
+    const double x = e->ax + t * e->tx, z = e->az + t * e->tz;
+    const double y = height_at(e->roof->plane, x, z);
+    for (size_t g = 0; g < N_PROBES(GAP_PROBES_M); g++) {
+        const double px = x + GAP_PROBES_M[g] * e->nx, pz = z + GAP_PROBES_M[g] * e->nz;
+        for (size_t i = 0; i < s->n_roofs; i++) {
+            const face_t* f = &s->roofs[i];
+            if (f != e->roof && face_covers(f, px, pz) && height_at(f->plane, x, z) > y - STEP_MIN_M)
+                return false;
+        }
+    }
+    return true;
+}
+
+// Outlines can be wrong: a roof face can be missing outside the edge, or the
+// roof itself can span empty space. The LiDAR points on both sides tell.
+// `count` has room for 4 values per sample.
+static void check_open_against_points(const scene_t* s, eave_t* e, double* count) {
+    const int n = e->n_samples;
+    double *in = count, *in_roof = count + n, *out = count + 2 * n, *out_roof = count + 3 * n;
+    memset(count, 0, 4 * (size_t)n * sizeof(double));
+    for (size_t i = 0; i < s->n_points; i++) {
+        const double x = s->positions[3 * i], y = s->positions[3 * i + 1], z = s->positions[3 * i + 2];
+        const double t = (x - e->ax) * e->tx + (z - e->az) * e->tz;
+        if (t < 0.0 || t > e->len) continue;
+        const double off = (x - e->ax) * e->nx + (z - e->az) * e->nz;
+        if (off < -SIDE_M || off > SIDE_M || (off > 0.0 && off < SIDE_GAP_M)) continue;
+        const int k = eave_sample(e, t);
+        if (off <= 0.0) {
+            in[k]++;
+            in_roof[k] += y > height_at(e->roof->plane, x, z) - STEP_MIN_M;
+        } else {
+            const double edge_y = height_at(e->roof->plane, x - off * e->nx, z - off * e->nz);
+            out[k]++;
+            out_roof[k] += fabs(y - edge_y) < STEP_MIN_M + STEEPEST_SLOPE * off;
+        }
+    }
+    const int half = (int)(SIDE_HALF_LEN_M / SAMPLE_M);
+    int n_checked = 0, n_roof = 0;
+    for (int k = 0; k < n; k++) {
+        double sum[4] = {0};
+        for (int j = k - half; j <= k + half; j++)
+            for (int c = 0; j >= 0 && j < n && c < 4; c++) sum[c] += count[c * n + j];
+        n_checked += sum[0] >= SIDE_MIN_POINTS;
+        n_roof += sum[0] >= SIDE_MIN_POINTS && sum[1] >= 2;
+        if (sum[2] < SIDE_MIN_POINTS || sum[3] < ROOF_GOES_ON * sum[2]) continue;
+        // Roof-level points outside are expected when a lower roof is known there.
+        const double t = (k + 0.5) * e->len / n;
+        const double x = e->ax + t * e->tx + SIDE_GAP_M * e->nx, z = e->az + t * e->tz + SIDE_GAP_M * e->nz;
+        if (!floor_at(s, e->roof, NULL, x, z, height_at(e->roof->plane, x, z))) e->open[k] = false;
+    }
+    if (n_roof < ROOF_IS_THERE * n_checked) memset(e->open, 0, (size_t)n * sizeof(bool));
+}
+
+// Ground plane owning the ground point nearest to the middle of the eave.
+static const v7_wd_input_plane_t* nearest_ground(const scene_t* s, const eave_t* e, const int32_t* owner,
+                                                 const v7_wd_input_plane_t* planes, size_t n_planes) {
+    const double x = e->ax + 0.5 * e->len * e->tx, z = e->az + 0.5 * e->len * e->tz;
+    const v7_wd_input_plane_t* best = NULL;
+    double nearest = INFINITY;
+    for (size_t g = 0; g < n_planes; g++) {
+        const v7_wd_input_plane_t* p = &planes[g];
+        if (p->plane_type != RG_PLANE_TYPE_GROUND || fabs(p->normal[1]) < 0.5) continue;
+        for (size_t i = 0; i < s->n_points; i++) {
+            if (owner[i] != (int32_t)p->id) continue;
+            const double dist = hypot(s->positions[3 * i] - x, s->positions[3 * i + 2] - z);
+            if (dist < nearest) { nearest = dist; best = p; }
+        }
+    }
+    return best;
+}
+
+static int cmp_double(const void* a, const void* b) {
+    const double x = *(const double*)a, y = *(const double*)b;
+    return (x > y) - (x < y);
+}
+
+// Look for wall points and ground points behind the eave. `buf` has room for
+// 2 * n_points values, and settle_overhangs needs one per eave.
+static void measure_overhang(const scene_t* s, eave_t* e, double cap, double* buf) {
+    double* on_wall = buf;
+    double* on_floor = buf + s->n_points;
+    size_t n_wall = 0, n_floor = 0;
+    const double trim = e->len > 3.0 * EDGE_END_M ? EDGE_END_M : e->len / 3.0;
+    for (size_t i = 0; i < s->n_points; i++) {
+        const double x = s->positions[3 * i], y = s->positions[3 * i + 1], z = s->positions[3 * i + 2];
+        const double t = (x - e->ax) * e->tx + (z - e->az) * e->tz;
+        if (t < trim || t > e->len - trim || !e->open[eave_sample(e, t)]) continue;
+        const double inward = -((x - e->ax) * e->nx + (z - e->az) * e->nz);
+        if (inward < -SEEN_WINDOW_M || inward > cap) continue;
+        const double roof = height_at(e->roof->plane, x, z);
+        if (y > roof - SEEN_CLEAR_M) continue;
+        const double floor = floor_height(s, floor_at(s, e->roof, e->ground, x, z, roof), x, z);
+        if (y > floor + SEEN_CLEAR_M) on_wall[n_wall++] = inward;
+        else if (inward > 0.0) on_floor[n_floor++] = inward;
+    }
+    qsort(on_floor, n_floor, sizeof(double), cmp_double);
+    e->at_least = n_floor > 3 ? on_floor[n_floor - 3] : 0.0;  // two strays are allowed
+    qsort(on_wall, n_wall, sizeof(double), cmp_double);
+    for (size_t lo = 0, hi = 0; lo < n_wall; lo++) {
+        while (hi < n_wall && on_wall[hi] - on_wall[lo] <= SEEN_WINDOW_M) hi++;
+        if (hi - lo > e->n_seen) {
+            e->n_seen = hi - lo;
+            e->seen = 0.5 * (on_wall[lo] + on_wall[hi - 1]);
+        }
+    }
+    if (e->n_seen < SEEN_MIN_POINTS) e->n_seen = 0;
+}
+
+static bool same_line(const eave_t* a, const eave_t* b) {
+    return a->nx * b->nx + a->nz * b->nz > SAME_LINE_COS &&
+           fabs((b->ax + 0.5 * b->len * b->tx - a->ax) * a->nx +
+                (b->az + 0.5 * b->len * b->tz - a->az) * a->nz) < SAME_LINE_M;
+}
+
+static void settle_overhangs(eave_t* eaves, size_t n, const v7_wd_params_t* params, double* buf) {
+    size_t n_seen = 0;
+    double deepest = params->default_overhang_m;
+    for (size_t i = 0; i < n; i++) {
+        if (eaves[i].n_seen) buf[n_seen++] = eaves[i].seen;
+        deepest = fmax(deepest, eaves[i].at_least);
+    }
+    qsort(buf, n_seen, sizeof(double), cmp_double);
+    const double usual = n_seen ? buf[n_seen / 2] : deepest;
+    for (size_t i = 0; i < n; i++) {
+        double sum = 0.0, weight = 0.0, at_least = 0.0;
+        for (size_t j = 0; j < n; j++) {
+            if (i != j && !same_line(&eaves[i], &eaves[j])) continue;
+            sum += eaves[j].seen * (double)eaves[j].n_seen;
+            weight += (double)eaves[j].n_seen;
+            at_least = fmax(at_least, eaves[j].at_least);
+        }
+        eaves[i].overhang = weight > 0.0 ? sum / weight : fmax(usual, at_least);
+    }
+}
+
+// How far the wall line of a neighbouring edge is moved in near the shared
+// corner. The very tip does not count: next to an eave, a hip or a ridge has
+// nothing outside it either.
+static double inset_at(const eave_t* e, bool at_end) {
+    if (!e) return 0.0;
+    int n = (int)(CORNER_STRETCH_M / SAMPLE_M), open = 0;
+    if (n > e->n_samples) n = e->n_samples;
+    for (int k = 0; k < n; k++) open += e->open[at_end ? e->n_samples - 1 - k : k];
+    return 2 * open > n ? e->overhang : 0.0;
+}
+
+// Where the wall line of `e` meets edge `other` of the same outline (moved in
+// by `inset`), as a distance along `e`. `corner_t` is the shared eave corner.
+static double wall_end(const eave_t* e, int other, double inset, double corner_t) {
+    const face_t* f = e->roof;
+    const int k = (other + 1) % f->n;
+    const double bx = f->u[other], bz = f->v[other];
+    const double len = hypot(f->u[k] - bx, f->v[k] - bz);
+    if (len < 1e-9) return corner_t;
+    const double nx = (f->v[k] - bz) / len, nz = -(f->u[k] - bx) / len;   // outward
+    const double slope = e->tx * nx + e->tz * nz;
+    if (fabs(slope) < 0.15) return corner_t;
+    // Point at t on the wall line, on the other line: ((p(t) - b) · n) = -inset.
+    const double wx = e->ax - e->overhang * e->nx - bx, wz = e->az - e->overhang * e->nz - bz;
+    const double t = (-inset - (wx * nx + wz * nz)) / slope;
+    return fabs(t - corner_t) > CORNER_REACH_M ? corner_t : t;
+}
+
+// ── Output helpers ────────────────────────────────────────────────
+
+typedef struct builder {
+    v7_wd_outputs_t* out;
+    size_t   cap;
+    uint32_t next_plane_id, next_corner_id;
+} builder_t;
+
+static int push_wall(builder_t* b, const v7_wd_wall_plane_t* wall, double pts[4][3]) {
+    static const char* const NAMES[4] = {"topA", "topB", "botB", "botA"};
+    v7_wd_outputs_t* o = b->out;
+    if (o->n_wall_planes == b->cap) {
+        const size_t cap = b->cap ? 2 * b->cap : 16;
+        v7_wd_wall_plane_t* p = (v7_wd_wall_plane_t*)safe_realloc_array(o->wall_planes, cap, sizeof(*p));
+        if (!p) return -1;
+        o->wall_planes = p;
+        v7_wd_wall_corner_t* c = (v7_wd_wall_corner_t*)safe_realloc_array(o->wall_corners, 4 * cap, sizeof(*c));
+        if (!c) return -1;
+        o->wall_corners = c;
+        b->cap = cap;
+    }
+    v7_wd_wall_plane_t* w = &o->wall_planes[o->n_wall_planes++];
+    *w = *wall;
+    for (int i = 0; i < 4; i++) {
+        v7_wd_wall_corner_t* c = &o->wall_corners[o->n_wall_corners++];
+        c->id = b->next_corner_id++;
+        c->plane_id = w->id;
+        memcpy(c->point, pts[i], sizeof(c->point));
+        snprintf(c->name, sizeof(c->name), "W%u_%s", w->id, NAMES[i]);
+        w->polygon_corner_ids[i] = c->id;
+    }
+    return 0;
+}
+
+static bool is_wall_plane(const v7_wd_input_plane_t* p, const v7_wd_params_t* params) {
+    if (p->plane_type == RG_PLANE_TYPE_UNCLASSIFIED) return p->tilt_deg >= params->wall_tilt_min_deg;
+    return p->plane_type == RG_PLANE_TYPE_WALL;
+}
+
+// The raw wall plane standing where this wall is, if it is still free.
+static size_t matching_raw_wall(const v7_wd_input_plane_t* planes, size_t n_planes, const bool* taken,
+                                const v7_wd_wall_plane_t* w, const v7_wd_params_t* params) {
+    const double min_cos = cos(params->merge_angle_deg * M_PI / 180.0);
+    size_t best = SIZE_MAX;
+    double best_dist = SAME_LINE_M;
+    for (size_t i = 0; i < n_planes; i++) {
+        const v7_wd_input_plane_t* p = &planes[i];
+        if (p->rejected || taken[i] || !is_wall_plane(p, params)) continue;
+        if (fabs(p->normal[0] * w->normal[0] + p->normal[2] * w->normal[2]) < min_cos) continue;
+        const double dist = fabs(p->normal[0] * w->centroid[0] + p->normal[1] * w->centroid[1] +
+                                 p->normal[2] * w->centroid[2] + p->d);
+        if (dist < best_dist) { best_dist = dist; best = i; }
+    }
+    return best;
+}
+
+// Build the wall under e between t0 and t1, standing on `floor`.
+static int build_wall(builder_t* b, const scene_t* s, const eave_t* e, double t0, double t1,
+                      const v7_wd_input_plane_t* floor, const v7_wd_input_plane_t* planes, size_t n_planes,
+                      bool* taken, const v7_wd_params_t* params) {
+    const double wx = e->ax - e->overhang * e->nx, wz = e->az - e->overhang * e->nz;
+    double t[2] = {t0, t1}, top[2], bot[2];
+    for (int i = 0; i < 2; i++) {
+        const double x = wx + t[i] * e->tx, z = wz + t[i] * e->tz;
+        top[i] = height_at(e->roof->plane, x, z);
+        bot[i] = floor_height(s, floor, x, z);
+    }
+    const double h0 = top[0] - bot[0], h1 = top[1] - bot[1];
+    if (fmax(h0, h1) < WALL_MIN_HEIGHT) return 0;
+    if (fmin(h0, h1) < 0.0) {        // roof and floor cross: stop at the crossing
+        const int end = h0 < 0.0 ? 0 : 1;
+        const double k = h0 / (h0 - h1);
+        t[end] = t0 + k * (t1 - t0);
+        top[end] = bot[end] = top[0] + k * (top[1] - top[0]);
+    }
+    const double area = (t[1] - t[0]) * 0.5 * ((top[0] - bot[0]) + (top[1] - bot[1]));
+    if (area < WALL_MIN_M2) return 0;
+
+    const double xa = wx + t[0] * e->tx, za = wz + t[0] * e->tz;
+    const double xb = wx + t[1] * e->tx, zb = wz + t[1] * e->tz;
+    double pts[4][3] = {{xa, top[0], za}, {xb, top[1], zb}, {xb, bot[1], zb}, {xa, bot[0], za}};
+    v7_wd_wall_plane_t w = {0};
+    w.normal[0] = e->nx;
+    w.normal[2] = e->nz;
+    w.d = -(e->nx * wx + e->nz * wz);
+    for (int i = 0; i < 4; i++)
+        for (int k = 0; k < 3; k++) w.centroid[k] += 0.25 * pts[i][k];
+    w.area_m2 = area;
+    w.overhang_m = e->overhang;
+    w.overhang_source = e->n_seen ? V7_WD_OVERHANG_SEEN : V7_WD_OVERHANG_GUESSED;
+    w.roof_plane_id = e->roof->plane->id;
+    const size_t raw = matching_raw_wall(planes, n_planes, taken, &w, params);
+    w.is_merged = raw != SIZE_MAX;
+    if (w.is_merged) {
+        taken[raw] = true;
+        w.id = planes[raw].id;
+        b->out->n_walls_merged++;
+    } else {
+        w.id = b->next_plane_id++;
+        b->out->n_walls_created++;
+    }
+    return push_wall(b, &w, pts);
+}
+
+// Cut the wall line of `e` where the floor changes and build each piece.
+static int build_walls(builder_t* b, const scene_t* s, const eave_t* e, const eave_t* const* edge_eaves,
+                       const v7_wd_input_plane_t* planes, size_t n_planes, bool* taken,
+                       const v7_wd_params_t* params) {
+    const int n = e->roof->n, prev = (e->index + n - 1) % n, next = (e->index + 1) % n;
+    const eave_t* ep = edge_eaves[prev];
+    const eave_t* en = edge_eaves[next];
+    const double ta = wall_end(e, prev, inset_at(ep, true), 0.0);
+    const double tb = wall_end(e, next, inset_at(en, false), e->len);
+    if (tb - ta < RUN_MIN_M) return 0;
+
+    const int m = (int)ceil((tb - ta) / SAMPLE_M);
+    const double step = (tb - ta) / m;
+    double run_start = ta;
+    bool run_open = false;
+    const v7_wd_input_plane_t* run_floor = NULL;
+    for (int k = 0; k <= m; k++) {
+        bool open = false;
+        const v7_wd_input_plane_t* floor = NULL;
+        if (k < m) {
+            const double t = ta + (k + 0.5) * step;
+            open = e->open[eave_sample(e, t)];
+            for (size_t g = 0; open && g < N_PROBES(FLOOR_PROBES_M); g++) {
+                const double off = FLOOR_PROBES_M[g] - e->overhang;
+                const double x = e->ax + t * e->tx + off * e->nx, z = e->az + t * e->tz + off * e->nz;
+                floor = floor_at(s, e->roof, e->ground, x, z, height_at(e->roof->plane, x, z));
+                if (floor != e->ground) break;
+            }
+        }
+        const double here = ta + k * step;
+        if (k == 0) { run_open = open; run_floor = floor; continue; }
+        if (k < m && open == run_open && floor == run_floor) continue;
+        if (here - run_start >= RUN_MIN_M) {
+            if (run_open && build_wall(b, s, e, run_start, here, run_floor, planes, n_planes, taken, params) != 0)
+                return -1;
+            run_start = here;
+        }
+        run_open = open;
+        run_floor = floor;
+    }
+    return 0;
+}
+
+static void grab_points(const scene_t* s, v7_wd_outputs_t* o, int32_t* owner, double dist) {
+    for (size_t w = 0; w < o->n_wall_planes; w++) {
+        const v7_wd_wall_plane_t* p = &o->wall_planes[w];
+        const v7_wd_wall_corner_t* c = &o->wall_corners[4 * w];
+        const double ax = c[0].point[0], az = c[0].point[2];
+        const double len = hypot(c[1].point[0] - ax, c[1].point[2] - az);
+        const double tx = (c[1].point[0] - ax) / len, tz = (c[1].point[2] - az) / len;
+        for (size_t i = 0; i < s->n_points; i++) {
+            if (owner[i] != -1) continue;
+            const double x = s->positions[3 * i], y = s->positions[3 * i + 1], z = s->positions[3 * i + 2];
+            if (fabs(p->normal[0] * x + p->normal[2] * z + p->d) > dist) continue;
+            const double k = ((x - ax) * tx + (z - az) * tz) / len;
+            if (k < 0.0 || k > 1.0) continue;
+            if (y > c[0].point[1] + k * (c[1].point[1] - c[0].point[1]) + dist) continue;
+            if (y < c[3].point[1] + k * (c[2].point[1] - c[3].point[1]) - dist) continue;
+            owner[i] = (int32_t)p->id;
+            o->n_points_grabbed++;
+        }
+    }
+}
 
 // ── Main compute ──────────────────────────────────────────────────
 
 int v7_wd_compute(
     const v7_wd_input_plane_t* planes, size_t n_planes,
-    const v7_wd_input_corner_t* corners, size_t n_corners,
-    const v7_wd_input_edge_t* edges, size_t n_edges,
-    const v7_wd_input_perim_tag_t* perim_tags, size_t n_perim_tags,
+    const v7_wd_input_ring_t* rings, size_t n_rings,
     const float* positions, size_t n_points,
-    const float* beam_directions,
     int32_t* owner_inout,
     double point_plane_dist_threshold,
+    uint32_t next_plane_id, uint32_t next_corner_id,
     const v7_wd_params_t* params,
     v7_wd_outputs_t* out
 ) {
-    if (!planes || !corners || !edges || !perim_tags || !positions ||
-        !owner_inout || !params || !out) return -1;
+    if (!planes || !rings || !positions || !owner_inout || !params || !out) return -1;
     v7_wd_outputs_init(out);
-
-    if (n_points == 0 || n_edges == 0 || n_planes == 0) {
-        // Nothing to do — pipeline upstream should have produced these,
-        // but exits cleanly if not. Caller distinguishes via n_wall_planes.
-        return 0;
-    }
-
-    const double SEARCH_WIDTH     = params->search_width_m;
-    const double SEARCH_LEN_BUFF  = params->search_length_buffer_m;
-    const double OVERHANG_CAP     = params->overhang_cap_m;
-    const double MERGE_ANGLE_COS  = cos(params->merge_angle_deg * M_PI / 180.0);
-    const double MIN_BEAM_DOWN    = params->min_beam_downness;
-    const double Y_TOP_BUFFER     = params->y_top_buffer_m;
-    const double WALL_TILT_MIN    = params->wall_tilt_min_deg;
-    const double OUTWARD_TOL      = params->search_outward_tolerance_m;
-    const double CAP_SEARCH_BUF   = params->overhang_cap_search_buffer_m;
-    const double Y_PAD            = params->point_match_y_pad_m;
-    const double XZ_PAD           = params->point_match_xz_pad_m;
-    const double FOOTPRINT_EPS    = params->point_in_footprint_eps;
-    const double MIN_LEN_3D       = params->min_edge_len_3d;
-    const double MIN_LEN_XZ       = params->min_edge_len_xz;
-    const double MIN_WALL_NORMAL_XZ = params->min_existing_wall_normal_xz;
-    const double POINT_MATCH_DIST = (params->point_match_dist_m > 0.0)
-        ? params->point_match_dist_m : point_plane_dist_threshold;
+    if (n_points == 0 || n_rings == 0 || n_planes == 0) return 0;
 
     int rc = -1;
-    id_map_t plane_map = {0}, corner_map = {0}, edge_map = {0};
-    // Declared here (NULL) so the `goto cleanup` paths below — which precede
-    // the malloc at its first use — free a well-defined pointer rather than
-    // an indeterminate one (-Wmaybe-uninitialized / latent free-of-garbage).
-    uint32_t* existing_walls = NULL;
-    size_t    n_existing_walls = 0;
+    scene_t s = {.positions = positions, .n_points = n_points};
+    eave_t* eaves = NULL;
+    size_t n_eaves = 0, n_edges = 0;
+    const eave_t** edge_eaves = NULL;   // per roof edge, its eave or NULL
+    s.roofs = (face_t*)safe_calloc_array(n_rings, sizeof(face_t));
+    bool*   taken = (bool*)safe_calloc_array(n_planes, sizeof(bool));
+    size_t n_ring_points = 0;
+    for (size_t r = 0; r < n_rings; r++) n_ring_points += rings[r].n_points;
+    double* buf   = (double*)safe_malloc_array(2 * n_points + n_ring_points, sizeof(double));
+    if (!s.roofs || !taken || !buf) goto cleanup;
 
-    // ── Build id maps ─────────────────────────────────────────────
-    uint32_t max_plane = 0, max_corner = 0, max_edge = 0;
-    for (size_t i = 0; i < n_planes;  i++) if (planes[i].id  > max_plane)  max_plane  = planes[i].id;
-    for (size_t i = 0; i < n_corners; i++) if (corners[i].id > max_corner) max_corner = corners[i].id;
-    for (size_t i = 0; i < n_edges;   i++) if (edges[i].id   > max_edge)   max_edge   = edges[i].id;
-    if (id_map_build(&plane_map,  max_plane  + 1) != 0) goto cleanup;
-    if (id_map_build(&corner_map, max_corner + 1) != 0) goto cleanup;
-    if (id_map_build(&edge_map,   max_edge   + 1) != 0) goto cleanup;
-    for (size_t i = 0; i < n_planes;  i++) id_map_set(&plane_map,  planes[i].id,  (uint32_t)i);
-    for (size_t i = 0; i < n_corners; i++) id_map_set(&corner_map, corners[i].id, (uint32_t)i);
-    for (size_t i = 0; i < n_edges;   i++) id_map_set(&edge_map,   edges[i].id,   (uint32_t)i);
+    for (size_t i = 0; i < n_points; i++) buf[i] = positions[3 * i + 1];
+    qsort(buf, n_points, sizeof(double), cmp_double);
+    s.lowest = buf[n_points / 50];
 
-    // ── Building-wide ground: min y across positions ──────────────
-    // v2 falls back silently to 0 if positions is empty; v3 asserts —
-    // empty positions can't reach here (we already returned above).
-    double building_ground_y = INFINITY;
-    for (size_t i = 0; i < n_points; i++) {
-        double y = (double)positions[i * 3 + 1];
-        if (y < building_ground_y) building_ground_y = y;
+    for (size_t r = 0; r < n_rings; r++) {
+        const v7_wd_input_plane_t* p = NULL;
+        for (size_t i = 0; i < n_planes && !p; i++)
+            if (planes[i].id == rings[r].plane_id) p = &planes[i];
+        if (!p || p->rejected || rings[r].n_points < 3 || is_wall_plane(p, params) ||
+            p->plane_type == RG_PLANE_TYPE_GROUND || fabs(p->normal[1]) < 0.05) continue;
+        face_t* f = &s.roofs[s.n_roofs++];
+        if (face_build(f, p, &rings[r]) != 0) goto cleanup;
+        n_edges += (size_t)f->n;
     }
-    if (!isfinite(building_ground_y)) {
-        // Per audit #275: fail-loud instead of silent fallback.
-        // n_points > 0 is checked above, so a non-finite min means all
-        // y-coords are NaN — pipeline-stage bug, surface it.
-        rc = -2;
-        goto cleanup;
+    if (n_edges == 0) { rc = 0; goto cleanup; }
+
+    eaves = (eave_t*)safe_calloc_array(n_edges, sizeof(eave_t));
+    edge_eaves = (const eave_t**)safe_calloc_array(n_edges, sizeof(*edge_eaves));
+    if (!eaves || !edge_eaves) goto cleanup;
+    size_t edge = 0;
+    for (size_t r = 0; r < s.n_roofs; r++) {
+        const face_t* f = &s.roofs[r];
+        for (int i = 0; i < f->n; i++, edge++) {
+            const int j = (i + 1) % f->n;
+            eave_t* e = &eaves[n_eaves];
+            const double dx = f->u[j] - f->u[i], dz = f->v[j] - f->v[i];
+            e->len = hypot(dx, dz);
+            if (e->len < SAMPLE_M) continue;
+            e->roof = f; e->index = i;
+            e->ax = f->u[i]; e->az = f->v[i];
+            e->tx = dx / e->len; e->tz = dz / e->len;
+            e->nx = e->tz; e->nz = -e->tx;
+            e->n_samples = (int)ceil(e->len / SAMPLE_M);
+            e->open = (bool*)safe_calloc_array((size_t)e->n_samples, sizeof(bool));
+            if (!e->open) goto cleanup;
+            for (int k = 0; k < e->n_samples; k++)
+                e->open[k] = outline_is_open(&s, e, (k + 0.5) * e->len / e->n_samples);
+            double* count = (double*)safe_malloc_array(4 * (size_t)e->n_samples, sizeof(double));
+            if (!count) goto cleanup;
+            check_open_against_points(&s, e, count);
+            free(count);
+            bool any = false;
+            for (int k = 0; k < e->n_samples; k++) any |= e->open[k];
+            if (!any) { free(e->open); memset(e, 0, sizeof(*e)); continue; }
+            e->ground = nearest_ground(&s, e, owner_inout, planes, n_planes);
+            measure_overhang(&s, e, params->overhang_cap_m, buf);
+            edge_eaves[edge] = e;
+            n_eaves++;
+        }
     }
+    settle_overhangs(eaves, n_eaves, params, buf);
 
-    // ── Next-id allocation ────────────────────────────────────────
-    uint32_t next_corner_id = max_corner + 1;
-    uint32_t next_plane_id  = max_plane  + 1;
-
-    // ── Filter existing walls (tilt ≥ WALL_TILT_MIN, not rejected, has
-    //    horizontal-enough normal). Indices into planes[]. Iterated in
-    //    plane-id order via the dense filter loop (planes[] is already
-    //    id-indexed from upstream).
-    existing_walls = (uint32_t*)safe_malloc_array(n_planes ? n_planes : 1, sizeof(uint32_t));
-    if (!existing_walls) goto cleanup;
-    for (size_t i = 0; i < n_planes; i++) {
-        if (planes[i].rejected) continue;
-        if (planes[i].tilt_deg < WALL_TILT_MIN) continue;
-        double nxe = planes[i].normal[0], nze = planes[i].normal[2];
-        double nlen = sqrt(nxe * nxe + nze * nze);
-        if (nlen < MIN_WALL_NORMAL_XZ) continue;
-        existing_walls[n_existing_walls++] = (uint32_t)i;
+    builder_t b = {.out = out, .next_plane_id = next_plane_id, .next_corner_id = next_corner_id};
+    size_t first_edge = 0, done = 0;
+    for (size_t r = 0; r < s.n_roofs; r++) {
+        for (; done < n_eaves && eaves[done].roof == &s.roofs[r]; done++)
+            if (build_walls(&b, &s, &eaves[done], edge_eaves + first_edge, planes, n_planes, taken, params) != 0)
+                goto cleanup;
+        first_edge += (size_t)s.roofs[r].n;
     }
-
-    // ── Allocate outputs (initial capacity hints) ─────────────────
-    size_t cap_planes = 16, cap_corners = 64, cap_changes = 1024, cap_debug = 16, cap_viz = 64;
-    VEC_INIT(wall_planes,   cap_planes,  v7_wd_wall_plane_t);
-    VEC_INIT(wall_corners,  cap_corners, v7_wd_wall_corner_t);
-    VEC_INIT(owner_changes, cap_changes, v7_wd_owner_change_t);
-    VEC_INIT(debug,         cap_debug,   v7_wd_debug_entry_t);
-    VEC_INIT(viz_edges,     cap_viz,     v7_wd_wall_viz_edge_t);
-
-    // ── Main per-edge loop ────────────────────────────────────────
-    //
-    // Iterate by perim_tags[] order (matches v2's `edges.filter(...)`
-    // iteration over the edges array, since perim_tags is parallel to
-    // the input edges[] array by edge index — boundary-classify emits
-    // one record per edge with tag = UNSET for skipped edges).
-
-    for (size_t pi = 0; pi < n_perim_tags; pi++) {
-        const v7_wd_input_perim_tag_t* pt = &perim_tags[pi];
-        if (pt->tag != V7_BCLASS_TAG_PERIMETER &&
-            pt->tag != V7_BCLASS_TAG_LEVEL_TRANSITION) continue;
-        uint32_t eidx = id_map_lookup(&edge_map, pt->edge_id);
-        if (eidx == UINT32_MAX) continue;
-        const v7_wd_input_edge_t* e = &edges[eidx];
-
-        v7_wd_debug_entry_t dbg = {0};
-        dbg.edge_id = e->id;
-        dbg.tag     = pt->tag;
-        dbg.merged_with_plane_id = UINT32_MAX;
-        dbg.new_plane_id         = UINT32_MAX;
-
-        if (!pt->has_outward_xz) {
-            dbg.skipped = true;
-            VEC_PUSH(debug, cap_debug, dbg, v7_wd_debug_entry_t);
-            out->n_edges_skipped++;
-            continue;
-        }
-        uint32_t cai = id_map_lookup(&corner_map, e->corner_a);
-        uint32_t cbi = id_map_lookup(&corner_map, e->corner_b);
-        if (cai == UINT32_MAX || cbi == UINT32_MAX) {
-            dbg.skipped = true;
-            VEC_PUSH(debug, cap_debug, dbg, v7_wd_debug_entry_t);
-            out->n_edges_skipped++;
-            continue;
-        }
-        const double ax = corners[cai].point[0], ay = corners[cai].point[1], az = corners[cai].point[2];
-        const double bx = corners[cbi].point[0], by = corners[cbi].point[1], bz = corners[cbi].point[2];
-        const double ex = bx - ax, ey = by - ay, ez = bz - az;
-        const double e_len   = sqrt(ex * ex + ey * ey + ez * ez);
-        const double e_lenxz = sqrt(ex * ex + ez * ez);
-        if (e_len < MIN_LEN_3D || e_lenxz < MIN_LEN_XZ) {
-            dbg.skipped = true;
-            VEC_PUSH(debug, cap_debug, dbg, v7_wd_debug_entry_t);
-            out->n_edges_skipped++;
-            continue;
-        }
-        const double tx = ex / e_lenxz;
-        const double tz = ez / e_lenxz;
-        const double nx = (double)pt->outward_xz[0];
-        const double nz = (double)pt->outward_xz[1];
-        const double mx = (ax + bx) * 0.5;
-        const double mz = (az + bz) * 0.5;
-        const double y_top = ay > by ? ay : by;
-
-        // ── Phase 1: beam-geometry overhang bound ─────────────────
-        double delta_min = 0.0;
-        uint32_t witness_count = 0;
-        const double half_len = e_len * 0.5 + SEARCH_LEN_BUFF;
-        const double search_width_sq_dummy = SEARCH_WIDTH;  // (avoid unused warning when no points)
-        (void)search_width_sq_dummy;
-
-        for (size_t gi = 0; gi < n_points; gi++) {
-            const size_t o = gi * 3;
-            const double py = (double)positions[o + 1];
-            if (py >= y_top - Y_TOP_BUFFER) continue;
-            const double px = (double)positions[o + 0];
-            const double pz = (double)positions[o + 2];
-            const double dx = px - mx;
-            const double dz = pz - mz;
-            const double t_dist = dx * tx + dz * tz;
-            if (fabs(t_dist) > half_len) continue;
-            const double n_dist = dx * nx + dz * nz;
-            if (fabs(n_dist) > SEARCH_WIDTH) continue;
-
-            const double eave_x = mx + t_dist * tx;
-            const double eave_z = mz + t_dist * tz;
-            const double p_p = (eave_x - px) * nx + (eave_z - pz) * nz;
-            if (p_p <= FOOTPRINT_EPS) continue;
-
-            // Beam direction — default to nadir (0,-1,0).
-            double beam_x = 0.0, beam_y = -1.0, beam_z = 0.0;
-            if (beam_directions) {
-                const double bxv = (double)beam_directions[o + 0];
-                const double byv = (double)beam_directions[o + 1];
-                const double bzv = (double)beam_directions[o + 2];
-                if (byv < -MIN_BEAM_DOWN) { beam_x = bxv; beam_y = byv; beam_z = bzv; }
-            }
-            if (beam_y > -MIN_BEAM_DOWN) continue;
-
-            const double t_beam = (y_top - py) / (-beam_y);
-            const double pat_top_x = px - t_beam * beam_x;
-            const double pat_top_z = pz - t_beam * beam_z;
-            const double p_t = (eave_x - pat_top_x) * nx + (eave_z - pat_top_z) * nz;
-            const double delta_this = p_p > p_t ? p_p : p_t;
-            if (delta_this > delta_min) delta_min = delta_this;
-            witness_count++;
-        }
-        int delta_source = (delta_min > 1e-6) ? V7_WD_DELTA_BEAM_BOUND : V7_WD_DELTA_NAIVE;
-        if (delta_min > OVERHANG_CAP) delta_min = OVERHANG_CAP;
-
-        // ── Phase 2: existing-wall merge ──────────────────────────
-        uint32_t merged_idx = UINT32_MAX;
-        double merged_inward = 0.0;
-        double best_score = INFINITY;
-        for (size_t k = 0; k < n_existing_walls; k++) {
-            const v7_wd_input_plane_t* ep = &planes[existing_walls[k]];
-            const double enx_raw = ep->normal[0], enz_raw = ep->normal[2];
-            const double en_xz   = sqrt(enx_raw * enx_raw + enz_raw * enz_raw);
-            if (en_xz < MIN_WALL_NORMAL_XZ) continue;  // already filtered, but defensive
-            const double en_x_u = enx_raw / en_xz;
-            const double en_z_u = enz_raw / en_xz;
-            const double cos_ang = nx * en_x_u + nz * en_z_u;
-            if (fabs(cos_ang) < MERGE_ANGLE_COS) continue;
-            const double sign = cos_ang >= 0.0 ? 1.0 : -1.0;
-            const double adjusted_d = sign * ep->d / en_xz;
-            const double inward_dist = (sign * en_x_u) * mx + (sign * en_z_u) * mz + adjusted_d;
-            if (inward_dist < -OUTWARD_TOL) continue;
-            if (inward_dist > OVERHANG_CAP + CAP_SEARCH_BUF) continue;
-            // v2 also does a hull-proximity check; v3 doesn't track hull
-            // (derivable from polygon-paths). Skip the check in v3 — it
-            // only ever returns "near" for walls without hulls in v2;
-            // walls with hulls (rare in v7 output) need a separate hull
-            // emission path which we don't carry. Default-near matches
-            // v2's `else { near = true; }` fallback when no hull exists.
-            const double score = fabs(inward_dist);
-            if (score < best_score) {
-                best_score    = score;
-                merged_idx    = (uint32_t)existing_walls[k];
-                merged_inward = inward_dist > 0.0 ? inward_dist : 0.0;
-            }
-        }
-
-        if (merged_idx != UINT32_MAX) {
-            delta_min = merged_inward;
-            delta_source = V7_WD_DELTA_EXISTING_WALL;
-        }
-        dbg.delta_min_m = delta_min;
-        dbg.delta_source = delta_source;
-        dbg.witness_count = witness_count;
-
-        // ── Phase 3: allocate/reuse plane, build 4 corners ────────
-        const double wall_x = mx - delta_min * nx;
-        const double wall_z = mz - delta_min * nz;
-        const double wall_d = -(nx * wall_x + nz * wall_z);
-
-        v7_wd_wall_plane_t wp = {0};
-        wp.existing_plane_id = merged_idx == UINT32_MAX ? UINT32_MAX : planes[merged_idx].id;
-        wp.id = merged_idx == UINT32_MAX ? next_plane_id++ : planes[merged_idx].id;
-        wp.normal[0] = nx; wp.normal[1] = 0.0; wp.normal[2] = nz;
-        wp.d = wall_d;
-        wp.tilt_deg = 90.0;
-        wp.is_merged = merged_idx != UINT32_MAX;
-        wp.source_edge_id = e->id;
-        wp.source_perim_tag = pt->tag;
-
-        // Project endpoints onto wall plane to get the top corners.
-        const double sa = (ax - wall_x) * nx + (az - wall_z) * nz;
-        const double top_a_x = ax - sa * nx, top_a_y = ay, top_a_z = az - sa * nz;
-        const double sb = (bx - wall_x) * nx + (bz - wall_z) * nz;
-        const double top_b_x = bx - sb * nx, top_b_y = by, top_b_z = bz - sb * nz;
-        const double bot_a_x = top_a_x, bot_a_y = building_ground_y, bot_a_z = top_a_z;
-        const double bot_b_x = top_b_x, bot_b_y = building_ground_y, bot_b_z = top_b_z;
-
-        // 4 corners — winding order: top_a, top_b, bot_b, bot_a.
-        v7_wd_wall_corner_t c_top_a = {.id = next_corner_id++, .plane_id = wp.id,
-            .point = {top_a_x, top_a_y, top_a_z}};
-        v7_wd_wall_corner_t c_top_b = {.id = next_corner_id++, .plane_id = wp.id,
-            .point = {top_b_x, top_b_y, top_b_z}};
-        v7_wd_wall_corner_t c_bot_b = {.id = next_corner_id++, .plane_id = wp.id,
-            .point = {bot_b_x, bot_b_y, bot_b_z}};
-        v7_wd_wall_corner_t c_bot_a = {.id = next_corner_id++, .plane_id = wp.id,
-            .point = {bot_a_x, bot_a_y, bot_a_z}};
-        snprintf(c_top_a.name, sizeof(c_top_a.name), "W%u_topA", wp.id);
-        snprintf(c_top_b.name, sizeof(c_top_b.name), "W%u_topB", wp.id);
-        snprintf(c_bot_b.name, sizeof(c_bot_b.name), "W%u_botB", wp.id);
-        snprintf(c_bot_a.name, sizeof(c_bot_a.name), "W%u_botA", wp.id);
-
-        wp.polygon_corner_ids[0] = c_top_a.id;
-        wp.polygon_corner_ids[1] = c_top_b.id;
-        wp.polygon_corner_ids[2] = c_bot_b.id;
-        wp.polygon_corner_ids[3] = c_bot_a.id;
-
-        // Centroid: average of 4 corners.
-        wp.centroid[0] = (top_a_x + top_b_x + bot_a_x + bot_b_x) * 0.25;
-        wp.centroid[1] = (top_a_y + top_b_y + bot_a_y + bot_b_y) * 0.25;
-        wp.centroid[2] = (top_a_z + top_b_z + bot_a_z + bot_b_z) * 0.25;
-
-        // Area: rectangle width × height.
-        const double wall_width  = sqrt(
-            (top_b_x - top_a_x) * (top_b_x - top_a_x) +
-            (top_b_z - top_a_z) * (top_b_z - top_a_z));
-        const double wall_height = y_top - building_ground_y;
-        wp.area_m2 = wall_width * wall_height;
-
-        VEC_PUSH(wall_planes,  cap_planes,  wp,       v7_wd_wall_plane_t);
-        VEC_PUSH(wall_corners, cap_corners, c_top_a,  v7_wd_wall_corner_t);
-        VEC_PUSH(wall_corners, cap_corners, c_top_b,  v7_wd_wall_corner_t);
-        VEC_PUSH(wall_corners, cap_corners, c_bot_b,  v7_wd_wall_corner_t);
-        VEC_PUSH(wall_corners, cap_corners, c_bot_a,  v7_wd_wall_corner_t);
-
-        if (wp.is_merged) {
-            out->n_walls_merged++;
-            dbg.merged_with_plane_id = wp.id;
-        } else {
-            out->n_walls_created++;
-            dbg.new_plane_id = wp.id;
-        }
-
-        // ── Phase 5: point grab ───────────────────────────────────
-        double xz_min_x = top_a_x < top_b_x ? top_a_x : top_b_x;
-        double xz_max_x = top_a_x > top_b_x ? top_a_x : top_b_x;
-        double xz_min_z = top_a_z < top_b_z ? top_a_z : top_b_z;
-        double xz_max_z = top_a_z > top_b_z ? top_a_z : top_b_z;
-        xz_min_x -= XZ_PAD; xz_max_x += XZ_PAD;
-        xz_min_z -= XZ_PAD; xz_max_z += XZ_PAD;
-
-        uint32_t grabbed = 0;
-        for (size_t gi = 0; gi < n_points; gi++) {
-            if (owner_inout[gi] != -1) continue;
-            const size_t o = gi * 3;
-            const double py = (double)positions[o + 1];
-            if (py < building_ground_y - Y_PAD || py > y_top + Y_PAD) continue;
-            const double px = (double)positions[o + 0];
-            const double pz = (double)positions[o + 2];
-            if (px < xz_min_x || px > xz_max_x || pz < xz_min_z || pz > xz_max_z) continue;
-            const double perp = fabs((px - wall_x) * nx + (pz - wall_z) * nz);
-            if (perp > POINT_MATCH_DIST) continue;
-            v7_wd_owner_change_t chg = {.point_idx = (uint32_t)gi, .old_owner = owner_inout[gi], .new_owner = (int32_t)wp.id};
-            VEC_PUSH(owner_changes, cap_changes, chg, v7_wd_owner_change_t);
-            owner_inout[gi] = (int32_t)wp.id;
-            grabbed++;
-        }
-        out->n_points_grabbed += grabbed;
-        dbg.points_grabbed = grabbed;
-        dbg.y_top    = y_top;
-        dbg.y_bottom = building_ground_y;
-        VEC_PUSH(debug, cap_debug, dbg, v7_wd_debug_entry_t);
-
-        // Viz: 4-edge outline of the wall polygon.
-        v7_wd_wall_viz_edge_t ve;
-        ve.plane_id = wp.id; ve.source_perim_tag = pt->tag;
-        ve.from[0] = top_a_x; ve.from[1] = top_a_y; ve.from[2] = top_a_z;
-        ve.to[0]   = top_b_x; ve.to[1]   = top_b_y; ve.to[2]   = top_b_z;
-        VEC_PUSH(viz_edges, cap_viz, ve, v7_wd_wall_viz_edge_t);
-        ve.from[0] = top_b_x; ve.from[1] = top_b_y; ve.from[2] = top_b_z;
-        ve.to[0]   = bot_b_x; ve.to[1]   = bot_b_y; ve.to[2]   = bot_b_z;
-        VEC_PUSH(viz_edges, cap_viz, ve, v7_wd_wall_viz_edge_t);
-        ve.from[0] = bot_b_x; ve.from[1] = bot_b_y; ve.from[2] = bot_b_z;
-        ve.to[0]   = bot_a_x; ve.to[1]   = bot_a_y; ve.to[2]   = bot_a_z;
-        VEC_PUSH(viz_edges, cap_viz, ve, v7_wd_wall_viz_edge_t);
-        ve.from[0] = bot_a_x; ve.from[1] = bot_a_y; ve.from[2] = bot_a_z;
-        ve.to[0]   = top_a_x; ve.to[1]   = top_a_y; ve.to[2]   = top_a_z;
-        VEC_PUSH(viz_edges, cap_viz, ve, v7_wd_wall_viz_edge_t);
-    }
-
-    free(existing_walls);
+    grab_points(&s, out, owner_inout,
+                params->point_match_dist_m > 0.0 ? params->point_match_dist_m : point_plane_dist_threshold);
     rc = 0;
+
 cleanup:
-    id_map_free(&plane_map);
-    id_map_free(&corner_map);
-    id_map_free(&edge_map);
-    if (rc != 0) {
-        free(existing_walls);
-        v7_wd_outputs_free(out);
-    }
+    if (eaves) for (size_t i = 0; i < n_edges; i++) free(eaves[i].open);
+    free(eaves);
+    free((void*)edge_eaves);
+    if (s.roofs) for (size_t i = 0; i < n_rings; i++) { free(s.roofs[i].u); free(s.roofs[i].v); }
+    free(s.roofs);
+    free(taken);
+    free(buf);
+    if (rc != 0) v7_wd_outputs_free(out);
     return rc;
 }

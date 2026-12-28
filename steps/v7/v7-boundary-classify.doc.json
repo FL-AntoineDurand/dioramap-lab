@@ -7,7 +7,7 @@
     "version": 5,
     "extracted_from": "boundary-3d.js Phase F (perimeter edge classification)"
   },
-  "summary": "Per-edge perimeter classification on the post-merge roof-graph. Tags each edge as perimeter / shared / overhang-top / overhang-bottom / interior-shared / wall / level-transition, and persists an outward XZ unit-vector on perimeter / level-transition edges so wall-detect knows which side is outside the polygon. Also synthesizes eave-shared new-adjacencies between plane pairs not already linked by a ridge.",
+  "summary": "Per-edge perimeter classification on the post-merge roof-graph. Tags each edge as perimeter / shared / overhang-top / overhang-bottom / interior-shared / wall / level-transition, and persists an outward XZ unit-vector on perimeter / level-transition edges. Also synthesizes eave-shared new-adjacencies between plane pairs not already linked by a ridge.",
   "phases": [
     {
       "id": "A",
@@ -82,7 +82,7 @@
       "id": "perimeter_tags",
       "tlv_section": "PERIMETER_TAGS (0x0C)",
       "bucket": "load-bearing",
-      "summary": "Per-edge tag + outward_xz + optional coverage detail. Consumed by wall-detect (outward_xz, tag ∈ {perimeter, level-transition}) and by downstream LOD2 / fit-solar-panels (tag filtering)."
+      "summary": "Per-edge tag + outward_xz + optional coverage detail. For downstream LOD2 / fit-solar-panels (tag filtering)."
     },
     {
       "id": "new_adjacencies",

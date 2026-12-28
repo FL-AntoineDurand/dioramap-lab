@@ -9,6 +9,10 @@ the Stream B design in `V7-TEST-STRATEGY.md §4`. That doc already drafts
 the v3 metric table and harness layout; this doc explains the **source**
 system it's drawn from, and justifies the keep/drop calls.
 
+> **2026-12-28:** to judge a model, use [`tests/roof-truth/`](../../tests/roof-truth/README.md).
+> The `model-score` artifacts read the fitted planes and point ownership, never the
+> outlines, so they do not measure the delivered shape.
+
 Scope: **analysis only.** No code is changed by this document.
 
 ---
