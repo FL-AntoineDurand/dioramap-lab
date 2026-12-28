@@ -75,6 +75,9 @@ typedef struct v7_bclass_params {
     double pip_probe_offset_m;       // 0.15 m
     double pip_step_len_m;           // 0.10 m
     double pip_coverage_threshold;   // 0.50
+    bool   ignore_ground_planes;     // false — ground planes are neither roof nor wall:
+                                     // their edges stay UNSET, and they can't turn a
+                                     // roof eave into an overhang or a shared edge
     double outward_side_eps;         // 0.05 — F-on-inward-side rejection
     double min_edge_len_3d;          // 0.01 m — degenerate-edge cutoff
     double min_edge_len_xz;          // 0.01 m — degenerate-XZ cutoff

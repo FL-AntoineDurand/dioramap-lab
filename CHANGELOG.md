@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Roof reconstruction (`v7.json`): the ground is no longer treated as a building
+  surface.** Eaves above terrain are tagged as eaves instead of overhangs, no wall is
+  extruded around the terrain, and the outline clean-up is faster on buildings with
+  terrain around them. New options `skipGroundPlanes`, `skipWallPlanes` (off)
+  on `v7-boundary-regularize` and `ignoreGroundPlanes` on `v7-boundary-classify`.
+
 ## 0.2.0 (2026-11-25)
 
 Processor 0.3.0, viewer SDK and location picker 0.10.0.

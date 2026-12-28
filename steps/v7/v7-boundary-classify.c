@@ -101,6 +101,11 @@ static int parse_params(const char* params_str, v7_bclass_params_t* p) {
     BCLASS_NUM("pipCoverageThreshold", 0.0,    1.0, pip_coverage_threshold);
     BCLASS_NUM("outwardSideEps",       0.0,  100.0, outward_side_eps);
     #undef BCLASS_NUM
+    json_t* j_ground = json_object_get(obj, "ignoreGroundPlanes");
+    if (j_ground) {
+        if (!json_is_boolean(j_ground)) { json_decref(obj); return -1; }
+        p->ignore_ground_planes = json_is_true(j_ground);
+    }
     json_t* j = json_object_get(obj, "upAxis");
     if (json_int32_or_default(j, 1, 2, "upAxis", &p->up_axis) != 0) { json_decref(obj); return -1; }
     json_decref(obj);
@@ -242,6 +247,7 @@ static int parse_upstream_full(const uint8_t* tlv_bytes, size_t tlv_len,
                 u->planes[i].id        = P->id;
                 u->planes[i].rejected  = (P->flags & RG_PLANE_REJECTED) != 0;
                 u->planes[i].tilt_deg  = (double)P->tilt_deg;
+                u->planes[i].plane_type = P->plane_type;  // authoritative type from topology
                 u->planes[i].normal[0] = P->normal[0];
                 u->planes[i].normal[1] = P->normal[1];
                 u->planes[i].normal[2] = P->normal[2];
@@ -496,7 +502,7 @@ static const step_write_t v7_boundary_classify_writes[] = {
 
 const step_def_t v7_boundary_classify_def = {
     .name             = "v7-boundary-classify",
-    .version          = 2,  // v2: z-up output (axis swap at wrapper boundary)
+    .version          = 3,  // v3: ignoreGroundPlanes — ground is neither roof nor wall (default off, on in v7.json). v2: z-up output (axis swap at wrapper boundary)
     .reads            = v7_boundary_classify_reads,
     .n_reads          = sizeof(v7_boundary_classify_reads) / sizeof(v7_boundary_classify_reads[0]),
     .writes           = v7_boundary_classify_writes,

@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "v7-boundary-classify-impl.h"
+#include "v7-roof-graph-format.h"   // rg_plane_type_t (authoritative plane type)
 #include "v3/safe_alloc.h"
 
 #include <math.h>
@@ -29,6 +30,7 @@ void v7_bclass_params_default(v7_bclass_params_t* p) {
     p->pip_probe_offset_m      = 0.15;
     p->pip_step_len_m          = 0.10;
     p->pip_coverage_threshold  = 0.50;
+    p->ignore_ground_planes    = false;
     p->outward_side_eps        = 0.05;
     p->min_edge_len_3d         = 0.01;
     p->min_edge_len_xz         = 0.01;
@@ -105,6 +107,18 @@ typedef struct cov_candidate {
 
 static inline bool plane_is_wall(const v7_bclass_input_plane_t* p, double wall_tilt_min) {
     return p->tilt_deg >= wall_tilt_min;
+}
+
+// Ground is not a building surface: a roof edge above it is still a free eave, and
+// its own ring is no building perimeter. Only when params->ignore_ground_planes.
+static inline bool plane_is_ignored_ground(const v7_bclass_input_plane_t* p,
+                                           const v7_bclass_params_t* params) {
+    return params->ignore_ground_planes && p->plane_type == RG_PLANE_TYPE_GROUND;
+}
+
+static inline bool plane_is_roof(const v7_bclass_input_plane_t* p,
+                                 const v7_bclass_params_t* params) {
+    return !plane_is_wall(p, params->wall_tilt_min_deg) && !plane_is_ignored_ground(p, params);
 }
 
 // Signed area × 2 + XZ centroid for one polygon path (winding sign + centroid).
@@ -333,21 +347,23 @@ int v7_bclass_compute(const v7_bclass_input_plane_t* planes, size_t n_planes,
         v7_bclass_edge_t* oe = &out->edges[ei];
 
         // Partition planeIds into wall/roof.
-        uint32_t n_wall = 0, n_roof = 0;
+        uint32_t n_wall = 0, n_roof = 0, n_ground = 0;
         uint32_t first_roof = UINT32_MAX;
         for (uint32_t k = 0; k < E->n_plane_ids; k++) {
             uint32_t pi = id_map_lookup(&plane_map, E->plane_ids[k]);
             if (pi == UINT32_MAX) continue;
             if (plane_is_wall(&planes[pi], WALL_TILT_MIN)) n_wall++;
+            else if (plane_is_ignored_ground(&planes[pi], params)) n_ground++;
             else { n_roof++; if (first_roof == UINT32_MAX) first_roof = E->plane_ids[k]; }
         }
 
+        if (n_ground > 0 && n_roof == 0 && n_wall == 0) continue;   // ground ring: stays UNSET
         if (n_roof == 0) {
             oe->tag = V7_BCLASS_TAG_WALL;
             out->stats.wall++;
             continue;
         }
-        if (eg[ei].plane_count >= 2 && n_wall == 0) {
+        if (eg[ei].plane_count >= 2 && n_wall == 0 && n_ground == 0) {
             oe->tag = V7_BCLASS_TAG_INTERIOR_SHARED;
             out->stats.interior_shared++;
             continue;
@@ -373,8 +389,7 @@ int v7_bclass_compute(const v7_bclass_input_plane_t* planes, size_t n_planes,
                     uint32_t pAi = id_map_lookup(&plane_map, ridges[ridx].plane_a);
                     uint32_t pBi = id_map_lookup(&plane_map, ridges[ridx].plane_b);
                     if (pAi == UINT32_MAX || pBi == UINT32_MAX) continue;
-                    if (!plane_is_wall(&planes[pAi], WALL_TILT_MIN) &&
-                        !plane_is_wall(&planes[pBi], WALL_TILT_MIN)) {
+                    if (plane_is_roof(&planes[pAi], params) && plane_is_roof(&planes[pBi], params)) {
                         ridge_shared = true;
                     }
                 }
@@ -414,7 +429,7 @@ int v7_bclass_compute(const v7_bclass_input_plane_t* planes, size_t n_planes,
             if (eg[fi].plane_count >= 2) continue;             // skip multi-plane candidates
             uint32_t fpi = id_map_lookup(&plane_map, eg[fi].primary_plane);
             if (fpi == UINT32_MAX) continue;
-            if (plane_is_wall(&planes[fpi], WALL_TILT_MIN)) continue;
+            if (!plane_is_roof(&planes[fpi], params)) continue;
 
             double cos3D = fabs(eg[ei].dx * eg[fi].dx + eg[ei].dy * eg[fi].dy + eg[ei].dz * eg[fi].dz);
             double cosXZ = fabs(eg[ei].dxz_x * eg[fi].dxz_x + eg[ei].dxz_z * eg[fi].dxz_z);
@@ -618,7 +633,7 @@ int v7_bclass_compute(const v7_bclass_input_plane_t* planes, size_t n_planes,
             if (plane_is_wall(&planes[pi], WALL_TILT_MIN)) {
                 has_wall = true;
                 if (first_wall == UINT32_MAX) first_wall = (uint32_t)pi;
-            } else {
+            } else if (plane_is_roof(&planes[pi], params)) {
                 has_roof = true;
                 if (first_roof == UINT32_MAX) first_roof = E->plane_ids[k];
             }
@@ -675,7 +690,7 @@ int v7_bclass_compute(const v7_bclass_input_plane_t* planes, size_t n_planes,
 
     for (size_t pi = 0; pi < n_planes; pi++) {
         if (planes[pi].rejected) continue;
-        if (plane_is_wall(&planes[pi], WALL_TILT_MIN)) continue;
+        if (!plane_is_roof(&planes[pi], params)) continue;
         uint32_t path_idx = plane_to_path[pi];
         if (path_idx == UINT32_MAX) continue;
         const v7_bclass_input_polygon_path_t* P = &polygon_paths[path_idx];
@@ -715,7 +730,7 @@ int v7_bclass_compute(const v7_bclass_input_plane_t* planes, size_t n_planes,
         for (uint32_t k = 0; k < E->n_plane_ids; k++) {
             uint32_t pi = id_map_lookup(&plane_map, E->plane_ids[k]);
             if (pi == UINT32_MAX) continue;
-            if (!plane_is_wall(&planes[pi], WALL_TILT_MIN)) { ref_pid = E->plane_ids[k]; break; }
+            if (plane_is_roof(&planes[pi], params)) { ref_pid = E->plane_ids[k]; break; }
         }
         if (ref_pid == UINT32_MAX) continue;
         uint32_t ref_idx = id_map_lookup(&plane_map, ref_pid);

@@ -1,9 +1,9 @@
 {
-  "generated": "2026-07-03T07:58:35.427Z",
-  "total": 188,
+  "generated": "2026-12-28T17:00:00.000Z",
+  "total": 189,
   "categoryCounts": {
     "design": 16,
-    "development": 73,
+    "development": 74,
     "finding": 25,
     "idea": 31,
     "review": 14,
@@ -13,27 +13,27 @@
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 149,
+    "concluded": 150,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
     "design": 10,
-    "boundary-regularize": 13,
-    "plane-type": 1,
-    "wall": 1,
-    "ground": 1,
+    "boundary-regularize": 14,
+    "plane-type": 2,
+    "wall": 2,
+    "ground": 2,
     "roof": 1,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 31,
+    "v7": 32,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
     "development": 2,
-    "boundary-classify": 2,
+    "boundary-classify": 3,
     "boundary-topology": 2,
     "ground-plane": 1,
     "model-validity": 1,
@@ -94,7 +94,7 @@
     "boundary-chain": 1,
     "classify": 1,
     "phase-5": 2,
-    "wall-detect": 1,
+    "wall-detect": 2,
     "beam-geometry": 1,
     "plane-mutation": 1,
     "boundary-signals": 1,
@@ -482,7 +482,8 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1
+    "feasibility": 1,
+    "eave": 1
   },
   "milestones": [
     {
@@ -571,6 +572,29 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-28-ground-out-of-roof-cleanup",
+      "date": "2026-12-28",
+      "title": "Ground out of the roof clean-up — eaves are eaves again (type-aware plan, step 2)",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "boundary-regularize",
+        "boundary-classify",
+        "wall-detect",
+        "plane-type",
+        "ground",
+        "wall",
+        "eave",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-07-03-type-aware-regularization-plan",
+        "2026-07-02-ground-plane-classification-design"
+      ],
+      "path": "2026/12/2026-12-28-ground-out-of-roof-cleanup.md"
+    },
     {
       "id": "2026-07-03-type-aware-regularization-plan",
       "date": "2026-07-03",
