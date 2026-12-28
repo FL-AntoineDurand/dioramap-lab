@@ -10,16 +10,26 @@ import re
 import sys
 
 
+def load(directory):
+    files = {}
+    for entry in os.scandir(directory):
+        if entry.is_file():
+            with open(entry.path, "rb") as f:
+                files[entry.name] = f.read()
+    return files
+
+
+# Read once at startup, so a request can only name a file of DIR.
+FILES = load(sys.argv[2])
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
         whole_only = self.path.startswith("/norange/")
-        name = os.path.basename(self.path)
-        try:
-            with open(os.path.join(sys.argv[2], name), "rb") as f:
-                data = f.read()
-        except OSError:
+        data = FILES.get(self.path.rsplit("/", 1)[-1])
+        if data is None:
             self.send_error(404)
             return
         m = re.match(r"bytes=(\d+)-(\d+)$", self.headers.get("Range", ""))
