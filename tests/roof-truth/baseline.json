@@ -1,98 +1,98 @@
 {
  "flat": {
   "roof": 100.0,
-  "wall": 97.6
+  "wall": 100.0
  },
  "flat-steps": {
-  "roof": 99.3,
-  "wall": 47.0
+  "roof": 99.6,
+  "wall": 96.8
  },
  "shed": {
-  "roof": 100.0,
-  "wall": 37.8
+  "roof": 99.9,
+  "wall": 100.0
  },
  "gable": {
   "roof": 100.0,
-  "wall": 0.0
+  "wall": 100.0
  },
  "gable-no-overhang": {
   "roof": 99.5,
-  "wall": 98.2
+  "wall": 100.0
  },
  "gable-wide-eaves": {
   "roof": 100.0,
-  "wall": 0.0
+  "wall": 97.7
  },
  "gable-on-slope": {
   "roof": 100.0,
-  "wall": 30.4
+  "wall": 100.0
  },
  "saltbox": {
   "roof": 100.0,
-  "wall": 0.0
+  "wall": 100.0
  },
  "hip": {
   "roof": 99.9,
-  "wall": 0.0
+  "wall": 100.0
  },
  "pyramid": {
   "roof": 99.9,
-  "wall": 0.0
+  "wall": 100.0
  },
  "gambrel": {
   "roof": 100.0,
-  "wall": 11.4
+  "wall": 100.0
  },
  "mansard": {
-  "roof": 82.4,
-  "wall": 25.8
+  "roof": 82.3,
+  "wall": 38.5
  },
  "butterfly": {
   "roof": 100.0,
-  "wall": 42.1
+  "wall": 98.7
  },
  "l-shape": {
-  "roof": 92.3,
-  "wall": 24.7
+  "roof": 92.2,
+  "wall": 97.6
  },
  "t-shape-hip": {
-  "roof": 100.0,
-  "wall": 12.9
+  "roof": 99.9,
+  "wall": 97.6
  },
  "cross": {
-  "roof": 87.2,
-  "wall": 23.5
+  "roof": 86.9,
+  "wall": 100.0
  },
  "split-level": {
-  "roof": 99.8,
-  "wall": 41.2
+  "roof": 100.0,
+  "wall": 100.0
  },
  "row-houses": {
-  "roof": 98.6,
-  "wall": 44.1
+  "roof": 99.1,
+  "wall": 98.5
  },
  "dormers": {
-  "roof": 87.2,
-  "wall": 27.6
+  "roof": 87.4,
+  "wall": 87.0
  },
  "church": {
-  "roof": 99.6,
-  "wall": 44.3
+  "roof": 99.5,
+  "wall": 97.5
  },
  "hexagonal-tower": {
-  "roof": 98.1,
-  "wall": 31.3
+  "roof": 97.5,
+  "wall": 100.0
  },
  "courtyard": {
   "roof": 99.9,
-  "wall": 22.1
+  "wall": 98.8
  },
  "lean-to": {
   "roof": 100.0,
-  "wall": 17.1
+  "wall": 99.6
  },
  "garage": {
-  "roof": 99.3,
-  "wall": 21.1
+  "roof": 99.4,
+  "wall": 96.6
  }
 }

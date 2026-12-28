@@ -5,6 +5,7 @@
 
   bench.py --bin build/dioramap-processor --out /tmp/roof            run and compare to baseline.json
   bench.py --bin ... --out ... --only gable,hip                      a few houses
+  bench.py --bin ... --out ... --random 24 --seed 7                  random houses instead of the catalogue
   bench.py --bin ... --out ... --save-baseline                       accept the current scores
   bench.py --self-test                                               check the scorer itself, no pipeline
 """
@@ -20,7 +21,7 @@ import numpy as np
 
 import render
 from graph import read_flats
-from houses import House, catalogue, flat, gable
+from houses import House, catalogue, flat, gable, random_houses
 from scan import scan, write_case
 from score import score
 from surface import Flat, flats
@@ -33,9 +34,9 @@ DROP = 1.0      # points a house may lose before the run counts as a regression
 
 
 def run_house(job):
-    name, args = job
-    house, out = catalogue()[name], Path(args.out) / name
-    spec = write_case(house, out)
+    house, args = job
+    name, out = house.name, Path(args.out) / house.name
+    spec = write_case(house, out, args.seed)
     pipeline = json.loads(Path(args.pipeline).read_text())
     pipeline["steps"][0]["params"]["spec"] = str(spec.resolve())
     (out / "pipeline.json").write_text(json.dumps(pipeline))
@@ -51,7 +52,7 @@ def run_house(job):
     s = score(flats(house.faces), model)
     s["seconds"] = seconds
     title = f"{name}:  roof {s['roof']['score']:.0f},  walls {s['wall']['score']:.0f}"
-    return name, s, render.row(house, scan(house), model, title)
+    return name, s, render.row(house, scan(house, args.seed), model, title)
 
 
 def summary(results):
@@ -160,6 +161,8 @@ def main():
     ap.add_argument("--out", help="folder for scans, logs, scores.json and models.png")
     ap.add_argument("--pipeline", default=PIPELINE)
     ap.add_argument("--only", help="comma-separated house names")
+    ap.add_argument("--random", type=int, metavar="N", help="score N random houses, without baseline")
+    ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
     ap.add_argument("--self-test", action="store_true")
@@ -168,13 +171,16 @@ def main():
         return self_test()
     if not args.bin or not args.out:
         ap.error("--bin and --out are required")
-    names = args.only.split(",") if args.only else list(catalogue())
-    unknown = set(names) - set(catalogue())
+    if args.random and args.save_baseline:
+        ap.error("the baseline only holds catalogue houses")
+    houses = random_houses(args.random, args.seed) if args.random else catalogue()
+    names = args.only.split(",") if args.only else list(houses)
+    unknown = set(names) - set(houses)
     if unknown:
         ap.error(f"unknown house: {', '.join(sorted(unknown))}")
     Path(args.out).mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(args.jobs) as pool:
-        done = list(pool.map(run_house, [(n, args) for n in names]))
+        done = list(pool.map(run_house, [(houses[n], args) for n in names]))
     results = {n: s for n, s, _ in done}
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
     worse = report(results, baseline)

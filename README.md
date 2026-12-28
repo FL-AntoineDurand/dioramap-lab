@@ -189,7 +189,7 @@ The steps, in execution order:
 | 14 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost |
 | 15 | `v7-boundary-regularize` | Move corners to their best positions under degree-of-freedom constraints, welding and sharing corners where planes meet |
 | 16 | `v7-boundary-classify` | Label every outline edge: eave, shared, overhang, wall, level step |
-| 17 | `v7-wall-detect` | Detect wall planes below the eaves and add them, with their corners and outlines, to the roof graph |
+| 17 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
 | 18 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
 | 19 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
 

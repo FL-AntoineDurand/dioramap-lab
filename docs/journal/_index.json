@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 190,
+  "total": 191,
   "categoryCounts": {
     "design": 16,
-    "development": 74,
+    "development": 75,
     "finding": 25,
     "idea": 31,
     "review": 14,
@@ -13,7 +13,7 @@
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 151,
+    "concluded": 152,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -572,6 +572,29 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-28-walls-from-roof-outlines",
+      "date": "2026-12-28",
+      "title": "Walls from the roof outlines — wall score 29 to 96 on synthetic houses",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "wall-detect",
+        "overhang",
+        "eave",
+        "synthetic",
+        "scoring",
+        "skip-wall-planes",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-roof-truth-synthetic-shape-check",
+        "2026-12-28-ground-out-of-roof-cleanup",
+        "2026-07-03-type-aware-regularization-plan"
+      ],
+      "path": "2026/12/2026-12-28-walls-from-roof-outlines.md"
+    },
     {
       "id": "2026-12-28-roof-truth-synthetic-shape-check",
       "date": "2026-12-28",

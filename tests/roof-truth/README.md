@@ -21,7 +21,8 @@ with 1 if a house lost more than one point, and writes to `--out`:
   quickest way to see what a score means.
 - `scores.json`: every number.
 
-Use `--only gable,hip` for a few houses. When a change is an improvement, run once more
+Use `--only gable,hip` for a few houses, and `--random 24 --seed 7` for houses that no change
+was tuned on. When a change is an improvement, run once more
 with `--save-baseline` and commit `baseline.json` with it.
 
 ## What is measured

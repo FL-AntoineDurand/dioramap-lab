@@ -26,6 +26,6 @@ grid_contour	v7 grid-contour (marching squares)	steps/v7/v7-grid-contour.c	scrip
 bp2	v7-boundary-polygons-2 (TSP polygon fit)	steps/v7/v7-boundary-polygons-2-impl.c steps/v7/v7-polygon-primitives.c	scripts/frama-c/harnesses/v7/bp2_harness.c
 v7_corner_pool	v7 corner pool (canonical-source invariant)	steps/v7/v7-corner-pool.c	scripts/frama-c/harnesses/v7/corner_pool_harness.c
 v7_bclass_impl	v7-boundary-classify	steps/v7/v7-boundary-classify-impl.c	scripts/frama-c/harnesses/v7/boundary_classify_harness.c
-v7_wd_impl	v7-wall-detect	steps/v7/v7-wall-detect-impl.c	scripts/frama-c/harnesses/v7/wall_detect_harness.c
+v7_wd_impl	v7-wall-detect	steps/v7/v7-wall-detect-impl.c steps/v7/v7-polygon-primitives.c	scripts/frama-c/harnesses/v7/wall_detect_harness.c
 v7_br_impl	v7-boundary-regularize	steps/v7/v7-boundary-regularize-impl.c	scripts/frama-c/harnesses/v7/boundary_regularize_harness.c
 v7_score_intrinsic	v7-score-intrinsic (in-pipeline intrinsic scoring)	steps/v7/v7-score-intrinsic-impl.c	scripts/frama-c/harnesses/v7/score_intrinsic_harness.c

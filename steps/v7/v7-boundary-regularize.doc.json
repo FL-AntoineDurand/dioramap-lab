@@ -76,7 +76,7 @@
     {"name": "costShape", "type": "int32", "default": 0, "summary": "0 = linear (matches v2); other values reserved."},
     {"name": "r1AcceptanceStrategy", "type": "int32", "default": 0, "summary": "0 = GLOBAL_BEST (matches v2); 1 = GREEDY (first improving)."},
     {"name": "skipGroundPlanes", "type": "bool", "default": false, "summary": "Leave the polygons of ground planes untouched: the cost terms describe roofs. Enabled in v7.json; pair it with v7-boundary-classify's ignoreGroundPlanes."},
-    {"name": "skipWallPlanes", "type": "bool", "default": false, "summary": "Leave the polygons of wall planes untouched. Off in v7.json: v7-wall-detect only reshapes walls it merges with an eave, so other walls would keep their raw outline."},
+    {"name": "skipWallPlanes", "type": "bool", "default": false, "summary": "Leave the polygons of wall planes untouched. On in v7.json: v7-wall-detect builds the walls from the roof outlines and drops the raw wall polygons."},
     {"name": "upAxis", "type": "int32", "default": 1, "summary": "1 = y-up (impl is hardcoded y-up; the step wrapper applies the z-up↔y-up swap)."}
   ],
   "reads": [

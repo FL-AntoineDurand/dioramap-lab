@@ -4,6 +4,11 @@
 
 - **Roof shape check** ([tests/roof-truth](tests/roof-truth/README.md)): scores roofs and
   walls against 24 synthetic houses whose exact shape is known, with side by side images.
+- **Walls (`v7-wall-detect` v3) are now built from the roof outlines**: placed where the
+  LiDAR hit them behind the eave, ending where the walls meet, and standing on the ground or on
+  the lower roof below. Wall score on the synthetic houses: 29 before, 96 now. New option
+  `defaultOverhangM`; `searchWidthM`, `searchLengthBufferM`, `minBeamDownness`,
+  `yTopBufferM` and `upAxis` are gone and ignored. `v7.json` now sets `skipWallPlanes`.
 - **Roof reconstruction (`v7.json`): the ground is no longer treated as a building
   surface.** Eaves above terrain are tagged as eaves instead of overhangs, no wall is
   extruded around the terrain, and the outline clean-up is faster on buildings with

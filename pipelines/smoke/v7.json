@@ -67,7 +67,8 @@
         "cornerInsert": true,
         "compactGate": true,
         "compactGateEps": 0.05,
-        "skipGroundPlanes": true
+        "skipGroundPlanes": true,
+        "skipWallPlanes": true
       }
     },
     {
@@ -87,14 +88,10 @@
     {
       "step": "v7-wall-detect",
       "params": {
-        "searchWidthM": 2.0,
-        "searchLengthBufferM": 1.0,
         "overhangCapM": 1.5,
+        "defaultOverhangM": 0.3,
         "mergeAngleDeg": 10.0,
-        "minBeamDownness": 0.05,
-        "yTopBufferM": 0.1,
-        "wallTiltMinDeg": 72.0,
-        "upAxis": 1
+        "wallTiltMinDeg": 72.0
       }
     },
     {

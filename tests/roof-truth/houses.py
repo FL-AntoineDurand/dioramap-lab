@@ -272,3 +272,32 @@ def catalogue():
         House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
     ]
     return {h.name: h for h in H}
+
+
+def random_houses(count, seed):
+    """Houses with random size, height, slope, overhang and direction, to check that a
+    change is not fitted to the catalogue."""
+    rng = np.random.default_rng(seed)
+    pick = lambda lo, hi: float(rng.uniform(lo, hi))
+    out = {}
+    for k in range(count):
+        w, l, h, deg = pick(7, 11), pick(10, 16), pick(2.5, 6), pick(0, 90)
+        slope, blocks = (0.0, 0.0), None
+        if k % 4 == 0:
+            name = "gable"
+            blocks = [gable(w, l, h, h + pick(1.8, 4), deg=deg, overhang=[pick(0, 0.8) for _ in range(4)])]
+            slope = (pick(-0.12, 0.12), pick(-0.12, 0.12))
+        elif k % 4 == 1:
+            name = "hip"
+            blocks = [hip(w, l, h, h + pick(1.8, 4), deg=deg, overhang=pick(0, 0.8))]
+        elif k % 4 == 2:
+            name = "shed"
+            blocks = [shed(w, l, h, h + pick(1, 2.5), deg=deg, overhang=pick(0, 0.8))]
+        else:
+            name = "lean-to"
+            side, over = pick(3, 4), pick(0, 0.8)
+            blocks = [gable(w, l, h + 2, h + 5, overhang=over),
+                      shed(side, 0.7 * l, h - 0.3, h + 1, at=((w + side) / 2, 0), overhang=min(over, 0.3))]
+        name = f"random-{seed}-{k:02d}-{name}"
+        out[name] = House(name, blocks, slope)
+    return out

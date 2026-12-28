@@ -1,23 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// v7-wall-detect — step wrapper. Consumes the per-bldg roof-graph
-// TLV from v7-boundary-classify + global lidar-positions + per-bldg
-// grm-owner + global beam-directions (optional) + per-bldg
-// bldg-thresholds. Runs v7_wd_compute per-building, emits:
+// v7-wall-detect — step wrapper. Consumes the per-bldg roof-graph TLV from
+// v7-boundary-classify, the LiDAR positions, the per-bldg grm-owner and the
+// per-bldg thresholds. Runs v7_wd_compute per building and emits:
 //
-//   - wall-detect-roof-graph (per-bldg TLV) — passthrough upstream
-//     with PLANES (append new walls), CORNERS (append 4 per wall),
-//     POLYGON_PATHS (replace merged-walls' paths + append new walls)
-//     replaced. All other sections pass through.
+//   - wall-detect-roof-graph (per-bldg TLV) — upstream with PLANES (new walls
+//     appended), CORNERS (4 per wall appended) and POLYGON_PATHS (outlines of
+//     raw wall planes replaced by the built walls). The rest passes through.
 //
-//   - wd-owner (per-bldg ARRAY_INLINE I16) — mutated per-bldg owner
-//     with wall-grabbed points reassigned to their wall plane id.
-//     Stays I16 (not widened to I32 like v2) — typical building has
-//     <100 planes total, well within I16 range.
-//
-// outwardXZ for each edge comes from the PERIMETER_TAGS overlay
-// (flag bit 0x02 has_outward_xz) — first downstream consumer of
-// the spec extension landed in 5.7f.
+//   - wd-owner (per-bldg ARRAY_INLINE I16) — grm-owner with the unassigned
+//     points found on a wall given to that wall plane.
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -62,11 +54,6 @@ static inline void axis_zup_to_yup_f(float p[3]) {
     const float x = p[0], y = p[1], z = p[2];
     p[0] = x; p[1] = z; p[2] = -y;
 }
-static inline void axis_zup_to_yup_xy_2d(float xy[2]) {
-    // Forward (read from TLV): (X_v3, Y_v3) → (X_yup, Z_yup).
-    const float x = xy[0], y = xy[1];
-    xy[0] = x; xy[1] = -y;
-}
 
 // ── Params ────────────────────────────────────────────────────────
 
@@ -77,204 +64,119 @@ static int parse_params(const char* params_str, v7_wd_params_t* p) {
     json_t* obj = json_loads(params_str, 0, &je);
     if (!obj) return -1;
     int rc = 0;
-    if (json_number_or_default(json_object_get(obj, "searchWidthM"),         0.0, 100.0, "searchWidthM",         &p->search_width_m)              != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "searchLengthBufferM"),  0.0, 100.0, "searchLengthBufferM",  &p->search_length_buffer_m)      != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "overhangCapM"),         0.0, 100.0, "overhangCapM",         &p->overhang_cap_m)              != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "mergeAngleDeg"),        0.0, 180.0, "mergeAngleDeg",        &p->merge_angle_deg)             != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "pointMatchDistM"),      0.0, 10.0,  "pointMatchDistM",      &p->point_match_dist_m)          != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "minBeamDownness"),      0.0, 1.0,   "minBeamDownness",      &p->min_beam_downness)           != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "yTopBufferM"),          0.0, 10.0,  "yTopBufferM",          &p->y_top_buffer_m)              != 0) rc = -1;
-    if (json_number_or_default(json_object_get(obj, "wallTiltMinDeg"),       0.0, 180.0, "wallTiltMinDeg",       &p->wall_tilt_min_deg)           != 0) rc = -1;
-    if (json_int32_or_default (json_object_get(obj, "upAxis"),               1, 2,        "upAxis",              &p->up_axis)                     != 0) rc = -1;
+    if (json_number_or_default(json_object_get(obj, "overhangCapM"), 0.0, 10.0, "overhangCapM", &p->overhang_cap_m) != 0) rc = -1;
+    if (json_number_or_default(json_object_get(obj, "defaultOverhangM"), 0.0, 10.0, "defaultOverhangM", &p->default_overhang_m) != 0) rc = -1;
+    if (json_number_or_default(json_object_get(obj, "mergeAngleDeg"), 0.0, 180.0, "mergeAngleDeg", &p->merge_angle_deg) != 0) rc = -1;
+    if (json_number_or_default(json_object_get(obj, "pointMatchDistM"), 0.0, 10.0, "pointMatchDistM", &p->point_match_dist_m) != 0) rc = -1;
+    if (json_number_or_default(json_object_get(obj, "wallTiltMinDeg"), 0.0, 180.0, "wallTiltMinDeg", &p->wall_tilt_min_deg) != 0) rc = -1;
     json_decref(obj);
     return rc;
 }
 
-// ── Upstream parse (FIELD-LEVEL inputs to v7_wd_compute) ─────────
-//
-// Wall-detect needs typed inputs only for: planes (id/normal/d/tilt/rejected),
-// corners (id/point), edges (id/corner_a/corner_b/plane_ids), perim_tags
-// (edge_id/tag/outward_xz). It does NOT need RIDGES, RIDGE_LINES,
-// PLANE_GRIDS, etc. — those pass through verbatim.
+// ── Upstream parse (planes and outlines, building-local y-up) ────
 
 typedef struct upstream {
-    v7_wd_input_plane_t*       planes;       size_t n_planes;
-    v7_wd_input_corner_t*      corners;      size_t n_corners;
-    v7_wd_input_edge_t*        edges;        size_t n_edges;
-    v7_wd_input_perim_tag_t*   perim_tags;   size_t n_perim_tags;
+    v7_wd_input_plane_t* planes;  size_t n_planes;
+    v7_wd_input_ring_t*  rings;   size_t n_rings;
+    uint32_t next_plane_id, next_corner_id;
 } upstream_t;
 
 static void upstream_free(upstream_t* u) {
     if (!u) return;
     free(u->planes);
-    if (u->corners) {
-        for (size_t i = 0; i < u->n_corners; i++) {
-            free(u->corners[i].plane_ids);
-            free(u->corners[i].source_per_plane);
-            free(u->corners[i].ridge_ids);
-            free(u->corners[i].dirs);
-            free(u->corners[i].com_bisectors);
-            free(u->corners[i].members);
-            free(u->corners[i].name);
-        }
-        free(u->corners);
-    }
-    if (u->edges) {
-        for (size_t i = 0; i < u->n_edges; i++) free(u->edges[i].plane_ids);
-        free(u->edges);
-    }
-    free(u->perim_tags);
+    if (u->rings) for (size_t i = 0; i < u->n_rings; i++) free(u->rings[i].points);
+    free(u->rings);
     memset(u, 0, sizeof(*u));
 }
 
-static int parse_corners(rg_reader_t* r, upstream_t* u, double cx, double cy, double cz) {
+typedef struct corner_point { uint32_t id; double p[3]; } corner_point_t;
+
+static int cmp_corner(const void* a, const void* b) {
+    const uint32_t x = ((const corner_point_t*)a)->id, y = ((const corner_point_t*)b)->id;
+    return (x > y) - (x < y);
+}
+
+static int parse_planes(rg_reader_t* r, upstream_t* u, double cx, double cy, double cz) {
     const uint8_t* sect; size_t slen;
-    if (rg_reader_section(r, RG_SECT_CORNERS, &sect, &slen) != 0) return 0;
-    rg_record_iter_t it; rg_record_iter_init(&it, sect, slen);
-    size_t cap = 16;
-    u->corners = (v7_wd_input_corner_t*)safe_calloc_array(cap, sizeof(*u->corners));
-    if (!u->corners) return -1;
+    if (rg_reader_section(r, RG_SECT_PLANES, &sect, &slen) != 0) return 0;
+    uint32_t n, stride;
+    rg_section_header(sect, slen, &n, &stride);
+    if (stride != sizeof(rg_plane_record_t) || n == 0) return 0;
+    u->planes = (v7_wd_input_plane_t*)safe_calloc_array(n, sizeof(*u->planes));
+    if (!u->planes) return -1;
+    u->n_planes = n;
+    const uint8_t* base = sect + RG_SECTION_HEADER_BYTES;
+    for (uint32_t i = 0; i < n; i++) {
+        const rg_plane_record_t* P = (const rg_plane_record_t*)(base + (size_t)i * stride);
+        v7_wd_input_plane_t* q = &u->planes[i];
+        q->id         = P->id;
+        q->rejected   = (P->flags & RG_PLANE_REJECTED) != 0;
+        q->tilt_deg   = (double)P->tilt_deg;
+        q->plane_type = P->plane_type;
+        memcpy(q->normal, P->normal, sizeof(q->normal));
+        q->d = P->d + (P->normal[0] * cx + P->normal[1] * cy + P->normal[2] * cz);
+        axis_zup_to_yup_d(q->normal);
+        if (P->id >= u->next_plane_id) u->next_plane_id = P->id + 1;
+    }
+    return 0;
+}
+
+static int parse_rings(rg_reader_t* r, upstream_t* u, double cx, double cy, double cz) {
+    const uint8_t* sect; size_t slen;
     const uint8_t* rec; uint32_t rec_len;
+    rg_record_iter_t it;
+    if (rg_reader_section(r, RG_SECT_CORNERS, &sect, &slen) != 0) return 0;
+    size_t n_corners = 0, n_rings = 0;
+    rg_record_iter_init(&it, sect, slen);
+    while (rg_record_iter_next(&it, &rec, &rec_len)) n_corners++;
+    corner_point_t* corners = (corner_point_t*)safe_calloc_array(n_corners + 1, sizeof(*corners));
+    if (!corners) return -1;
+    n_corners = 0;
+    rg_record_iter_init(&it, sect, slen);
     while (rg_record_iter_next(&it, &rec, &rec_len)) {
         if (rec_len < 32) continue;
-        if (u->n_corners == cap) {
-            size_t nc = cap * 2;
-            v7_wd_input_corner_t* nb = (v7_wd_input_corner_t*)safe_realloc_array(u->corners, nc, sizeof(*nb));
-            if (!nb) return -1;
-            memset(nb + u->n_corners, 0, (nc - u->n_corners) * sizeof(*nb));
-            u->corners = nb; cap = nc;
-        }
-        v7_wd_input_corner_t* C = &u->corners[u->n_corners++];
-        memcpy(&C->id, rec + 0, 4);
-        C->source = rec[4];
-        const uint8_t flags = rec[5];
-        double pw[3];
-        memcpy(&pw[0], rec + 8,  8);
-        memcpy(&pw[1], rec + 16, 8);
-        memcpy(&pw[2], rec + 24, 8);
-        C->point[0] = pw[0] - cx; C->point[1] = pw[1] - cy; C->point[2] = pw[2] - cz;
-        axis_zup_to_yup_d(C->point);
-        // Walk variable trailer; we only need plane_ids for owner check (skip rest).
-        size_t off = 32;
-        uint32_t pc; memcpy(&pc, rec + off, 4); off += 8;
-        if (pc > 0) {
-            C->plane_ids = (uint32_t*)safe_malloc_array(pc, sizeof(uint32_t));
-            if (!C->plane_ids) return -1;
-            memcpy(C->plane_ids, rec + off, pc * 4);
-            C->n_plane_ids = pc;
-            off += pc * 4 + pc;  // skip source_per_plane
-        }
-        // Rest of trailer is irrelevant for wall-detect.
-        (void)flags;
+        corner_point_t* c = &corners[n_corners++];
+        memcpy(&c->id, rec, 4);
+        memcpy(c->p, rec + 8, 24);
+        c->p[0] -= cx; c->p[1] -= cy; c->p[2] -= cz;
+        axis_zup_to_yup_d(c->p);
+        if (c->id >= u->next_corner_id) u->next_corner_id = c->id + 1;
     }
-    return 0;
-}
+    qsort(corners, n_corners, sizeof(*corners), cmp_corner);
 
-static int parse_edges(rg_reader_t* r, upstream_t* u) {
-    const uint8_t* sect; size_t slen;
-    if (rg_reader_section(r, RG_SECT_EDGES, &sect, &slen) != 0) return 0;
-    rg_record_iter_t it; rg_record_iter_init(&it, sect, slen);
-    size_t cap = 16;
-    u->edges = (v7_wd_input_edge_t*)safe_calloc_array(cap, sizeof(*u->edges));
-    if (!u->edges) return -1;
-    const uint8_t* rec; uint32_t rec_len;
-    while (rg_record_iter_next(&it, &rec, &rec_len)) {
-        if (rec_len < 40) continue;
-        if (u->n_edges == cap) {
-            size_t nc = cap * 2;
-            v7_wd_input_edge_t* nb = (v7_wd_input_edge_t*)safe_realloc_array(u->edges, nc, sizeof(*nb));
-            if (!nb) return -1;
-            memset(nb + u->n_edges, 0, (nc - u->n_edges) * sizeof(*nb));
-            u->edges = nb; cap = nc;
-        }
-        v7_wd_input_edge_t* E = &u->edges[u->n_edges++];
-        memcpy(&E->id, rec + 0, 4);
-        memcpy(&E->corner_a, rec + 8, 4);
-        memcpy(&E->corner_b, rec + 12, 4);
-        memcpy(E->direction, rec + 16, 12);
-        memcpy(&E->length, rec + 28, 4);
-        size_t off = 32;
-        uint32_t pc; memcpy(&pc, rec + off, 4); off += 8;
-        if (pc > 0) {
-            E->plane_ids = (uint32_t*)safe_malloc_array(pc, sizeof(uint32_t));
-            if (!E->plane_ids) return -1;
-            memcpy(E->plane_ids, rec + off, pc * 4);
-            E->n_plane_ids = pc;
-        }
-    }
-    return 0;
-}
-
-static int parse_perim_tags(rg_reader_t* r, upstream_t* u) {
-    const uint8_t* sect; size_t slen;
-    if (rg_reader_section(r, RG_SECT_PERIMETER_TAGS, &sect, &slen) != 0) return 0;
-    rg_record_iter_t it; rg_record_iter_init(&it, sect, slen);
-    size_t cap = 16;
-    u->perim_tags = (v7_wd_input_perim_tag_t*)safe_calloc_array(cap, sizeof(*u->perim_tags));
-    if (!u->perim_tags) return -1;
-    const uint8_t* rec; uint32_t rec_len;
+    int rc = 0;
+    if (rg_reader_section(r, RG_SECT_POLYGON_PATHS, &sect, &slen) != 0) goto done;
+    rg_record_iter_init(&it, sect, slen);
+    while (rg_record_iter_next(&it, &rec, &rec_len)) n_rings++;
+    u->rings = (v7_wd_input_ring_t*)safe_calloc_array(n_rings + 1, sizeof(*u->rings));
+    if (!u->rings) { rc = -1; goto done; }
+    rg_record_iter_init(&it, sect, slen);
     while (rg_record_iter_next(&it, &rec, &rec_len)) {
         if (rec_len < 8) continue;
-        if (u->n_perim_tags == cap) {
-            size_t nc = cap * 2;
-            v7_wd_input_perim_tag_t* nb = (v7_wd_input_perim_tag_t*)safe_realloc_array(u->perim_tags, nc, sizeof(*nb));
-            if (!nb) return -1;
-            memset(nb + u->n_perim_tags, 0, (nc - u->n_perim_tags) * sizeof(*nb));
-            u->perim_tags = nb; cap = nc;
+        uint32_t n; memcpy(&n, rec + 4, 4);
+        if (n < 3 || n > (rec_len - 8) / 4) continue;
+        v7_wd_input_ring_t* ring = &u->rings[u->n_rings++];
+        memcpy(&ring->plane_id, rec, 4);
+        ring->points = (double*)safe_malloc_array((size_t)n * 3, sizeof(double));
+        if (!ring->points) { rc = -1; goto done; }
+        for (uint32_t i = 0; i < n; i++) {
+            corner_point_t key; memcpy(&key.id, rec + 8 + 4 * (size_t)i, 4);
+            const corner_point_t* c = (const corner_point_t*)bsearch(&key, corners, n_corners, sizeof(key), cmp_corner);
+            if (c) memcpy(ring->points + 3 * ring->n_points++, c->p, sizeof(c->p));
         }
-        v7_wd_input_perim_tag_t* PT = &u->perim_tags[u->n_perim_tags++];
-        memcpy(&PT->edge_id, rec + 0, 4);
-        PT->tag = rec[4];
-        const uint8_t flags = rec[5];
-        size_t off = 8;
-        if (flags & 0x02u) {
-            PT->has_outward_xz = true;
-            memcpy(&PT->outward_xz[0], rec + off, 4);
-            memcpy(&PT->outward_xz[1], rec + off + 4, 4);
-            axis_zup_to_yup_xy_2d(PT->outward_xz);
-            // off += 8; — wall-detect doesn't need detail block
-        }
-        // Rest of detail block irrelevant for wall-detect.
     }
-    return 0;
+done:
+    free(corners);
+    return rc;
 }
 
 static int parse_upstream(const uint8_t* tlv_bytes, size_t tlv_len,
-                           double cx, double cy, double cz,
-                           upstream_t* u) {
+                           double cx, double cy, double cz, upstream_t* u) {
     memset(u, 0, sizeof(*u));
     rg_reader_t r;
     if (rg_reader_open(&r, tlv_bytes, tlv_len) != 0) return -1;
-    const uint8_t* sect; size_t slen;
-    if (rg_reader_section(&r, RG_SECT_PLANES, &sect, &slen) == 0) {
-        uint32_t n, stride;
-        rg_section_header(sect, slen, &n, &stride);
-        if (stride == sizeof(rg_plane_record_t) && n > 0) {
-            u->planes = (v7_wd_input_plane_t*)safe_calloc_array(n, sizeof(*u->planes));
-            if (!u->planes) return -1;
-            const uint8_t* base = sect + RG_SECTION_HEADER_BYTES;
-            for (uint32_t i = 0; i < n; i++) {
-                const rg_plane_record_t* P = (const rg_plane_record_t*)(base + (size_t)i * stride);
-                u->planes[i].id        = P->id;
-                u->planes[i].rejected  = (P->flags & RG_PLANE_REJECTED) != 0;
-                u->planes[i].tilt_deg  = (double)P->tilt_deg;
-                u->planes[i].normal[0] = P->normal[0];
-                u->planes[i].normal[1] = P->normal[1];
-                u->planes[i].normal[2] = P->normal[2];
-                u->planes[i].d         = P->d + (P->normal[0] * cx + P->normal[1] * cy + P->normal[2] * cz);
-                memcpy(u->planes[i].basis_e1, P->basis_e1, 24);
-                memcpy(u->planes[i].basis_e2, P->basis_e2, 24);
-                axis_zup_to_yup_d(u->planes[i].normal);
-                axis_zup_to_yup_d(u->planes[i].basis_e1);
-                axis_zup_to_yup_d(u->planes[i].basis_e2);
-            }
-            u->n_planes = n;
-        }
-    }
-    if (parse_corners(&r, u, cx, cy, cz) != 0) return -1;
-    if (parse_edges(&r, u)                != 0) return -1;
-    if (parse_perim_tags(&r, u)          != 0) return -1;
-    return 0;
+    if (parse_planes(&r, u, cx, cy, cz) != 0) return -1;
+    return parse_rings(&r, u, cx, cy, cz);
 }
 
 // ── Emit new wall planes (append to PLANES section) ──────────────
@@ -285,10 +187,7 @@ static int parse_upstream(const uint8_t* tlv_bytes, size_t tlv_len,
 //  3. synthesize one record per new wall (deriving basis from normal)
 //  4. end section
 //
-// For merged walls (existing_plane_id != UINT32_MAX), the upstream
-// PLANES record stays unchanged — wall-detect only updates the merged
-// plane's POLYGON_PATHS entry (the algo doesn't change normal/d/tilt
-// of merged planes, by spec).
+// A wall that takes over a raw wall plane keeps that plane's record.
 
 static int emit_planes(rg_writer_t* w,
                         const uint8_t* up_bytes, size_t up_len,
@@ -318,8 +217,7 @@ static int emit_planes(rg_writer_t* w,
         memset(&rec, 0, sizeof(rec));
         rec.id       = wp->id;
         rec.flags    = RG_PLANE_HAS_BASIS | RG_PLANE_HAS_POLYGON;
-        // Tilt is u16 — clamp to fit (90 always fits, but be defensive).
-        rec.tilt_deg = (uint16_t)(wp->tilt_deg + 0.5);
+        rec.tilt_deg = 90;
         // Impl outputs y-up centroid + normal in building-local. Swap each
         // to z-up, then shift to world for the TLV record.
         double centroid_v3[3] = { wp->centroid[0], wp->centroid[1], wp->centroid[2] };
@@ -416,49 +314,45 @@ static int emit_corners(rg_writer_t* w,
     return rg_writer_section_end(w);
 }
 
-// ── Emit POLYGON_PATHS — passthrough upstream EXCEPT replace any path
-//    whose plane_id matches a merged wall, then append fresh paths
-//    for ALL wall planes (new + merged — merged ones have their old
-//    path replaced).
+// ── Emit POLYGON_PATHS: upstream without the raw wall outlines, then one
+//    path per built wall.
 
-static int emit_polygon_paths(rg_writer_t* w,
-                                const uint8_t* up_bytes, size_t up_len,
-                                const v7_wd_outputs_t* o) {
-    // Build set of plane_ids that wall-detect now owns.
-    uint32_t* owned_ids = (uint32_t*)safe_malloc_array(o->n_wall_planes ? o->n_wall_planes : 1, sizeof(uint32_t));
-    if (!owned_ids) return -1;
-    for (size_t i = 0; i < o->n_wall_planes; i++) owned_ids[i] = o->wall_planes[i].id;
+static bool is_raw_wall(const upstream_t* u, uint32_t plane_id, double wall_tilt_min_deg) {
+    for (size_t i = 0; i < u->n_planes; i++) {
+        const v7_wd_input_plane_t* p = &u->planes[i];
+        if (p->id == plane_id)
+            return p->plane_type == RG_PLANE_TYPE_WALL ||
+                   (p->plane_type == RG_PLANE_TYPE_UNCLASSIFIED && p->tilt_deg >= wall_tilt_min_deg);
+    }
+    return false;
+}
+
+static int emit_polygon_paths(rg_writer_t* w, const uint8_t* up_bytes, size_t up_len,
+                              const upstream_t* u, const v7_wd_params_t* params,
+                              const v7_wd_outputs_t* o) {
     rg_reader_t r;
-    if (rg_reader_open(&r, up_bytes, up_len) != 0) { free(owned_ids); return -1; }
-    if (rg_writer_section_begin(w, RG_SECT_POLYGON_PATHS, 0) != 0) { free(owned_ids); return -1; }
+    if (rg_reader_open(&r, up_bytes, up_len) != 0) return -1;
+    if (rg_writer_section_begin(w, RG_SECT_POLYGON_PATHS, 0) != 0) return -1;
     const uint8_t* sect = NULL; size_t slen = 0;
     if (rg_reader_section(&r, RG_SECT_POLYGON_PATHS, &sect, &slen) == 0) {
         rg_record_iter_t it; rg_record_iter_init(&it, sect, slen);
         const uint8_t* rec; uint32_t rec_len;
         while (rg_record_iter_next(&it, &rec, &rec_len)) {
             if (rec_len < 8) continue;
-            uint32_t plane_id; memcpy(&plane_id, rec + 0, 4);
-            bool owned = false;
-            for (size_t i = 0; i < o->n_wall_planes; i++) {
-                if (owned_ids[i] == plane_id) { owned = true; break; }
-            }
-            if (owned) continue;  // skip — we'll emit a fresh path below
-            if (rg_writer_record(w, rec, rec_len) != 0) { free(owned_ids); return -1; }
+            uint32_t plane_id; memcpy(&plane_id, rec, 4);
+            if (is_raw_wall(u, plane_id, params->wall_tilt_min_deg)) continue;
+            if (rg_writer_record(w, rec, rec_len) != 0) return -1;
         }
     }
-    // Append fresh polygon paths for every wall plane (4 corners each).
     for (size_t i = 0; i < o->n_wall_planes; i++) {
         const v7_wd_wall_plane_t* wp = &o->wall_planes[i];
-        // 8B header + 4 × 4B corner ids = 24 B, already 8-aligned.
-        const size_t rec_len = 24;
-        uint8_t rec[24];
-        memcpy(rec + 0, &wp->id, 4);
+        uint8_t rec[24];   // 8 B header + 4 corner ids
         const uint32_t n_corners = 4;
+        memcpy(rec + 0, &wp->id, 4);
         memcpy(rec + 4, &n_corners, 4);
         memcpy(rec + 8, wp->polygon_corner_ids, 16);
-        if (rg_writer_record(w, rec, rec_len) != 0) { free(owned_ids); return -1; }
+        if (rg_writer_record(w, rec, sizeof(rec)) != 0) return -1;
     }
-    free(owned_ids);
     return rg_writer_section_end(w);
 }
 
@@ -468,7 +362,6 @@ static int process_bldg(rg_writer_t* w,
                          const uint8_t* up_bytes, size_t up_len,
                          double cx, double cy, double cz,
                          const float* positions_local, size_t n_pts_local,
-                         const float* beam_dirs_local,
                          int32_t* owner_local,
                          double pp_dist_threshold,
                          const v7_wd_params_t* params,
@@ -479,16 +372,13 @@ static int process_bldg(rg_writer_t* w,
         return -1;
     }
     v7_wd_outputs_init(out);
+    static const v7_wd_input_ring_t NO_RINGS[1] = {{0}};
+    static const v7_wd_input_plane_t NO_PLANES[1] = {{0}};
     int crc = v7_wd_compute(
-        up.planes, up.n_planes,
-        up.corners, up.n_corners,
-        up.edges, up.n_edges,
-        up.perim_tags, up.n_perim_tags,
-        positions_local, n_pts_local,
-        beam_dirs_local,
-        owner_local,
-        pp_dist_threshold,
-        params, out);
+        up.planes ? up.planes : NO_PLANES, up.n_planes,
+        up.rings ? up.rings : NO_RINGS, up.n_rings,
+        positions_local, n_pts_local, owner_local, pp_dist_threshold,
+        up.next_plane_id, up.next_corner_id, params, out);
     if (crc != 0) {
         upstream_free(&up);
         return -1;
@@ -500,7 +390,7 @@ static int process_bldg(rg_writer_t* w,
     if (rg_writer_passthrough_n(w, &r, skip, 3) != 0) { upstream_free(&up); return -1; }
     if (emit_planes      (w, up_bytes, up_len, out, cx, cy, cz) != 0) { upstream_free(&up); return -1; }
     if (emit_corners     (w, up_bytes, up_len, out, cx, cy, cz) != 0) { upstream_free(&up); return -1; }
-    if (emit_polygon_paths(w, up_bytes, up_len, out)            != 0) { upstream_free(&up); return -1; }
+    if (emit_polygon_paths(w, up_bytes, up_len, &up, params, out) != 0) { upstream_free(&up); return -1; }
     upstream_free(&up);
     return 0;
 }
@@ -520,14 +410,6 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
     }
     const size_t total_points = pos_bytes / (3 * sizeof(double));
 
-    // Tile-wide beam-directions (F32×3·N, optional).
-    size_t bd_bytes = 0;
-    const float* beam_dirs_tile = (const float*)step_read(ctx, "bi-directions", &bd_bytes);
-    if (beam_dirs_tile && bd_bytes / (3 * sizeof(float)) != total_points) {
-        fprintf(stderr, "[v7-wall-detect] beam-directions size mismatch — ignoring\n");
-        beam_dirs_tile = NULL;
-    }
-
     const size_t n_buildings = step_array_len(ctx, "per-building-records");
     if (step_array_len(ctx, "building-local-frames")         != n_buildings ||
         step_array_len(ctx, "boundary-classify-roof-graph") != n_buildings ||
@@ -540,7 +422,6 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
     blob_t b_roof = {0}, b_owner = {0};
     int rc = 0;
     float*  local_pos = NULL;  size_t local_pos_cap = 0;
-    float*  local_beam = NULL; size_t local_beam_cap = 0;
     int32_t* local_owner32 = NULL; size_t local_owner_cap = 0;
     uint32_t wall_runs_total = 0;
 
@@ -572,35 +453,23 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
             if (!nb) { rc = -1; break; }
             local_pos = nb; local_pos_cap = (size_t)n_pts * 3;
         }
-        if (beam_dirs_tile && (size_t)n_pts * 3 > local_beam_cap) {
-            float* nb = (float*)safe_realloc_array(local_beam, (size_t)n_pts * 3, sizeof(float));
-            if (!nb) { rc = -1; break; }
-            local_beam = nb; local_beam_cap = (size_t)n_pts * 3;
-        }
         if ((size_t)n_pts > local_owner_cap) {
             int32_t* nb = (int32_t*)safe_realloc_array(local_owner32, (size_t)n_pts, sizeof(int32_t));
             if (!nb) { rc = -1; break; }
             local_owner32 = nb; local_owner_cap = (size_t)n_pts;
         }
 
-        // Subset tile positions / beam-dirs to per-bldg, shift positions to local,
+        // Subset tile positions to per-bldg, shift positions to local,
         // then swap z-up → y-up so the impl sees the bench-equivalent frame.
         for (uint32_t i = 0; i < n_pts; i++) {
             const uint32_t g = gidx[i];
             if ((size_t)g >= total_points) {
                 local_pos[3 * i + 0] = local_pos[3 * i + 1] = local_pos[3 * i + 2] = 0.0f;
-                if (local_beam) { local_beam[3*i+0] = 0.0f; local_beam[3*i+1] = -1.0f; local_beam[3*i+2] = 0.0f; }
             } else {
                 local_pos[3 * i + 0] = (float)(positions[3 * g + 0] - cx);
                 local_pos[3 * i + 1] = (float)(positions[3 * g + 1] - cy);
                 local_pos[3 * i + 2] = (float)(positions[3 * g + 2] - cz);
                 axis_zup_to_yup_f(&local_pos[3 * i]);
-                if (local_beam) {
-                    local_beam[3*i+0] = beam_dirs_tile[3*g+0];
-                    local_beam[3*i+1] = beam_dirs_tile[3*g+1];
-                    local_beam[3*i+2] = beam_dirs_tile[3*g+2];
-                    axis_zup_to_yup_f(&local_beam[3 * i]);
-                }
             }
             local_owner32[i] = (int32_t)own16[i];
         }
@@ -609,7 +478,6 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
         v7_wd_outputs_t out;
         int prc = process_bldg(&w, up_bytes, up_len, cx, cy, cz,
                                 local_pos, (size_t)n_pts,
-                                beam_dirs_tile ? local_beam : NULL,
                                 local_owner32, pp_dist_threshold,
                                 &params, &out);
         if (prc != 0) {
@@ -658,7 +526,7 @@ skip_bldg:
         blob_push(&b_owner, NULL, 0);
     }
 
-    free(local_pos); free(local_beam); free(local_owner32);
+    free(local_pos); free(local_owner32);
 
     if (rc == 0) {
         if (emit_blob(ctx, "wall-detect-roof-graph", &b_roof) != 0) rc = -1;
@@ -675,7 +543,6 @@ skip_bldg:
 
 static const step_read_t v7_wall_detect_reads[] = {
     {.name = "lidar-positions"},
-    {.name = "bi-directions"},
     {.name = "per-building-records",           .array = true},
     {.name = "building-local-frames",          .array = true},
     {.name = "boundary-classify-roof-graph", .array = true},
@@ -692,7 +559,7 @@ static const step_write_t v7_wall_detect_writes[] = {
 
 const step_def_t v7_wall_detect_def = {
     .name             = "v7-wall-detect",
-    .version          = 2,  // v2: z-up output (axis swap at wrapper boundary)
+    .version          = 3,  // v3: walls built from the roof outlines
     .reads            = v7_wall_detect_reads,
     .n_reads          = sizeof(v7_wall_detect_reads) / sizeof(v7_wall_detect_reads[0]),
     .writes           = v7_wall_detect_writes,

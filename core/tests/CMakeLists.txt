@@ -700,6 +700,8 @@ foreach(_v7step IN ITEMS
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-boundary-polygons-2-impl.c)
             # bp2-impl pulls v7_pt_in_poly/v7_pt_edge_dist from polygon-primitives.
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-polygon-primitives.c)
+        elseif(_v7step STREQUAL "wall_detect")
+            list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-polygon-primitives.c)
         elseif(_v7step STREQUAL "perbldg_gather")
             # #72a: the test calls the helper directly, no impl-included; just
             # link the helper's TU.
