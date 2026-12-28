@@ -263,7 +263,8 @@ like *v7*, *GRM*, *bp2* or *WSD* are explained there.
 
 - Extend `laz-extract-disc` with scan angle, point source ID and return numbers, so
   the v7 roof chain runs directly from an address (`v7-from-address`)
-- Data-provider interface for other countries: 🇳🇱 AHN, 🇺🇸 USGS 3DEP, 🇩🇰, 🇪🇸 PNOA,
+- Data-provider interface for other countries
+  ([design](docs/plan/PLAN-PROVIDERS.md)): 🇳🇱 AHN, 🇺🇸 USGS 3DEP, 🇩🇰, 🇪🇸 PNOA,
   🇨🇭 swisstopo, 🇬🇧 EA, 🇦🇹, plus OSM/Overture footprints
 - CityJSON / glTF export of reconstructed buildings
 
