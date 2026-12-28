@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Roof shape check** ([tests/roof-truth](tests/roof-truth/README.md)): scores roofs and
+  walls against 24 synthetic houses whose exact shape is known, with side by side images.
 - **Roof reconstruction (`v7.json`): the ground is no longer treated as a building
   surface.** Eaves above terrain are tagged as eaves instead of overhangs, no wall is
   extruded around the terrain, and the outline clean-up is faster on buildings with

@@ -1,5 +1,8 @@
 # v7 model validity tests
 
+> Superseded by [`tests/roof-truth/`](../roof-truth/README.md). This first skeleton needs
+> generators that were never published, so it cannot run from this repository.
+
 The "does the v7 pipeline produce a valid 3D model?" test layer.
 Different from `core/tests/v7_*_test.c` (which test implementation
 correctness — `docs/quality/V7-TEST-STRATEGY.md` §3).

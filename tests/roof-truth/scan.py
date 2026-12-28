@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Antoine Durand
+"""Simulated airborne laser scan of a house, written as a pipeline test case.
+
+Three overlapping flight strips look down at different angles. Every pulse is
+ray-cast against the exact faces, so hidden walls get no points and sloping or
+vertical faces are sampled the way a real scanner samples them.
+"""
+import json
+import struct
+from pathlib import Path
+
+import numpy as np
+
+from surface import flats
+
+STRIPS = ((37, -12.0), (38, 1.0), (39, 14.0))   # (strip id, mean scan angle in degrees)
+SPREAD_DEG = 2.0         # scan angle range within a strip over the scene
+PULSES_PER_M2 = 7.0      # per strip
+LINE_ASPECT = 1.5        # line spacing / pulse spacing along the line
+RANGE_NOISE_M = 0.02
+PLAN_NOISE_M = 0.03
+OUTLIERS = 0.004         # share of points moved off the surface
+WRONG_CLASS = 0.02
+MARGIN_M = 8.0
+GROUND, BUILDING, HIGH_VEGETATION = 2, 6, 5
+
+
+def scan(house, seed=1):
+    """Return positions, classes, scan angles, strip ids."""
+    rng = np.random.default_rng(seed)
+    faces = flats(house.faces)
+    x0, y0, x1, y1 = np.array(house.outline.bounds) + [-MARGIN_M, -MARGIN_M, MARGIN_M, MARGIN_M]
+    top = max(f.outer[:, 2].max() for f in faces) + 5
+    gn = np.array([-house.slope[0], -house.slope[1], 1.0])
+    out = []
+    for sid, mean in STRIPS:
+        across = (PULSES_PER_M2 * LINE_ASPECT) ** -0.5
+        # Start wide enough that oblique rays still cover the margins.
+        pad = top * np.tan(np.radians(abs(mean) + SPREAD_DEG)) + 1
+        xs = np.arange(x0 - pad, x1 + pad, across)
+        ys = np.arange(y0, y1, across * LINE_ASPECT) + rng.uniform(0, across)
+        gx, gy = (a.ravel() for a in np.meshgrid(xs, ys))
+        gx, gy = gx + rng.normal(0, 0.05, gx.size), gy + rng.normal(0, 0.05, gy.size)
+        angle = mean + SPREAD_DEG * (2 * (gx - x0) / (x1 - x0) - 1)
+        # Rays share one direction per half degree, so each face is hit in one call.
+        for a in np.unique(np.round(angle * 2) / 2):
+            m = np.round(angle * 2) / 2 == a
+            ray = np.array([np.tan(np.radians(a)), 0.0, -1.0])
+            ray /= np.linalg.norm(ray)
+            origin = np.c_[gx[m], gy[m], np.full(m.sum(), top)]
+            best = -(origin @ gn) / (ray @ gn)
+            cls = np.full(len(best), GROUND)
+            for f in faces:
+                t = f.hit(origin, ray)
+                cls[t < best] = BUILDING
+                best = np.minimum(best, t)
+            p = origin + best[:, None] * ray
+            p += rng.normal(0, RANGE_NOISE_M, len(p))[:, None] * ray
+            p[:, :2] += rng.normal(0, PLAN_NOISE_M, (len(p), 2))
+            keep = (p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)
+            out.append((p[keep], cls[keep], np.full(keep.sum(), a), np.full(keep.sum(), sid)))
+    pos, cls, ang, strip = (np.concatenate(c) for c in zip(*out))
+    bad = rng.random(len(pos)) < OUTLIERS
+    pos[bad, 2] += rng.uniform(0.3, 2.0, bad.sum())
+    wrong = rng.random(len(pos)) < WRONG_CLASS
+    cls[wrong & (cls == BUILDING)] = HIGH_VEGETATION
+    return pos, cls, ang, strip
+
+
+def write_case(house, folder, seed=1):
+    """Write <name>.bin (TCBD v2) and <name>.json; return the spec path."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    pos, cls, ang, strip = scan(house, seed)
+    n = len(pos)
+    yup = np.c_[pos[:, 0], pos[:, 2], -pos[:, 1]].astype("<f4")   # test cases are y-up
+    ones = np.ones(n, "u1").tobytes()
+    (folder / f"{house.name}.bin").write_bytes(
+        b"TCBD" + struct.pack("<HIHI", 2, n, 0b1111, 0) + yup.tobytes() + cls.astype("u1").tobytes()
+        + ang.astype("<f4").tobytes() + strip.astype("<u2").tobytes() + ones + ones)
+    # Real building outlines are slightly off, so the pipeline never gets a perfect one.
+    rng = np.random.default_rng(seed + 1000)
+    dx, dy = rng.uniform(-0.4, 0.4, 2)
+    ring = np.array(house.outline.simplify(0.01).exterior.coords)[:-1]
+    spec = folder / f"{house.name}.json"
+    spec.write_text(json.dumps({
+        "type": "real", "id": house.name, "dataFile": f"{house.name}.bin",
+        "footprint": [{"x": x + dx, "z": -(y + dy)} for x, y in ring],
+        "metadata": {"l93_center": {"x": 0, "y": 0}},
+    }))
+    return spec

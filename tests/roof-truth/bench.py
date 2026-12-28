@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Antoine Durand
+"""Score the roof pipeline on synthetic houses whose exact shape is known.
+
+  bench.py --bin build/dioramap-processor --out /tmp/roof            run and compare to baseline.json
+  bench.py --bin ... --out ... --only gable,hip                      a few houses
+  bench.py --bin ... --out ... --save-baseline                       accept the current scores
+  bench.py --self-test                                               check the scorer itself, no pipeline
+"""
+import argparse
+import json
+import subprocess
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+import render
+from graph import read_flats
+from houses import House, catalogue, flat, gable
+from scan import scan, write_case
+from score import score
+from surface import Flat, flats
+
+HERE = Path(__file__).resolve().parent
+PIPELINE = HERE.parents[1] / "pipelines/smoke/v7.json"
+BASELINE = HERE / "baseline.json"
+ARTIFACT = "wall-detect-roof-graph"
+DROP = 1.0      # points a house may lose before the run counts as a regression
+
+
+def run_house(job):
+    name, args = job
+    house, out = catalogue()[name], Path(args.out) / name
+    spec = write_case(house, out)
+    pipeline = json.loads(Path(args.pipeline).read_text())
+    pipeline["steps"][0]["params"]["spec"] = str(spec.resolve())
+    (out / "pipeline.json").write_text(json.dumps(pipeline))
+    t = time.time()
+    with open(out / "log", "w") as log:
+        rc = subprocess.run([str(Path(args.bin).resolve()), "batch", "--pipeline", str(out / "pipeline.json"),
+                             "--input-json", "{}", "--produce", ARTIFACT, "--output-dir", str(out / "out"),
+                             "--cache-dir", str(out / "cache")], stdout=log, stderr=log).returncode
+    seconds = time.time() - t
+    if rc:
+        return name, {"error": f"pipeline exit code {rc}, see {out / 'log'}"}, None
+    model = read_flats(out / "out" / f"{ARTIFACT}.bin")
+    s = score(flats(house.faces), model)
+    s["seconds"] = seconds
+    title = f"{name}:  roof {s['roof']['score']:.0f},  walls {s['wall']['score']:.0f}"
+    return name, s, render.row(house, scan(house), model, title)
+
+
+def summary(results):
+    good = [r for r in results.values() if "error" not in r]
+    return {k: float(np.mean([r[k]["score"] for r in good])) if good else 0.0 for k in ("roof", "wall")}
+
+
+def report(results, baseline):
+    print(f"{'house':20s} {'roof':>6s} {'walls':>6s}  {'roof m²: missing extra':>23s}  {'walls m²: missing extra':>24s} "
+          f"{'worst corner':>13s} {'time':>6s}")
+    worse = []
+    for name, r in results.items():
+        if "error" in r:
+            print(f"{name:20s} {r['error']}")
+            worse.append(f"{name}: failed")
+            continue
+        notes = []
+        for k in ("roof", "wall"):
+            old = baseline.get(name, {}).get(k)
+            if old is not None and abs(r[k]["score"] - old) > DROP:
+                notes.append(f"{k} {old:.0f} → {r[k]['score']:.0f}")
+                if r[k]["score"] < old:
+                    worse.append(f"{name}: {notes[-1]}")
+        corner = f"{r['corner_m']:.2f} m" if r["corner_m"] is not None else "no roof"
+        print(f"{name:20s} {r['roof']['score']:6.1f} {r['wall']['score']:6.1f}  "
+              f"{r['roof']['missing_m2']:15.1f} {r['roof']['extra_m2']:7.1f}  "
+              f"{r['wall']['missing_m2']:16.1f} {r['wall']['extra_m2']:7.1f} {corner:>13s} {r['seconds']:5.0f}s  "
+              + ", ".join(notes))
+    m = summary(results)
+    print(f"{'mean':20s} {m['roof']:6.1f} {m['wall']:6.1f}")
+    return worse
+
+
+# ── self-test ────────────────────────────────────────────────────────────────
+
+def edited(faces, kind, change):
+    """Copy of `faces` where `change(ring)` replaces each ring of `kind` (None = delete)."""
+    out = []
+    for f in faces:
+        ring = change(f.outer.copy()) if f.kind == kind else f.outer
+        if ring is not None:
+            out.append(Flat(f.kind, ring))
+    return out
+
+
+def self_test():
+    failures = []
+
+    def check(ok, what):
+        if not ok:
+            failures.append(what)
+
+    # The generated shapes against hand-computed areas.
+    def area(house, kind):
+        return sum(f.area for f in flats(house.faces) if f.kind == kind)
+    box = House("box", [flat(6, 10, 3)])
+    check(abs(area(box, "roof") - 60) < 1e-6 and abs(area(box, "wall") - 96) < 1e-6, "box areas")
+    house = House("gable", [gable(6, 10, 3, 6, overhang=0.0)])
+    check(abs(area(house, "roof") - 2 * 10 * 18 ** 0.5) < 1e-3, "gable roof area")
+    check(abs(area(house, "wall") - (2 * 30 + 2 * (18 + 9))) < 1e-3, "gable wall area, gable triangles included")
+    pair = House("pair", [flat(6, 10, 5), flat(6, 10, 3, at=(6, 0))])
+    check(abs(area(pair, "wall") - (2 * 6 * 5 + 10 * 5 + 10 * 2 + 2 * 6 * 3 + 10 * 3)) < 0.2, "wall between two heights")
+
+    def grow(k):
+        return lambda r: r.mean(0) + (r - r.mean(0)) * k
+
+    def shift(v):
+        return lambda r: r + v
+
+    kinds = {
+        "roof faces half as large": ("roof", grow(0.707)),
+        "roof faces 50% larger": ("roof", grow(1.225)),
+        "roof 1 m too high": ("roof", shift([0, 0, 1.0])),
+        "no roof": ("roof", lambda r: None),
+        "walls twice as large": ("wall", grow(1.414)),
+        "walls shifted 1.5 m": ("wall", shift([1.1, 1.1, 0])),
+        "no walls": ("wall", lambda r: None),
+    }
+    for name, h in catalogue().items():
+        truth = flats(h.faces)
+        s = score(truth, truth)
+        check(min(s["roof"]["score"], s["wall"]["score"]) > 99.5 and s["corner_m"] < 1e-6, f"{name}: exact shape scores 100")
+        pos, cls = scan(h)[:2]
+        d = np.min([f.distance(pos[cls == 6]) for f in truth], axis=0)
+        check(np.percentile(d, 95) < 0.10, f"{name}: laser points lie on the true shape")
+        solid_only = [Flat(f.kind, f.outer) for f in truth]
+        for what, (kind, change) in kinds.items():
+            got = score(truth, edited(solid_only, kind, change))[kind]["score"]
+            check(got < 90, f"{name}: {what} still scores {got:.0f}")
+        doubled = score(truth, truth + truth)
+        check(doubled["roof"]["score"] < 55, f"{name}: doubled roof still scores {doubled['roof']['score']:.0f}")
+        ring = max((f for f in truth if f.kind == "roof"), key=lambda f: f.area).outer.copy()
+        v = ring[0] - ring.mean(0)
+        ring[0] += 3 * v / np.linalg.norm(v)
+        corner = score(truth, truth + [Flat("roof", ring)])["corner_m"]
+        check(corner > 0.5, f"{name}: corner pulled out by 3 m reads {corner:.2f} m")
+    for f in failures:
+        print("FAIL", f)
+    print(f"self-test: {'FAILED' if failures else 'ok'} ({len(catalogue())} houses)")
+    return 1 if failures else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bin", help="path to dioramap-processor")
+    ap.add_argument("--out", help="folder for scans, logs, scores.json and models.png")
+    ap.add_argument("--pipeline", default=PIPELINE)
+    ap.add_argument("--only", help="comma-separated house names")
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--save-baseline", action="store_true")
+    ap.add_argument("--self-test", action="store_true")
+    args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    if not args.bin or not args.out:
+        ap.error("--bin and --out are required")
+    names = args.only.split(",") if args.only else list(catalogue())
+    unknown = set(names) - set(catalogue())
+    if unknown:
+        ap.error(f"unknown house: {', '.join(sorted(unknown))}")
+    Path(args.out).mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(args.jobs) as pool:
+        done = list(pool.map(run_house, [(n, args) for n in names]))
+    results = {n: s for n, s, _ in done}
+    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
+    worse = report(results, baseline)
+    Path(args.out, "scores.json").write_text(json.dumps(results, indent=1))
+    rows = [r for *_, r in done if r]
+    if rows:
+        render.sheet(rows, Path(args.out, "models.png"))
+        print("images:", Path(args.out, "models.png"))
+    if args.save_baseline and not any("error" in r for r in results.values()):
+        baseline.update({n: {k: round(r[k]["score"], 1) for k in ("roof", "wall")} for n, r in results.items()})
+        BASELINE.write_text(json.dumps(baseline, indent=1) + "\n")
+        return 0
+    if worse:
+        print("worse than the baseline:", *worse, sep="\n  ")
+    return 1 if worse else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

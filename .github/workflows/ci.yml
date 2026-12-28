@@ -48,6 +48,17 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -j 4
 
+  roof-truth:
+    name: roof shape scorer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r tests/roof-truth/requirements.txt
+      - run: python tests/roof-truth/bench.py --self-test
+
   apps:
     runs-on: ubuntu-24.04
     steps:

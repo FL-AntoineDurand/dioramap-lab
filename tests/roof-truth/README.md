@@ -1,0 +1,55 @@
+# Roof shape check
+
+Scores the 3D model that `pipelines/smoke/v7.json` delivers against synthetic houses
+whose exact shape is known. This is the reference for judging roof and wall changes.
+
+Real LiDAR extracts are not used for scoring: nobody knows the exact shape of those
+buildings, so a score on them cannot be trusted.
+
+## Run it
+
+```bash
+pip install -r tests/roof-truth/requirements.txt
+python3 tests/roof-truth/bench.py --self-test                                      # checks the scorer, ~10 s
+python3 tests/roof-truth/bench.py --bin build/dioramap-processor --out /tmp/roof --jobs 4   # ~1 min
+```
+
+The second command prints one line per house, compares it with `baseline.json`, exits
+with 1 if a house lost more than one point, and writes to `--out`:
+
+- `models.png`: laser points, true shape and model side by side. Look at it: it is the
+  quickest way to see what a score means.
+- `scores.json`: every number.
+
+Use `--only gable,hip` for a few houses. When a change is an improvement, run once more
+with `--save-baseline` and commit `baseline.json` with it.
+
+## What is measured
+
+| Number | Meaning |
+|---|---|
+| roof, walls | 100 × matched area / (matched + missing + extra). 100 is the exact shape, 0 is nothing in the right place. |
+| missing | true surface with no model surface near it |
+| extra | model surface with no true surface near it, or doubled |
+| worst corner | largest distance from a model roof corner to a true roof edge |
+
+"Near" is 0.30 m for roofs and 0.50 m for walls, with normals within 25°. Every part of
+the delivered outline counts, unlike in the `model-score` artifacts, which only look at
+the fitted planes and the points they own: with every outline deleted, `model-score`
+still gives 87.5.
+
+`--self-test` proves the numbers react: the exact shape must score 100, and halved,
+enlarged, shifted, missing or doubled surfaces must all lose points on every house.
+
+## The houses
+
+`houses.py` builds 24 of them: common roofs (flat, shed, gable, hip, mansard and so on),
+combined volumes (L, T, cross, row houses, lean-to, church), and difficult cases (wide
+eaves, sloping ground, dormers, courtyard). `scan.py` flies a simulated laser over each one, with three
+overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
+Walls are only hit where a real scanner would hit them.
+
+Limits: no trees, chimneys or neighbouring buildings, and no curved roofs.
+
+To add a house, add an entry to `catalogue()`, run `--self-test`, look at its image, then
+save the baseline.

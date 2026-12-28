@@ -251,7 +251,7 @@ steps/       processing steps (v7 roof reconstruction, copc, fetchers, registrat
 pipelines/   pipeline definitions (JSON)
 apps/        lab-ui, viewer-sdk, scene-base, protocol, location-picker (JS, Vite)
 data/        real-building LiDAR test cases (IGN LiDAR HD extracts)
-tests/       baselines, fixtures, model-validity checks
+tests/       baselines, fixtures, roof shape check on synthetic houses (roof-truth/)
 scripts/     third-party fetch, CI tiers, Frama-C harnesses
 docs/        architecture, plans, quality, research journal, glossary
 ```
