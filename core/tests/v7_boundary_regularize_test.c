@@ -1769,6 +1769,83 @@ static void test_t7_growth_and_oom(void) {
     }
 }
 
+// Plane-type routing: a held plane's ring passes through untouched, while the other
+// planes are still regularized. Planes 0 and 1 are the T5 cross-plane weld geometry
+// (their on-crease corners weld as soon as anything moves), both of `held_type`.
+// Plane 2 is a separate roof whose obtuse corner keeps the optimizer moving.
+static void run_plane_type_case(uint8_t held_type, bool skip_ground, bool skip_walls,
+                                bool expect_held) {
+    v7_br_input_plane_t planes[3] = {
+        mk_flat_plane(0, 5.0),
+        mk_slope_plane(1, 0.0, 0.707, 0.707, -5.0),
+        mk_flat_plane(2, 9.0),
+    };
+    planes[0].plane_type = held_type;
+    planes[1].plane_type = held_type;
+    planes[2].plane_type = RG_PLANE_TYPE_ROOF;
+    v7_br_input_ridge_t ridges[1] = { mk_ridge(0, 0, 1, -5, 5, 0, 5, 5, 0) };
+    ridges[0].type = 1;   // ridge: allow-listed for welding
+    uint32_t p0[1] = { 0 }, p1[1] = { 1 }, p2[1] = { 2 };
+    v7_br_input_corner_t corners[9] = {
+        mk_corner(0,   0.0, 5,  0.0, p0, 1, NULL, 0),
+        mk_corner(1,  -2.3, 5,  1.7, p0, 1, NULL, 0),
+        mk_corner(2,   2.0, 5,  2.0, p0, 1, NULL, 0),
+        mk_corner(10,  0.4, 5,  0.0, p1, 1, NULL, 0),
+        mk_corner(11,  3.0, 5, -2.5, p1, 1, NULL, 0),
+        mk_corner(12, -3.0, 5, -2.5, p1, 1, NULL, 0),
+        mk_corner(20, 20.0, 9,  0.0, p2, 1, NULL, 0),
+        mk_corner(21, 17.7, 9,  1.7, p2, 1, NULL, 0),
+        mk_corner(22, 22.0, 9,  2.0, p2, 1, NULL, 0),
+    };
+    uint32_t path0[3] = { 0, 1, 2 }, path1[3] = { 10, 11, 12 }, path2[3] = { 20, 21, 22 };
+    v7_br_input_polygon_path_t paths[3] = {
+        { .plane_id = 0, .corner_ids = path0, .n_corners = 3 },
+        { .plane_id = 1, .corner_ids = path1, .n_corners = 3 },
+        { .plane_id = 2, .corner_ids = path2, .n_corners = 3 },
+    };
+    int16_t owner_buf[1] = { -1 };
+    float pos_buf[3] = { 0, 0, 0 };
+    v7_br_params_t params; v7_br_params_default(&params);
+    params.max_iterations = 30;
+    params.use_wsd_cost = false;
+    params.skip_ground_planes = skip_ground;
+    params.skip_wall_planes = skip_walls;
+    v7_br_outputs_t out; v7_br_outputs_init(&out);
+    int rc = v7_br_compute(planes, 3, corners, 9, NULL, 0, paths, 3, ridges, 1, NULL, 0,
+                            pos_buf, 1, owner_buf, NULL, 0.12, &params, &out);
+    CHECK(rc == 0);
+    CHECK(out.stats.n_planes_held == (expect_held ? 2u : 0u));
+    CHECK(out.stats.xplane_merged == (expect_held ? 0u : 1u));
+
+    bool roof_moved = false;
+    for (size_t i = 6; i < 9; i++)
+        if (memcmp(out.corner_positions[i].point, corners[i].point, 24) != 0) roof_moved = true;
+    CHECK(roof_moved);
+
+    if (expect_held) {
+        for (size_t i = 0; i < 6; i++) {
+            CHECK(out.dof[i].alive);
+            CHECK(memcmp(out.corner_positions[i].point, corners[i].point, 24) == 0);
+        }
+        CHECK(out.n_polygon_paths == 3);
+        for (size_t p = 0; p < 2 && p < out.n_polygon_paths; p++) {
+            CHECK(out.polygon_paths[p].n_corners == 3);
+            CHECK(memcmp(out.polygon_paths[p].corner_ids, paths[p].corner_ids, 12) == 0);
+        }
+    }
+    v7_br_outputs_free(&out);
+}
+
+static void test_plane_type_routing(void) {
+    fprintf(stderr, "== test_plane_type_routing\n");
+    run_plane_type_case(RG_PLANE_TYPE_WALL,   false, false, false);  // default: all regularized
+    run_plane_type_case(RG_PLANE_TYPE_WALL,   false, true,  true);
+    run_plane_type_case(RG_PLANE_TYPE_WALL,   true,  false, false);  // each flag is type-specific
+    run_plane_type_case(RG_PLANE_TYPE_GROUND, true,  false, true);
+    run_plane_type_case(RG_PLANE_TYPE_GROUND, false, true,  false);
+    run_plane_type_case(RG_PLANE_TYPE_UNCLASSIFIED, true, true, false);  // treated as roof
+}
+
 int main(void) {
     test_null_params_rejected();
     test_all_null_zero_counts_noop();
@@ -1802,6 +1879,7 @@ int main(void) {
     test_t7_guard_off_ridge_endpoint_refuses();
     test_t7_folded_ridge_tie_refuses();
     test_t7_growth_and_oom();
+    test_plane_type_routing();
     fprintf(stderr, "\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

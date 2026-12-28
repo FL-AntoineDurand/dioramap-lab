@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-boundary-classify",
-  "step_version": 1,
+  "step_version": 3,
   "v2_origin": {
     "file": "lidar-algos-bench-v2/lib/pipeline/steps/boundary-classify.js",
     "version": 5,
@@ -66,7 +66,8 @@
     { "name": "pip_coverage_threshold",  "type": "double", "default": 0.50, "unit": "",    "summary": "Phase G — min fraction of probes that must land inside.", "rationale": "Catches edges where ≥half the length sits over another plane; below half is treated as a noise hit." },
     { "name": "outward_side_eps",        "type": "double", "default": 0.05, "unit": "",    "summary": "Phase D — slack on the F-on-inward-side rejection test.",  "rationale": "Allows almost-tangent candidates to pass the side test (avoids dropping legitimate cross-eave shareds due to sub-cm noise on the perpendicular)." },
     { "name": "min_edge_len_3d",         "type": "double", "default": 0.01, "unit": "m",   "summary": "Phase C — drop edges shorter than this.",                  "rationale": "Degenerate edges (e.g. a corner snap collapsed both endpoints) have unstable directions; skip them rather than emitting a garbage tag." },
-    { "name": "min_edge_len_xz",         "type": "double", "default": 0.01, "unit": "m",   "summary": "Phase C — below this XZ length, dxz is set to zero.",      "rationale": "Vertical edges (wall-only) project to a point in XZ; we still classify them (Phase D wall short-circuit handles the case)." }
+    { "name": "min_edge_len_xz",         "type": "double", "default": 0.01, "unit": "m",   "summary": "Phase C — below this XZ length, dxz is set to zero.",      "rationale": "Vertical edges (wall-only) project to a point in XZ; we still classify them (Phase D wall short-circuit handles the case)." },
+    { "name": "ignoreGroundPlanes",      "type": "bool",   "default": false, "unit": "",   "summary": "Phases D/F/G — planes typed ground are neither roof nor wall.", "rationale": "The terrain ring passes under or beside the eaves, so counting it as a surface turns free eaves into overhangs (no wall is extruded) and extrudes walls from the terrain's own outline. On in pipelines/smoke/v7.json." }
   ],
   "reads": [
     { "name": "per-building-records",        "kind": "ARRAY_INLINE", "summary": "Per-bldg record metadata; classify only uses count + schema gate." },
