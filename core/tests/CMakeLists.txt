@@ -312,7 +312,7 @@ target_link_libraries(surround_gating_test PRIVATE
 add_test(NAME surround_gating_test COMMAND surround_gating_test)
 
 # -----------------------------------------------------------------------------
-# Fetch test (A9 / B1): spin up a Python http.server serving tests/fixtures
+# Fetch test (A9 / B1): spin up range_server.py serving tests/fixtures
 # on a random port, run fetch_test against it, tear down.
 # -----------------------------------------------------------------------------
 add_executable(fetch_test fetch_test.c)
@@ -321,6 +321,18 @@ target_link_libraries(fetch_test PRIVATE dioramap_fetch dioramap_store dioramap_
 add_executable(coords_test coords_test.c)
 target_link_libraries(coords_test PRIVATE dioramap_coords)
 add_test(NAME coords_test COMMAND coords_test)
+
+# Country providers (steps/providers/) and reading COPC tiles by byte range.
+add_executable(providers_test providers_test.c)
+target_link_libraries(providers_test PRIVATE dioramap_providers dioramap_coords m)
+add_test(NAME providers_test COMMAND providers_test)
+
+add_executable(sparse_copc_test sparse_copc_test.cpp)
+target_include_directories(sparse_copc_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/../third_party/copc-lib/cpp/include
+    ${CMAKE_SOURCE_DIR}/../third_party/copc-lib/libs/laz-perf/cpp)
+target_link_libraries(sparse_copc_test PRIVATE dioramap_lazperf)
+add_test(NAME sparse_copc_test COMMAND sparse_copc_test)
 
 # Online smoke against real IGN endpoints. Gated on DIORAMAP_TEST_IGN=1 so
 # regular builds don't depend on network reachability. To run locally:
@@ -527,7 +539,7 @@ add_test(
         cd ${CMAKE_CURRENT_SOURCE_DIR}/fixtures; \
         PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind((\"127.0.0.1\",0)); print(s.getsockname()[1]); s.close()'); \
         CACHE=$(mktemp -d /tmp/fetch_test_cache_XXXXXX); \
-        python3 -u -m http.server --bind 127.0.0.1 $PORT > /dev/null 2>&1 & \
+        python3 -u ${CMAKE_CURRENT_SOURCE_DIR}/range_server.py $PORT . > /dev/null 2>&1 & \
         PID=$!; \
         trap 'kill $PID 2>/dev/null; rm -rf $CACHE' EXIT; \
         for i in $(seq 1 50); do \

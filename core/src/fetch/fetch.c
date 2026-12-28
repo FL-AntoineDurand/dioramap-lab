@@ -190,6 +190,7 @@ typedef struct write_ctx {
     uint8_t* buf;
     size_t len;
     size_t cap;
+    size_t limit; // abort the transfer past this many bytes; 0 = no limit
 } write_ctx_t;
 
 static size_t write_cb(void* ptr, size_t size, size_t nmemb, void* userdata) {
@@ -201,6 +202,7 @@ static size_t write_cb(void* ptr, size_t size, size_t nmemb, void* userdata) {
     size_t incoming = size * nmemb;
     write_ctx_t* w = userdata;
     if (incoming > SIZE_MAX - w->len) return 0;
+    if (w->limit > 0 && w->len + incoming > w->limit) return 0;
     if (w->len + incoming > w->cap) {
         size_t nc = w->cap ? w->cap : 4096;
         while (nc < w->len + incoming) {
@@ -223,6 +225,7 @@ static size_t write_cb(void* ptr, size_t size, size_t nmemb, void* userdata) {
 typedef struct header_ctx {
     char retry_after[32];
     int64_t content_length;  // -1 = header absent
+    int64_t range_total;     // file size from Content-Range, -1 = header absent
     bool content_encoded;    // true if Content-Encoding is anything but "identity"
 } header_ctx_t;
 
@@ -236,6 +239,7 @@ static size_t header_cb(char* buf, size_t size, size_t nmemb, void* userdata) {
     if (len > strlen(status_prefix) &&
         strncasecmp(buf, status_prefix, strlen(status_prefix)) == 0) {
         h->content_length = -1;
+        h->range_total = -1;
         h->content_encoded = false;
     }
     const char* ra = "Retry-After:";
@@ -264,6 +268,17 @@ static size_t header_cb(char* buf, size_t size, size_t nmemb, void* userdata) {
         if (vlen > 0)
             h->content_length = strtoll(tmp, NULL, 10);
     }
+    const char* cr = "Content-Range:"; // "bytes 0-1023/146515"
+    if (len > strlen(cr) && strncasecmp(buf, cr, strlen(cr)) == 0) {
+        size_t i = strlen(cr);
+        while (i < len && buf[i] != '/') i++;
+        int64_t total = 0;
+        size_t digits = 0;
+        for (i++; i < len && buf[i] >= '0' && buf[i] <= '9' && digits < 18; i++, digits++)
+            total = total * 10 + (buf[i] - '0');
+        if (digits > 0)
+            h->range_total = total;
+    }
     const char* ce = "Content-Encoding:";
     if (len > strlen(ce) && strncasecmp(buf, ce, strlen(ce)) == 0) {
         const char* v = buf + strlen(ce);
@@ -285,12 +300,18 @@ static size_t header_cb(char* buf, size_t size, size_t nmemb, void* userdata) {
 // One-shot libcurl request (no retry, no limit — internal). Returns curl code.
 // ----------------------------------------------------------------------------
 
-static CURLcode do_request_once(const fetch_client_t* c, const char* url,
+// `range` is a byte range such as "0-1023", or NULL for the whole resource.
+// `reuse` is a handle to use (and keep), whose open connections are recycled,
+// or NULL for a one-shot handle.
+static CURLcode do_request_once(const fetch_client_t* c, const char* url, const char* range,
+                                CURL* reuse,
                                 write_ctx_t* wc, header_ctx_t* hc, long* out_http_status,
                                 double* out_duration) {
-    CURL* curl = curl_easy_init();
+    CURL* curl = reuse ? reuse : curl_easy_init();
     if (!curl)
         return CURLE_FAILED_INIT;
+    if (reuse)
+        curl_easy_reset(curl); // drops options, keeps connections
     curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, wc);
@@ -298,7 +319,10 @@ static CURLcode do_request_once(const fetch_client_t* c, const char* url,
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, hc);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)(c->cfg.default_timeout_sec * 1000));
-    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, ""); // enable gzip
+    if (range)
+        curl_easy_setopt(curl, CURLOPT_RANGE, range); // offsets count raw bytes: no gzip
+    else
+        curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, ""); // enable gzip
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "dioramap-processor/0");
     if (c->cfg.ca_bundle_path) {
         curl_easy_setopt(curl, CURLOPT_CAINFO, c->cfg.ca_bundle_path);
@@ -312,7 +336,8 @@ static CURLcode do_request_once(const fetch_client_t* c, const char* url,
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     *out_http_status = status;
     curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME, out_duration);
-    curl_easy_cleanup(curl);
+    if (!reuse)
+        curl_easy_cleanup(curl);
     return rc;
 }
 
@@ -366,6 +391,7 @@ static const char* fetch_error_name(fetch_error_code_t e) {
     case FETCH_ABORTED: return "aborted";
     case FETCH_TRUNCATED: return "truncated_body";
     case FETCH_CONNECT_FAIL: return "connect_failed";
+    case FETCH_NO_RANGE: return "no_range_support";
     case FETCH_UNKNOWN:
     default: return "unknown";
     }
@@ -519,6 +545,8 @@ static void record_fetch_failure(const char* url, const char* host, long status,
     const char* h = host ? host : "upstream";
     if (status > 0 && ogc[0]) {
         v3_error_set_upstream(code, detail, "HTTP %ld from %s: %s", status, h, ogc);
+    } else if (err == FETCH_NO_RANGE) {
+        v3_error_set_upstream(code, detail, "%s does not serve byte ranges", h);
     } else if (status > 0 && err != FETCH_TRUNCATED) {
         v3_error_set_upstream(code, detail, "HTTP %ld from %s", status, h);
     } else if (err == FETCH_TRUNCATED) {
@@ -587,9 +615,9 @@ void fetch_client_free(fetch_client_t* c) {
     free(c);
 }
 
-int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out) {
-    if (!c || !url || !out)
-        return -1;
+// Shared by fetch_get (range == NULL) and fetch_get_range.
+static int fetch_perform(fetch_client_t* c, const char* url, const char* range, size_t range_len,
+                         CURL* reuse, fetch_response_t* out) {
     memset(out, 0, sizeof(*out));
 
     char* host = url_host(url);
@@ -618,9 +646,11 @@ int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out) {
         // Reset per-attempt state.
         free(wc.buf);
         memset(&wc, 0, sizeof(wc));
+        wc.limit = range_len;
         memset(&hc, 0, sizeof(hc));
         hc.content_length = -1;
-        rc = do_request_once(c, url, &wc, &hc, &status, &duration);
+        hc.range_total = -1;
+        rc = do_request_once(c, url, range, reuse, &wc, &hc, &status, &duration);
         atomic_fetch_add(&c->stats_requests_total, 1);
         fetch_error_code_t code = classify(rc, status);
         // Truncated-body guard: server advertised a body length but we
@@ -631,6 +661,10 @@ int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out) {
             (int64_t)wc.len != hc.content_length) {
             code = FETCH_TRUNCATED;
         }
+        // A server without range support answers 200 with the whole file; the
+        // body limit has then usually cut the transfer already.
+        if (range && status == 200)
+            code = FETCH_NO_RANGE;
         final_code = code;
 
         bool retry = false;
@@ -661,6 +695,7 @@ int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out) {
     out->duration_sec = duration;
     out->body = wc.buf;
     out->body_len = wc.len;
+    out->total_len = hc.range_total > 0 ? (uint64_t)hc.range_total : 0;
     out->error = final_code;
     if (out->error != FETCH_OK) {
         atomic_fetch_add(&c->stats_errors, 1);
@@ -671,6 +706,42 @@ int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out) {
     }
     free(host);
     return 0;
+}
+
+int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out) {
+    if (!c || !url || !out)
+        return -1;
+    return fetch_perform(c, url, NULL, 0, NULL, out);
+}
+
+struct fetch_range_session {
+    CURL* curl;
+};
+
+fetch_range_session_t* fetch_range_session_new(void) {
+    fetch_range_session_t* s = calloc(1, sizeof(*s));
+    if (s && !(s->curl = curl_easy_init())) {
+        free(s);
+        s = NULL;
+    }
+    return s;
+}
+
+void fetch_range_session_free(fetch_range_session_t* s) {
+    if (!s)
+        return;
+    curl_easy_cleanup(s->curl);
+    free(s);
+}
+
+int fetch_get_range(fetch_client_t* c, fetch_range_session_t* s, const char* url, uint64_t offset,
+                    size_t len, fetch_response_t* out) {
+    if (!c || !url || !out || len == 0 || offset > UINT64_MAX - len)
+        return -1;
+    char range[48];
+    snprintf(range, sizeof(range), "%llu-%llu", (unsigned long long)offset,
+             (unsigned long long)(offset + len - 1));
+    return fetch_perform(c, url, range, len, s ? s->curl : NULL, out);
 }
 
 // Thin wrapper over cached_compute with a URL-derived identity. See
@@ -695,10 +766,15 @@ static int http_fetch_compute_fn(void* ctx_void, uint8_t** out_bytes, size_t* ou
 
 int fetch_and_cache(fetch_client_t* c, store_t* store, intent_map_t* im, const char* url,
                     hash_t* out_hash) {
-    if (!c || !store || !im || !url || !out_hash)
+    return fetch_and_cache_as(c, store, im, url, url, out_hash);
+}
+
+int fetch_and_cache_as(fetch_client_t* c, store_t* store, intent_map_t* im, const char* url,
+                       const char* cache_key, hash_t* out_hash) {
+    if (!c || !store || !im || !url || !cache_key || !out_hash)
         return -1;
 
-    hash_t url_identity = hash_namespaced("url", url, strlen(url));
+    hash_t url_identity = hash_namespaced("url", cache_key, strlen(cache_key));
 
     // Check hit before bumping the internal miss counter so we can report
     // accurate stats. cached_compute's own accounting is in the intent map's.

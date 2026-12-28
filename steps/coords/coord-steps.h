@@ -7,6 +7,7 @@
 
 extern const step_def_t canonicalize_location_def;
 extern const step_def_t compute_scene_origin_def;
+extern const step_def_t scene_credits_def;
 
 int coord_steps_register(void);
 

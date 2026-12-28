@@ -12,7 +12,8 @@ extern "C" {
 
 // Thin C wrapper over copc-lib + laz-perf. See PLAN-VIEWER-PORT §8.
 //
-// Given a whole COPC-LAZ tile in memory, decompress the nodes that overlap
+// Given a COPC-LAZ tile in memory (the whole file, or a sparse container made
+// by laz_build_sparse), decompress the nodes that overlap
 // a bbox_l93 rectangle and append the points whose (x,y) falls inside a
 // disc into caller-provided growable buffers.
 //
@@ -21,7 +22,7 @@ extern "C" {
 // laz_pointbuf_free.
 
 typedef struct laz_pointbuf {
-    // Positions in Lambert-93 metres, interleaved (x, y, z, x, y, z, ...).
+    // Positions in the tile's CRS, metres, interleaved (x, y, z, x, y, z, ...).
     double* xyz;
     size_t n_points;
     size_t cap_points;
@@ -40,11 +41,42 @@ void laz_pointbuf_free(laz_pointbuf_t* pb);
 // Appends to `out` — repeat calls across multiple tiles accumulate.
 // max_depth bounds the octree descent (deeper = more points; typical 8).
 // Returns 0 on success, -1 on parse / decompress error.
-int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
-                               const double bbox_l93[4],
-                               double disc_cx, double disc_cy, double disc_r,
-                               int max_depth,
+int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len, const double bbox_l93[4],
+                               double disc_cx, double disc_cy, double disc_r, int max_depth,
                                laz_pointbuf_t* out);
+
+// How each point was acquired, for the roof modelling steps. Zero-initialise.
+typedef struct laz_attrbuf {
+    size_t n_points;
+    size_t cap_points;
+    float* scan_angles_deg;
+    uint16_t* point_source_ids; // flight line
+    uint8_t* return_numbers;
+    uint8_t* number_of_returns;
+} laz_attrbuf_t;
+
+void laz_attrbuf_free(laz_attrbuf_t* ab);
+
+// Same points, in the same order, as laz_extract_disc_from_tile given the
+// same tile, bbox and disc. Appends to `out`.
+int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len, const double bbox[4],
+                                     double disc_cx, double disc_cy, double disc_r,
+                                     laz_attrbuf_t* out);
+
+// Read exactly `len` bytes at `offset` of a remote file into `dst`. Returns 0
+// on success. Called from several threads at once.
+typedef int (*laz_read_range_fn)(void* ctx, uint64_t offset, size_t len, uint8_t* dst);
+
+enum {
+    LAZ_SPARSE_READ_FAILED = -1, // the reader failed, or out of memory
+    LAZ_SPARSE_BAD_FILE = -2,    // not a readable COPC file
+};
+
+// Read from a remote COPC file only what laz_extract_* needs for `bbox`, and
+// pack it into a malloc'ed container those functions accept in place of the
+// file. Uses up to `n_threads` threads. Returns 0 or LAZ_SPARSE_*.
+int laz_build_sparse(laz_read_range_fn read, void* ctx, uint64_t file_size, const double bbox[4],
+                     int n_threads, uint8_t** out, size_t* out_len);
 
 #ifdef __cplusplus
 }

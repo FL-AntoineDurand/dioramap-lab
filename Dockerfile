@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libcurl4-openssl-dev \
         libproj-dev \
         libjpeg-dev \
+        libtiff-dev \
         libjansson-dev \
         libsqlite3-dev \
         libssl-dev \
@@ -61,6 +62,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libcurl4t64 \
         libproj25 \
         libjpeg-turbo8 \
+        libtiff6 \
         libjansson4 \
         libsqlite3-0 \
         libssl3t64 \

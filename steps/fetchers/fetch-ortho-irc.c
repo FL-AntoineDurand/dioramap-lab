@@ -1,24 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // fetch-ortho-irc
-// Reads:  canonical-location — JSON with bbox_l93
-// Params: {"size_px": int, "layer": string}
-//           defaults: size_px=2048, layer="ORTHOIMAGERY.ORTHOPHOTOS.IRC"
-// Writes: ortho-irc-jpeg — raw JPEG bytes (kind AK_IMAGE_JPEG).
-//
-// Infrared-channel ortho fetcher. Same WMS body as fetch-ortho-rgb,
-// different default layer + output artifact name.
-//
-// Body is in wms-ortho-fetch.c (#72c Family F — shared with fetch-ortho-rgb).
+// Reads:  canonical-location
+// Params: {"size_px": int (default 2048), "layer": string (default: the provider's)}
+// Writes: ortho-irc-jpeg — raw JPEG bytes (kind AK_IMAGE_JPEG), colour
+//         infrared: near infrared in the red channel, red in green.
 
 #include "v3/artifact.h"
 #include "v3/store.h"
 
 #include "fetchers.h"
-#include "wms-ortho-fetch.h"
+#include "raster-fetch.h"
 
 static int exec_fn(step_context_t* ctx) {
-    return wms_ortho_fetch_exec(ctx, "ORTHOIMAGERY.ORTHOPHOTOS.IRC", "ortho-irc-jpeg");
+    return ortho_fetch_exec(ctx, ORTHO_NIR, EXTENT_SCENE, 2048, "ortho-irc-jpeg");
 }
 
 static const step_read_t reads_arr[] = {{.name = "canonical-location"}};

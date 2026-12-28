@@ -39,12 +39,14 @@ typedef enum fetch_error_code {
     FETCH_UNKNOWN,
     FETCH_TRUNCATED,  // 2xx body shorter than Content-Length (mid-stream cut)
     FETCH_CONNECT_FAIL, // TCP connect refused / unreachable (retried like DNS)
+    FETCH_NO_RANGE,     // byte range asked, server answered 200 (whole file)
 } fetch_error_code_t;
 
 typedef struct fetch_response {
     uint32_t status_code;     // HTTP status (0 on transport error)
     uint8_t* body;            // Owned; caller must free unless passed to store_put (ownership transfer)
     size_t body_len;
+    uint64_t total_len;       // Size of the whole file, for a range request (0 = not told)
     fetch_error_code_t error; // FETCH_OK on success
     double duration_sec;
 } fetch_response_t;
@@ -82,6 +84,17 @@ void fetch_client_free(fetch_client_t* c);
 */
 int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out);
 
+// GET bytes [offset, offset + len) of a file. Fails with FETCH_NO_RANGE when
+// the server ignores ranges, without downloading the rest. The body is shorter
+// than `len` when the file ends first. Same retries, limits and failure
+// evidence as fetch_get. `s` may be NULL; passing a session (one per thread)
+// keeps the connection open between the many small reads of one file.
+typedef struct fetch_range_session fetch_range_session_t;
+fetch_range_session_t* fetch_range_session_new(void);
+void fetch_range_session_free(fetch_range_session_t* s);
+int fetch_get_range(fetch_client_t* c, fetch_range_session_t* s, const char* url, uint64_t offset,
+                    size_t len, fetch_response_t* out);
+
 // Caching helper: URL-keyed identity → store content hash. Thin wrapper
 // over `cached_compute` (HASH-MODEL.md §3, PLAN-FETCHERS F4b). On an
 // intent-map hit: returns the stored content hash with zero HTTP. On miss:
@@ -99,6 +112,12 @@ int fetch_get(fetch_client_t* c, const char* url, fetch_response_t* out);
 */
 int fetch_and_cache(fetch_client_t* c, store_t* store, intent_map_t* im, const char* url,
                     hash_t* out_hash);
+
+// Same, cached under `cache_key` instead of the URL. For files that change
+// under a fixed URL: put a date or a version in the key. Pass the same key to
+// fetch_cache_forget.
+int fetch_and_cache_as(fetch_client_t* c, store_t* store, intent_map_t* im, const char* url,
+                       const char* cache_key, hash_t* out_hash);
 
 // Forget the cached answer for `url` so the next fetch_and_cache goes back to
 // the network. A 2xx answer is cached forever by URL; call this when the

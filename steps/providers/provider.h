@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+#ifndef V3_STEPS_PROVIDER_H
+#define V3_STEPS_PROVIDER_H
+
+// Country providers (docs/plan/PLAN-PROVIDERS.md).
+//
+// A provider answers, for one country: which services publish the LiDAR
+// tiles, the photographs, the terrain model, the building outlines and the
+// parcels, in which coordinate system, and whom to credit. It is a constant
+// descriptor (fr-ign.c, nl-ahn.c, ...), almost entirely data. The code that
+// talks to a service lives in protocol drivers (drivers.h) shared by all
+// countries, so that adding a country whose agency speaks WMS, WCS, WFS or
+// OGC API Features means writing one descriptor and no new step.
+//
+// Steps never name a country. They read the scene's provider from
+// canonical-location and call its sources. This holds for every pipeline
+// (viewer and roof modelling), because they share the acquisition steps.
+//
+// Coordinates: a scene lives in its provider's projected CRS, in metres,
+// x to the east and y to the north. The "_l93" suffix found in artifacts and
+// older steps (bbox_l93, center_l93_x) dates from the France-only engine and
+// means "scene CRS"; it is Lambert-93 only in France.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "v3/step.h"
+
+typedef struct provider provider_t;
+typedef struct provider_location provider_location_t;
+
+// ---------------------------------------------------------------------------
+// Sources. `fetch` / `find` point to a protocol driver. On failure a driver
+// has already called step_fail* and returns -1. Output buffers are malloc'ed
+// and owned by the caller.
+// ---------------------------------------------------------------------------
+
+// Aerial photograph as a north-up JPEG covering the bbox. The infrared source
+// must be colour-infrared: near infrared in the red channel, red in green.
+typedef struct provider_image {
+    int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_image* src,
+                 const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                 size_t* out_len);
+    const char* label; // "IGN orthophoto WMS", for error reports
+    const char* url;   // service endpoint, without query
+    const char* layer; // default layer; a step's "layer" param overrides it
+    int max_px;        // largest side the service accepts; 0 = no known limit
+} provider_image_t;
+
+// Bare-earth terrain heights: size_px × size_px float32 cells, north row
+// first. Missing cells carry PROVIDER_NO_DATA_M unless `fill_holes`.
+#define PROVIDER_NO_DATA_M (-99999.0f)
+typedef struct provider_elevation {
+    int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_elevation* src,
+                 const double bbox[4], int size_px, const char* layer, float** out);
+    const char* label;
+    const char* url;
+    const char* layer; // WMS layer or WCS coverage id
+    bool fill_holes;   // the model has holes (under buildings, water): fill them
+} provider_elevation_t;
+
+// Polygons (buildings, parcels) as a GeoJSON FeatureCollection in the scene CRS.
+typedef struct provider_vector {
+    int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_vector* src,
+                 const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
+    const char* label;
+    const char* url;
+    const char* layer;              // WFS type name; NULL when the URL names the collection
+    int page_size;                  // OGC API Features: items per request
+    const char* status_property;    // drop features whose property...
+    const char* const* drop_status; // ...is in this NULL-terminated list
+} provider_vector_t;
+
+// One survey generation of LiDAR tiles, for drivers that read a static index.
+typedef struct provider_tile_index {
+    const char* edition; // "AHN6"
+    const char* url;     // GeoJSON FeatureCollection, tile outlines in the scene CRS
+} provider_tile_index_t;
+
+// COPC tiles covering a bbox. The driver returns `n` JSON objects (malloc'ed
+// strings in a malloc'ed array), the elements of copc-tile-urls:
+//   {"url","name"}                                       whole file is downloaded
+//   {"url","name","edition","range":true,"bbox","version"}  only the byte ranges
+//                                                        the bbox needs are read
+typedef struct provider_tiles {
+    int (*find)(step_context_t* ctx, const provider_t* p, const struct provider_tiles* src,
+                const provider_location_t* loc, char*** items, size_t* n);
+    const char* label;                    // "IGN LiDAR HD", names the survey in error reports
+    const char* url;                      // query service (WFS driver)
+    const char* layer;                    // WFS type name
+    const provider_tile_index_t* indexes; // newest first (static index driver)
+    size_t n_indexes;
+    const char* file_property; // property holding the tile URL
+} provider_tiles_t;
+
+// ---------------------------------------------------------------------------
+// Descriptor
+// ---------------------------------------------------------------------------
+
+typedef struct provider_credit {
+    const char* label;
+    const char* url;
+} provider_credit_t;
+
+// LiDAR class code used by a survey → ASPRS code the engine expects.
+typedef struct provider_class_map {
+    uint8_t from;
+    uint8_t to;
+} provider_class_map_t;
+
+struct provider {
+    const char* id;      // "nl-ahn": ISO country code, then the survey
+    const char* country; // "Netherlands"
+    // Bump when a change to the descriptor must recompute this provider's
+    // scenes (new source, new class map). Other countries keep their caches.
+    int rev;
+    int epsg;
+
+    // Territory, as lon/lat rings closed implicitly. The outline is generous
+    // (a few hundred metres) at borders and coasts.
+    const double (*outline)[2];
+    size_t n_outline;
+
+    provider_tiles_t tiles;
+    provider_image_t ortho_rgb;
+    provider_image_t ortho_nir;
+    provider_elevation_t terrain;
+    provider_vector_t buildings; // fetch == NULL → no such data, empty collection
+    provider_vector_t parcels;
+
+    const provider_class_map_t* class_map;
+    size_t n_class_map;
+
+    const provider_credit_t* credits;
+    size_t n_credits;
+};
+
+// ---------------------------------------------------------------------------
+// Registry (registry.c)
+// ---------------------------------------------------------------------------
+
+// All compiled-in providers, in selection order.
+const provider_t* const* provider_all(size_t* n);
+
+const provider_t* provider_by_id(const char* id);
+
+// The provider whose territory contains the point, or NULL. Does not look at
+// the enabled set, so a place always resolves to the same provider and cached
+// scenes stay valid when the operator changes that set.
+const provider_t* provider_for_point(double lon, double lat);
+
+// Restrict the engine to a comma-separated list of provider ids. NULL or ""
+// enables all of them (the default). Returns -1 and fills `err` when an id is
+// unknown. Call at start-up, before any step runs.
+int provider_enable_only(const char* ids_csv, char* err, size_t err_len);
+bool provider_is_enabled(const provider_t* p);
+
+// "France, Netherlands": enabled countries, for messages.
+void provider_enabled_countries(char* out, size_t out_len);
+
+// ---------------------------------------------------------------------------
+// Scene location, as read by steps
+// ---------------------------------------------------------------------------
+
+struct provider_location {
+    const provider_t* provider;
+    double lat, lon;
+    double center[2]; // scene CRS
+    double radius_m;
+    double bbox[4]; // xmin, ymin, xmax, ymax, scene CRS
+};
+
+// Parse the canonical-location artifact. Calls step_fail and returns -1 when
+// it is missing or malformed.
+int provider_read_location(step_context_t* ctx, provider_location_t* out);
+
+// Same, from bytes (unit tests). Returns 0, or -1 with a message in `err`.
+int provider_parse_location(const char* json, size_t len, provider_location_t* out, char* err,
+                            size_t err_len);
+
+// Recode `n` LiDAR classes in place according to the provider's class map.
+void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n);
+
+extern const provider_t provider_fr_ign;
+extern const provider_t provider_nl_ahn;
+
+#endif

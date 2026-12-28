@@ -204,7 +204,7 @@ Tested on Ubuntu 24.04 and 26.04. The browser apps need **Node.js 20+** (Ubuntu 
 
 ```bash
 sudo apt-get install -y build-essential cmake ninja-build pkg-config nodejs npm \
-  libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libjansson-dev \
+  libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev libjansson-dev \
   libsqlite3-dev libssl-dev libxxhash-dev libwebp-dev python3-websockets
 
 git clone https://github.com/FL-AntoineDurand/dioramap-lab.git && cd dioramap-lab

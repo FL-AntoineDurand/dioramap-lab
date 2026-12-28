@@ -1,0 +1,31 @@
+{
+  "name": "v7-from-address",
+  "description": "The v7 roof-recon pipeline on a live place instead of a recorded test case: {lat, lon, radius_m} in any country with a provider (steps/providers/). Same steps and params as v7.json from extract-buildings on; keep the two in sync. The acquisition steps are the viewer's. The disc is finer than the viewer's (1 m grid, radius from 15 m), because the chain takes about a minute per building: pass the radius that holds the building you want.",
+  "steps": [
+    {"step": "canonicalize-location", "params": {"cell_size_m": 1, "radius_buckets": [15, 20, 25, 30, 40, 50, 75, 100]}},
+    {"step": "scene-credits"},
+    {"step": "find-copc-tiles"},
+    {"step": "fetch-copc-tiles"},
+    {"step": "laz-extract-disc"},
+    {"step": "laz-extract-attributes"},
+    {"step": "fetch-cadastre-buildings", "params": {"max_count": 5000}},
+    {"step": "extract-buildings", "params": {"min_points": 50, "buffer_m": 5.0}},
+    {"step": "build-building-kd-trees"},
+    {"step": "v7-derive-thresholds"},
+    {"step": "v7-tile-signals"},
+    {"step": "v7-beam-incidence"},
+    {"step": "v7-hemisphere-segment"},
+    {"step": "v7-normal-cascade-seed"},
+    {"step": "v7-density-voids-2"},
+    {"step": "v7-grow-refit-merge"},
+    {"step": "v7-boundary-topology"},
+    {"step": "v7-boundary-signals"},
+    {"step": "v7-boundary-corners"},
+    {"step": "v7-boundary-polygons-2"},
+    {"step": "v7-boundary-regularize", "params": {"cornerInsert": true, "compactGate": true, "compactGateEps": 0.05}},
+    {"step": "v7-boundary-classify", "params": {"perimDist3D": 0.3, "perimDistXZ": 0.3, "perimCollinearMinDeg": 15.0, "perimMinOverlapM": 0.3, "wallTiltMinDeg": 72.0, "pipProbeOffsetM": 0.15, "pipStepLenM": 0.1, "pipCoverageThreshold": 0.5}},
+    {"step": "v7-wall-detect", "params": {"searchWidthM": 2.0, "searchLengthBufferM": 1.0, "overhangCapM": 1.5, "mergeAngleDeg": 10.0, "minBeamDownness": 0.05, "yTopBufferM": 0.1, "wallTiltMinDeg": 72.0, "upAxis": 1}},
+    {"step": "v7-score-intrinsic"},
+    {"step": "v7-score-intrinsic-postwall"}
+  ]
+}

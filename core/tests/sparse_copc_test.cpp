@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+// Reading a COPC tile by byte ranges must give exactly the points of the
+// whole file. Runs on a synthetic tile, or on a real one passed as
+//   sparse_copc_test FILE CENTER_X CENTER_Y RADIUS
+
+#include "v3/lazperf.h"
+
+#include <atomic>
+#include <cmath>
+#include <copc-lib/io/copc_writer.hpp>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+static void check(bool ok, const char* what) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: %s\n", what);
+        std::exit(1);
+    }
+}
+
+// An octree of 1 + 4 + 16 + 64 nodes over a 1024 m tile, random points.
+static std::string make_tile() {
+    copc::CopcConfigWriter cfg(7, {0.001, 0.001, 0.001}, {0, 0, 0});
+    cfg.LasHeader()->min = {85000, 447000, 0};
+    cfg.LasHeader()->max = {86024, 448024, 1024};
+    cfg.CopcInfo()->spacing = 10;
+    std::stringstream out;
+    copc::Writer writer(out, cfg);
+    std::mt19937 rng(7);
+    for (int d = 0; d <= 3; d++) {
+        const double side = 1024.0 / (1 << d);
+        for (int x = 0; x < (1 << d); x++) {
+            for (int y = 0; y < (1 << d); y++) {
+                copc::las::Points pts(*writer.CopcConfig()->LasHeader());
+                std::uniform_real_distribution<double> u(0, side);
+                for (int i = 0; i < 4000; i++) {
+                    auto p = pts.CreatePoint();
+                    p->X(85000 + x * side + u(rng));
+                    p->Y(447000 + y * side + u(rng));
+                    p->Z(u(rng) / 100);
+                    p->Classification(static_cast<uint8_t>(i % 27));
+                    p->Intensity(static_cast<uint16_t>(rng()));
+                    p->ReturnNumber(static_cast<uint8_t>(1 + i % 3));
+                    p->NumberOfReturns(3);
+                    p->ScanAngleDegrees(static_cast<float>(i % 40) - 20.0f);
+                    p->PointSourceId(static_cast<uint16_t>(100 + i % 5));
+                    pts.AddPoint(p);
+                }
+                writer.AddNode(copc::VoxelKey(d, x, y, 0), pts);
+            }
+        }
+    }
+    writer.Close();
+    return out.str();
+}
+
+struct Source {
+    const std::string* file;
+    std::atomic<int> reads{0};
+    std::atomic<uint64_t> bytes{0};
+    std::atomic<int> fail_after{1 << 30};
+};
+
+static int read_range(void* vctx, uint64_t offset, size_t len, uint8_t* dst) {
+    Source* s = static_cast<Source*>(vctx);
+    if (s->reads++ >= s->fail_after)
+        return -1;
+    check(offset + len <= s->file->size(), "read stays inside the file");
+    s->bytes += len;
+    std::memcpy(dst, s->file->data() + offset, len);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    std::string file;
+    double cx = 85500, cy = 447260, r = 75;
+    if (argc == 5) {
+        std::ifstream in(argv[1], std::ios::binary);
+        file.assign(std::istreambuf_iterator<char>(in), {});
+        cx = std::atof(argv[2]);
+        cy = std::atof(argv[3]);
+        r = std::atof(argv[4]);
+    } else {
+        file = make_tile();
+    }
+    const double bbox[4] = {cx - r, cy - r, cx + r, cy + r};
+    const uint8_t* whole = reinterpret_cast<const uint8_t*>(file.data());
+
+    Source src;
+    src.file = &file;
+    uint8_t* sparse = nullptr;
+    size_t sparse_len = 0;
+    check(laz_build_sparse(read_range, &src, file.size(), bbox, 4, &sparse, &sparse_len) == 0,
+          "build");
+    std::printf("file %zu bytes, sparse %zu bytes, %d reads\n", file.size(), sparse_len,
+                src.reads.load());
+    check(sparse_len < file.size(), "sparse is smaller than the file");
+
+    laz_pointbuf_t a, b;
+    laz_pointbuf_init(&a);
+    laz_pointbuf_init(&b);
+    check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, &a) == 0, "whole");
+    check(laz_extract_disc_from_tile(sparse, sparse_len, bbox, cx, cy, r, 8, &b) == 0, "sparse");
+    std::printf("%zu points\n", a.n_points);
+    check(a.n_points > 100 && a.n_points == b.n_points, "same number of points");
+    check(std::memcmp(a.xyz, b.xyz, a.n_points * 24) == 0, "same positions");
+    check(std::memcmp(a.classifications, b.classifications, a.n_points) == 0, "same classes");
+    check(std::memcmp(a.intensities, b.intensities, a.n_points * 2) == 0, "same intensities");
+    check(std::memcmp(a.num_returns, b.num_returns, a.n_points) == 0, "same returns");
+
+    laz_attrbuf_t ta = {}, tb = {};
+    check(laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, &ta) == 0,
+          "attributes, whole");
+    check(laz_extract_attributes_from_tile(sparse, sparse_len, bbox, cx, cy, r, &tb) == 0,
+          "attributes, sparse");
+    check(ta.n_points == a.n_points && tb.n_points == a.n_points, "one attribute per point");
+    check(std::memcmp(ta.number_of_returns, a.num_returns, a.n_points) == 0,
+          "attributes follow the order of the points");
+    check(std::memcmp(ta.scan_angles_deg, tb.scan_angles_deg, a.n_points * 4) == 0, "scan angles");
+    check(std::memcmp(ta.point_source_ids, tb.point_source_ids, a.n_points * 2) == 0, "lines");
+    check(std::memcmp(ta.return_numbers, tb.return_numbers, a.n_points) == 0, "return numbers");
+
+    // Garbage after the NUL of a record id, as in AHN5 tiles.
+    {
+        std::string dirty = file;
+        uint32_t n_evlr;
+        uint64_t at;
+        std::memcpy(&at, dirty.data() + 235, 8);
+        std::memcpy(&n_evlr, dirty.data() + 243, 4);
+        check(n_evlr > 0 && dirty.compare(at + 2, 5, std::string("copc\0", 5)) == 0,
+              "first extended record is COPC's");
+        dirty[at + 16] = '\xf7';
+        dirty[375 + 2 + 15] = 1; // the COPC info record too
+        Source s;
+        s.file = &dirty;
+        uint8_t* blob = nullptr;
+        size_t blob_len = 0;
+        check(laz_build_sparse(read_range, &s, dirty.size(), bbox, 4, &blob, &blob_len) == 0,
+              "garbage in record ids is tolerated");
+        check(blob_len == sparse_len && std::memcmp(blob, sparse, blob_len) == 0,
+              "and leaves no trace");
+        std::free(blob);
+    }
+
+    // An unreadable source, a cut container and a file that is not COPC are
+    // errors, never a partial cloud.
+    uint8_t* none = nullptr;
+    size_t none_len = 0;
+    const int total = src.reads;
+    for (int k = 0; k < total; k += total > 40 ? 7 : 1) {
+        Source bad;
+        bad.file = &file;
+        bad.fail_after = k;
+        check(laz_build_sparse(read_range, &bad, file.size(), bbox, 4, &none, &none_len) ==
+                      LAZ_SPARSE_READ_FAILED &&
+                  !none,
+              "failed read is reported");
+    }
+    const std::string junk(200000, 'x');
+    Source not_copc;
+    not_copc.file = &junk;
+    check(laz_build_sparse(read_range, &not_copc, junk.size(), bbox, 4, &none, &none_len) ==
+              LAZ_SPARSE_BAD_FILE,
+          "not a COPC file");
+    laz_pointbuf_t c;
+    laz_pointbuf_init(&c);
+    check(laz_extract_disc_from_tile(sparse, sparse_len / 2, bbox, cx, cy, r, 8, &c) != 0,
+          "truncated container");
+
+    laz_pointbuf_free(&a);
+    laz_pointbuf_free(&b);
+    laz_pointbuf_free(&c);
+    laz_attrbuf_free(&ta);
+    laz_attrbuf_free(&tb);
+    std::free(sparse);
+    std::printf("OK\n");
+    return 0;
+}

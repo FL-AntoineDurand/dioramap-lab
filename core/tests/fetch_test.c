@@ -129,6 +129,45 @@ int main(void) {
     check(stats.cache_misses == 3, "forgotten URL is a miss again");
     check(hash_eq(&h1, &h4), "same bytes → same content hash");
 
+    // 8. fetch_and_cache_as: the key decides, not the URL.
+    char key[600];
+    snprintf(key, sizeof(key), "%s#2026-01-01", url_a);
+    check(fetch_and_cache_as(c, store, im, url_a, key, &h2) == 0, "cached under a key");
+    fetch_client_get_stats(c, &stats);
+    check(stats.cache_misses == 4, "a new key is a miss");
+    check(fetch_and_cache_as(c, store, im, url_a, key, &h2) == 0, "again");
+    fetch_client_get_stats(c, &stats);
+    check(stats.cache_misses == 4 && hash_eq(&h1, &h2), "the same key is a hit");
+
+    // 9. Byte ranges, with and without a session.
+    check(fetch_get(c, url_a, &r) == 0, "whole file");
+    const fetch_response_t whole = r;
+    fetch_range_session_t* rs = fetch_range_session_new();
+    check(rs != NULL, "range session");
+    for (int k = 0; k < 4; k++) {
+        check(fetch_get_range(c, k < 2 ? rs : NULL, url_a, 1, 3, &r) == 0, "range");
+        check(r.status_code == 206 && r.body_len == 3 && memcmp(r.body, whole.body + 1, 3) == 0,
+              "bytes 1-3");
+        check(r.total_len == whole.body_len, "size of the whole file");
+        free(r.body);
+    }
+    check(fetch_get_range(c, rs, url_a, 1, 1000000, &r) == 0, "range past the end");
+    check(r.body_len == whole.body_len - 1, "stops at the end of the file");
+    free(r.body);
+    check(fetch_get_range(c, rs, url_a, 1000000, 10, &r) == -1 && r.status_code == 416,
+          "range outside the file");
+    free(r.body);
+    char url_nr[512];
+    snprintf(url_nr, sizeof(url_nr), "%s/norange/hello.txt", base);
+    check(fetch_get_range(c, rs, url_nr, 0, 2, &r) == -1, "server without range support");
+    check(r.error == FETCH_NO_RANGE, "FETCH_NO_RANGE");
+    free(r.body);
+    check(fetch_get_range(c, rs, url_nr, 0, 1000000, &r) == -1 && r.error == FETCH_NO_RANGE,
+          "even when the file is smaller than the range");
+    free(r.body);
+    fetch_range_session_free(rs);
+    free(whole.body);
+
     intent_map_close(im);
     store_close(store);
     fetch_client_free(c);

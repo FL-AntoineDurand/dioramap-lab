@@ -67,6 +67,8 @@ const char* __asan_default_options(void) {
 #include "ortho-steps.h"
 #include "registration-steps.h"
 #include "shadow-steps.h"
+#include "provider.h"
+#include "upstream.h"
 
 #ifndef DIORAMAP_VERSION
 #define DIORAMAP_VERSION "0.0.0-dev"
@@ -195,6 +197,8 @@ static int cmd_batch(int argc, char** argv) {
     const char* input_json = NULL;
     const char* produce_csv = NULL;
     const char* output_dir = NULL;
+    // Countries to serve, by provider id; NULL or empty = all.
+    const char* providers = getenv("DIORAMAP_PROVIDERS");
     const char* cache_dir = getenv("DIORAMAP_CACHE_DIR");
     if (!cache_dir || !*cache_dir) {
         cache_dir = "/tmp/dioramap-cache";
@@ -212,6 +216,8 @@ static int cmd_batch(int argc, char** argv) {
             output_dir = argv[++i];
         } else if (strcmp(a, "--cache-dir") == 0 && i + 1 < argc) {
             cache_dir = argv[++i];
+        } else if (strcmp(a, "--providers") == 0 && i + 1 < argc) {
+            providers = argv[++i];
         } else {
             fprintf(stderr, "batch: unknown arg '%s'\n", a);
             return 2;
@@ -225,10 +231,17 @@ static int cmd_batch(int argc, char** argv) {
                 "  --input-json <JSON-string>\n"
                 "  --produce <artifact1,artifact2,...>\n"
                 "  --output-dir <dir>\n"
-                "  [--cache-dir <dir>]    (default: $DIORAMAP_CACHE_DIR or /tmp/dioramap-cache)\n");
+                "  [--cache-dir <dir>]    (default: $DIORAMAP_CACHE_DIR or /tmp/dioramap-cache)\n"
+                "  [--providers <ids>]    (countries to serve, e.g. fr-ign,nl-ahn; default: "
+                "$DIORAMAP_PROVIDERS or all)\n");
         return 2;
     }
 
+    char perr[128];
+    if (provider_enable_only(providers, perr, sizeof(perr)) != 0) {
+        fprintf(stderr, "batch: --providers: %s\n", perr);
+        return 2;
+    }
     if (mkdir_p(output_dir) != 0) {
         fprintf(stderr, "batch: cannot create output dir '%s'\n", output_dir);
         return 1;
@@ -458,7 +471,7 @@ static int cmd_batch(int argc, char** argv) {
     store_close(store);
     produce_list_free(&pl);
     pipeline_free(pipeline);
-    fetchers_shutdown();
+    upstream_shutdown();
     log_shutdown();
     return (rc == 0 && errs == 0) ? 0 : 1;
 }
@@ -634,6 +647,8 @@ static int cmd_serve(int argc, char** argv) {
     // Optional shared token (also via DIORAMAP_TOKEN). Empty = no auth.
     const char* token = getenv("DIORAMAP_TOKEN");
     int port = 7801;
+    // Countries to serve, by provider id; NULL or empty = all.
+    const char* providers = getenv("DIORAMAP_PROVIDERS");
 
     for (int i = 0; i < argc; i++) {
         const char* a = argv[i];
@@ -647,6 +662,8 @@ static int cmd_serve(int argc, char** argv) {
             bind_iface = argv[++i];
         } else if (strcmp(a, "--token") == 0 && i + 1 < argc) {
             token = argv[++i];
+        } else if (strcmp(a, "--providers") == 0 && i + 1 < argc) {
+            providers = argv[++i];
         } else {
             fprintf(stderr, "serve: unknown arg '%s'\n", a);
             return 2;
@@ -659,6 +676,11 @@ static int cmd_serve(int argc, char** argv) {
     // in custom pipelines without a rebuild.
     if (token && token[0] && strlen(token) < 16) {
         fprintf(stderr, "serve: --token must be at least 16 chars — refusing to start\n");
+        return 2;
+    }
+    char perr[128];
+    if (provider_enable_only(providers, perr, sizeof(perr)) != 0) {
+        fprintf(stderr, "serve: --providers: %s\n", perr);
         return 2;
     }
     const v3_extension_t* ext = v3_extension();
@@ -844,7 +866,7 @@ static int cmd_serve(int argc, char** argv) {
     if (journal) run_journal_close(journal);
     store_close(store);
     pipeline_registry_free(&reg);
-    fetchers_shutdown();
+    upstream_shutdown();
     log_shutdown();
     return rc;
 }
@@ -864,7 +886,7 @@ static void print_usage(FILE* out) {
                  "  batch     Run a pipeline once and write artifacts to a directory.\n"
                  "  serve     Run the WebSocket server.\n"
                  "            [--port N] [--bind ADDR|*] [--token SECRET]\n"
-                 "            [--cache-dir DIR] [--pipelines-dir DIR]\n"
+                 "            [--cache-dir DIR] [--pipelines-dir DIR] [--providers IDS]\n"
                  "  --version | -v   Print version.\n"
                  "  --help    | -h   This help.\n"
                  "\n"

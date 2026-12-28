@@ -1,33 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // fetch-elevation
-// Reads:  canonical-location — JSON with bbox_l93
-// Params: {"grid_size": int, "layer": string}
-//           defaults: grid_size=512, layer="ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"
-// Writes: elevation-f32 — F32 grid wrapped in v3 raster_format header
-//         (kind AK_RASTER_F32).
-//
-// URL is fully determined by canonical-location + params, so plain
-// `fetch_get` + step-level intent-map cache (PLAN-FETCHERS F4b).
-//
-// Body is in wms-elevation-fetch.c (#72c Family G — shared with
-// fetch-elevation-surround).
+// Reads:  canonical-location
+// Params: {"grid_size": int (default 512), "layer": string (default: the provider's)}
+// Writes: elevation-f32 — F32 bare-earth heights in the v3 raster_format
+//         header (kind AK_RASTER_F32).
 
 #include "v3/artifact.h"
-#include "v3/step_bbox_params.h"
 #include "v3/store.h"
 
 #include "fetchers.h"
-#include "wms-elevation-fetch.h"
+#include "raster-fetch.h"
 
 static int exec_fn(step_context_t* ctx) {
-    double bbox[4];
-    if (step_read_bbox_l93(ctx, bbox) != 0)
-        return step_fail(ctx, V3_ERR_INTERNAL, "canonical-location missing or has no bbox_l93");
-    return wms_elevation_fetch_exec(ctx, bbox,
-        /*default_grid_size=*/512,
-        "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES",
-        "elevation-f32");
+    return elevation_fetch_exec(ctx, EXTENT_SCENE, 512, "elevation-f32");
 }
 
 static const step_read_t reads_arr[] = {{.name = "canonical-location"}};

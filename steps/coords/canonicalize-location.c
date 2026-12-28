@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // canonicalize-location
-// Reads:  pipeline-input — JSON {"lat": float, "lon": float, "radius_m": float (optional)}
+// Reads:  pipeline-input — JSON {"lat": float, "lon": float, "radius_m": float (optional),
+//         "provider": string (optional, e.g. "nl-ahn")}
 // Params: {"cell_size_m": int (default 20), "radius_buckets": [int,...] (default [50,75,100,150,200])}
-// Writes: canonical-location — JSON metadata with quantized L93 center + bbox.
+// Writes: canonical-location — JSON metadata with quantized center + bbox in
+//         the scene CRS.
+//
+// Chooses the country provider (steps/providers/), hence the scene CRS:
+// Lambert-93 in France, RD New in the Netherlands. Outside France the output
+// also carries "provider", "provider_rev", "epsg", "center" and "bbox"; the
+// *_l93 fields hold the same scene-CRS values, for the steps and viewers that
+// predate other countries. French output is unchanged, byte for byte.
 //
 // Funnel step: two different raw inputs that quantize to the same cell
 // produce byte-identical output bytes → same content hash → downstream
@@ -12,9 +20,9 @@
 // content-hash-everywhere.
 //
 // Quantization:
-//   center_l93_x = floor(l93_x / cell_size) * cell_size + cell_size/2
+//   center_x = floor(x / cell_size) * cell_size + cell_size/2
 //   radius = smallest bucket >= raw radius (clamp to max bucket)
-//   bbox_l93 = center ± radius
+//   bbox = center ± radius
 
 #include <jansson.h>
 #include <math.h>
@@ -28,10 +36,31 @@
 #include "v3/json_int.h"
 
 #include "coord-steps.h"
+#include "provider.h"
 
 static int cmp_int(const void* a, const void* b) {
     int ia = *(const int*)a, ib = *(const int*)b;
     return (ia > ib) - (ia < ib);
+}
+
+// Provider for this input, or NULL with the step failed. An explicit id wins
+// over the place, for border areas covered by two countries.
+static const provider_t* choose_provider(step_context_t* ctx, const char* id, double lon,
+                                         double lat) {
+    char countries[256];
+    provider_enabled_countries(countries, sizeof(countries));
+    const provider_t* p = id ? provider_by_id(id) : provider_for_point(lon, lat);
+    if (id && !p) {
+        step_fail(ctx, V3_ERR_INVALID_INPUT, "unknown provider \"%.40s\"", id);
+        return NULL;
+    }
+    // A disabled country must not silently fall back to another provider.
+    if (!p || !provider_is_enabled(p)) {
+        step_fail(ctx, V3_ERR_NO_DATA, "no LiDAR source covers lat=%.5f lon=%.5f (available: %s)",
+                  lat, lon, countries);
+        return NULL;
+    }
+    return p;
 }
 
 static int exec_fn(step_context_t* ctx) {
@@ -62,7 +91,11 @@ static int exec_fn(step_context_t* ctx) {
     json_t* j_rad = json_object_get(input, "radius_m");
     if (j_rad)
         raw_radius = json_number_value(j_rad);
+    const provider_t* provider = choose_provider(
+        ctx, json_string_value(json_object_get(input, "provider")), lon, lat);
     json_decref(input);
+    if (!provider)
+        return -1;
 
     // --- params ---
     int cell_size = 20;
@@ -106,13 +139,13 @@ static int exec_fn(step_context_t* ctx) {
         }
     }
 
-    // --- WGS84 → L93 ---
+    // --- WGS84 → scene CRS ---
     double cx, cy;
-    if (wgs84_to_l93(lon, lat, &cx, &cy) != 0) {
+    if (wgs84_to_projected(provider->epsg, lon, lat, &cx, &cy) != 0) {
         free(alloced_buckets);
         return step_fail(ctx, V3_ERR_INVALID_INPUT,
-                         "cannot project lat=%.6f lon=%.6f to Lambert-93 (EPSG:2154); the "
-                         "engine covers metropolitan France", lat, lon);
+                         "cannot project lat=%.6f lon=%.6f to EPSG:%d (%s)", lat, lon,
+                         provider->epsg, provider->country);
     }
 
     // Quantize center to a `cell_size`-metre grid; anchor to centre-of-cell so
@@ -130,11 +163,11 @@ static int exec_fn(step_context_t* ctx) {
     }
     free(alloced_buckets);
 
-    // Inverse: quantized L93 back to WGS84 for human-readable output.
+    // Inverse: quantized centre back to WGS84 for human-readable output.
     double q_lon, q_lat;
-    if (l93_to_wgs84(q_cx, q_cy, &q_lon, &q_lat) != 0)
-        return step_fail(ctx, V3_ERR_INTERNAL, "Lambert-93 → WGS84 inverse projection failed "
-                         "for x=%.1f y=%.1f (PROJ setup?)", q_cx, q_cy);
+    if (projected_to_wgs84(provider->epsg, q_cx, q_cy, &q_lon, &q_lat) != 0)
+        return step_fail(ctx, V3_ERR_INTERNAL, "EPSG:%d → WGS84 inverse projection failed "
+                         "for x=%.1f y=%.1f (PROJ setup?)", provider->epsg, q_cx, q_cy);
 
     char buf[1024];
     int n = snprintf(buf, sizeof(buf),
@@ -145,8 +178,17 @@ static int exec_fn(step_context_t* ctx) {
                      q_lat, q_lon, chosen_radius, q_cx, q_cy,
                      q_cx - chosen_radius, q_cy - chosen_radius,
                      q_cx + chosen_radius, q_cy + chosen_radius, cell_size);
+    if (n > 0 && (size_t)n < sizeof(buf) && provider != &provider_fr_ign) {
+        n--; // reopen the object
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n,
+                      ",\"provider\":\"%s\",\"provider_rev\":%d,\"epsg\":%d,"
+                      "\"center\":[%.3f,%.3f],\"bbox\":[%.3f,%.3f,%.3f,%.3f]}",
+                      provider->id, provider->rev, provider->epsg, q_cx, q_cy,
+                      q_cx - chosen_radius, q_cy - chosen_radius,
+                      q_cx + chosen_radius, q_cy + chosen_radius);
+    }
     if (n < 0 || (size_t)n >= sizeof(buf))
-        return -1;
+        return step_fail(ctx, V3_ERR_INTERNAL, "canonical-location does not fit its buffer");
     return step_write_output(ctx, "canonical-location", buf, (size_t)n);
 }
 
@@ -168,7 +210,12 @@ static const step_write_t writes_arr[] = {
 
 const step_def_t canonicalize_location_def = {
     .name = "canonicalize-location",
-    .version = 2, // 1 → 2: write visibility flipped DEBUG → PUBLIC
+    // 1 → 2: write visibility flipped DEBUG → PUBLIC
+    // 2 → 3: country providers. Bump again whenever a provider is added or an
+    //        outline moves, so that a place cached under another provider is
+    //        resolved anew. The step is cheap and downstream steps key on its
+    //        output bytes, so scenes of unaffected places stay cached.
+    .version = 3,
 
     .reads = reads_arr,
     .n_reads = 1,
