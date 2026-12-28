@@ -34,6 +34,7 @@ extern const step_def_t v7_boundary_polygons_2_def;
 extern const step_def_t v7_boundary_classify_def;
 extern const step_def_t v7_boundary_regularize_def;
 extern const step_def_t v7_wall_detect_def;
+extern const step_def_t v7_close_shape_def;
 extern const step_def_t v7_score_intrinsic_def;
 extern const step_def_t v7_score_intrinsic_postwall_def;
 

@@ -4,6 +4,10 @@ Two parallel work streams. Different inputs, different assertions,
 different cadences, different consequences when red.  This doc is the
 kickoff brief; both streams can be picked up independently from §8.
 
+> **2026-12-28:** Stream B is now [`tests/roof-truth/`](../../tests/roof-truth/README.md):
+> synthetic houses with an exact shape, scored on the delivered surfaces. It replaces the
+> `tests/v7-model-validity/` skeleton described below.
+
 ## Status (2026-05-25, post origin/main merge)
 
 - **Stream A — implementation tests**: **complete**.  17 files in

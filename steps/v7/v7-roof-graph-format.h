@@ -80,7 +80,8 @@ typedef enum {
     RG_SECT_RESIDUALS_OVERLAY    = 0x10,
     RG_SECT_PLANE_CONTOURS       = 0x11,  // per-plane grid-fill topology (marching-squares contours + inspection grids)
     RG_SECT_PLANE_VOIDS          = 0x12,  // per-plane dv2 void_id membership (which voids each plane absorbed)
-    // 0x13–0x7F reserved for future. ≥0x80 producer-private; readers MUST
+    RG_SECT_POLYGON_HOLES        = 0x13,  // holes of the polygons in POLYGON_PATHS, same record layout; one record per hole
+    // 0x14–0x7F reserved for future. ≥0x80 producer-private; readers MUST
     // pass them through unchanged.
 } rg_section_type_t;
 
@@ -299,6 +300,7 @@ _Static_assert(sizeof(rg_residual_record_t)   ==  16, "RESIDUALS_OVERLAY record 
 #define RG_PLANE_HAS_CLASS_STATS 0x0004
 #define RG_PLANE_HAS_POLYGON     0x0008
 #define RG_PLANE_HAS_DOF         0x0010
+#define RG_PLANE_OVERHANG        0x0020  // roof past the walls; not part of the closed shape
 
 // Plane TYPE — one mutually-exclusive classification per plane, stored in the
 // `plane_type` field. WRITTEN ONCE by v7-boundary-topology (the sole writer; it

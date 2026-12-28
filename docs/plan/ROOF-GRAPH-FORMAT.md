@@ -125,8 +125,9 @@ them when the presence bit is 0.
 | 0x0E  | DOF_TAGS              | boundary-regularize | fixed  | per-corner degree-of-freedom + axes |
 | 0x0F  | NUDGE_TRAJECTORIES    | boundary-regularize | var    | per-corner R.1/R.3 trajectory points |
 | 0x10  | RESIDUALS_OVERLAY     | boundary-regularize | fixed  | per-corner residual at end of regularize (viz) |
+| 0x13  | POLYGON_HOLES         | close-shape         | var    | holes of the polygons in POLYGON_PATHS |
 
-IDs 0x11–0x7F reserved for future sections. IDs ≥ 0x80 reserved for
+IDs 0x14–0x7F reserved for future sections. IDs ≥ 0x80 reserved for
 producer-private extensions; readers MUST skip unknown IDs without
 error (forward-compatibility lifeline).
 
@@ -154,6 +155,8 @@ offset  size  field
                                                               entry exists for this plane)
                                     bit 4: has_dof          (set iff DOF_TAGS contains
                                                               this plane's corners)
+                                    bit 5: overhang         (roof past the walls; not part
+                                                              of the closed shape)
    6     2    tilt_deg        u16   acos(|n_y|) * 180/π, rounded to int
    8    24    centroid        f64×3 (cx, cy, cz)
   32    24    normal          f64×3 (nx, ny, nz) — unit-length post-GRM
@@ -713,6 +716,12 @@ Notes:
 - `void_id` is dv2's per-bldg id; join to `dv2-ghost-planes[void_id]`
   to recover hull + plane equation + RANSAC inliers.
 - Records sorted by `plane_id` ascending for stable diffing.
+
+### 4.19 POLYGON_HOLES (0x13) — variable stride
+
+Written by `v7-close-shape`. One record per hole, with the layout of
+POLYGON_PATHS: `plane_id` names the polygon the hole belongs to, and the
+corners run clockwise seen from outside.
 
 ## 5. Enum tables
 

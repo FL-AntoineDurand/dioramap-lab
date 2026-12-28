@@ -189,9 +189,10 @@ The steps, in execution order:
 | 14 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost |
 | 15 | `v7-boundary-regularize` | Move corners to their best positions under degree-of-freedom constraints, welding and sharing corners where planes meet |
 | 16 | `v7-boundary-classify` | Label every outline edge: eave, shared, overhang, wall, level step |
-| 17 | `v7-wall-detect` | Detect wall planes below the eaves and add them, with their corners and outlines, to the roof graph |
-| 18 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
-| 19 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
+| 17 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
+| 18 | `v7-close-shape` | Join roofs, walls and floor into one closed shape, without gaps and without walls that cross |
+| 19 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
+| 20 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
 
 The output is a **roof graph** (planes, ridges, corners, outline polygons) that the lab
 UI draws in 2D and 3D. The design rationale for every stage is in the research journal
@@ -219,7 +220,7 @@ on re-runs thanks to the cache):
 ```bash
 ./build/dioramap-processor batch \
   --pipeline pipelines/smoke/v7.json --input-json '{}' \
-  --produce model-score-postwall,wall-detect-roof-graph --output-dir out/
+  --produce model-score-postwall,closed-roof-graph --output-dir out/
 ```
 
 **Stream a 3D scene of any French address into the lab UI:**
@@ -251,7 +252,7 @@ steps/       processing steps (v7 roof reconstruction, copc, fetchers, registrat
 pipelines/   pipeline definitions (JSON)
 apps/        lab-ui, viewer-sdk, scene-base, protocol, location-picker (JS, Vite)
 data/        real-building LiDAR test cases (IGN LiDAR HD extracts)
-tests/       baselines, fixtures, model-validity checks
+tests/       baselines, fixtures, roof shape check on synthetic houses (roof-truth/)
 scripts/     third-party fetch, CI tiers, Frama-C harnesses
 docs/        architecture, plans, quality, research journal, glossary
 ```

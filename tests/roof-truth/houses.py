@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Antoine Durand
+"""Synthetic houses with an exactly known shape.
+
+A house is a set of blocks. A block is a convex plan polygon (its walls) and a
+roof given as the lower envelope of planes (or the upper one, for a butterfly
+roof), carried past the walls by an overhang. The visible roof faces and walls
+follow from exact plan geometry, so there is no hand-written ground truth that
+could disagree with the scanned surface. Dormers and towers are just blocks.
+
+Frame: metres, z up, ground at z = 0 unless the house has a slope.
+"""
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+from shapely import affinity
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
+
+BIG = 1e3
+MIN_AREA = 0.02      # m², drops slivers left by polygon clipping
+UNDER_EAVE = 0.3     # m, a lower roof this far below an overhang still runs up to the wall
+
+
+@dataclass
+class Block:
+    body: Polygon                 # plan of the walls, convex, counter-clockwise
+    planes: list                  # (a, b, c): z = a·x + b·y + c
+    overhang: object = 0.4        # metres, or one value per edge of `body`
+    upper: bool = False           # True: highest plane wins (butterfly)
+    eaves: Polygon = field(init=False)
+    faces: list = field(init=False)
+
+    def __post_init__(self):
+        pts = np.array(self.body.exterior.coords)[:-1]
+        if self.body.exterior.is_ccw is False:
+            raise ValueError("block body must be counter-clockwise")
+        over = self.overhang if hasattr(self.overhang, "__len__") else [self.overhang] * len(pts)
+        self.eaves = box(-BIG, -BIG, BIG, BIG)
+        for p, q, o in zip(pts, np.roll(pts, -1, 0), over):
+            n = np.array([q[1] - p[1], p[0] - q[0]]) / np.linalg.norm(q - p)   # outward
+            self.eaves = self.eaves.intersection(half_plane(-n[0], -n[1], n @ p + o))
+        self.faces = []
+        for i, pi in enumerate(self.planes):
+            region = self.eaves
+            for j, pj in enumerate(self.planes):
+                if i != j:
+                    d = np.subtract(pj, pi) * (-1 if self.upper else 1)
+                    region = region.intersection(half_plane(*d))
+            if region.area > MIN_AREA:
+                self.faces.append((region, pi))
+
+
+def half_plane(a, b, c):
+    """Plan region where a·x + b·y + c >= 0, as a big polygon."""
+    n = math.hypot(a, b)
+    if n < 1e-12:
+        return box(-BIG, -BIG, BIG, BIG) if c >= 0 else Polygon()
+    u, v = np.array([a, b]) / n, np.array([-b, a]) / n
+    o = -c / n * u
+    return Polygon([o - BIG * v, o + 2 * BIG * u - BIG * v, o + 2 * BIG * u + BIG * v, o + BIG * v])
+
+
+def polygons(g):
+    if g.is_empty:
+        return []
+    parts = getattr(g, "geoms", [g])
+    return [p for q in parts for p in (polygons(q) if hasattr(q, "geoms") else [q])
+            if p.geom_type == "Polygon" and p.area > MIN_AREA]
+
+
+def solid(g):
+    """Drop the points and lines that plan clipping leaves behind."""
+    return unary_union(polygons(g))
+
+
+@dataclass
+class Face:
+    kind: str           # "roof" | "wall"
+    outer: np.ndarray   # (n, 3)
+    holes: list
+
+
+class House:
+    def __init__(self, name, blocks, slope=(0.0, 0.0)):
+        self.name, self.blocks, self.slope = name, blocks, slope
+        self.faces = self._roofs() + self._walls()
+        self.outline = unary_union([b.eaves for b in blocks])
+
+    def ground(self, x, y):
+        return self.slope[0] * x + self.slope[1] * y
+
+    def _roofs(self):
+        out = []
+        for i, b in enumerate(self.blocks):
+            for region, (a, bb, c) in b.faces:
+                for j, other in enumerate(self.blocks):
+                    if i == j:
+                        continue
+                    for r2, p2 in other.faces:
+                        d = np.subtract(p2, (a, bb, c))
+                        # Ties go to the first block, so coincident faces are not doubled.
+                        above = half_plane(d[0], d[1], d[2] + (1e-9 if j < i else -1e-9))
+                        low = half_plane(d[0], d[1], d[2] - UNDER_EAVE).intersection(b.body)
+                        low = solid(solid(low).difference(other.body))
+                        hidden = solid(solid(r2.intersection(above)).difference(low))
+                        region = solid(region.difference(hidden))
+                for p in polygons(region):
+                    lift = lambda ring: np.array([[x, y, a * x + bb * y + c] for x, y in ring.coords[:-1]])
+                    out.append(Face("roof", lift(p.exterior), [lift(h) for h in p.interiors]))
+        return out
+
+    def _under(self, block, p, q):
+        """Region of the vertical plane through p→q that lies under `block`'s roof,
+        in (distance along the edge, z), where the edge runs inside its walls."""
+        line, u = LineString([p, q]), (q - p) / np.linalg.norm(q - p)
+        zone = []
+        for region, (a, b, c) in block.faces:
+            part = line.intersection(region.intersection(block.body).buffer(1e-6))
+            if part.length < 1e-3 or part.geom_type != "LineString":
+                continue
+            ends = sorted(float((np.array(e) - p) @ u) for e in (part.coords[0], part.coords[-1]))
+            top = [a * (p + u * s)[0] + b * (p + u * s)[1] + c for s in ends]
+            zone.append(Polygon([(ends[0], -50), (ends[1], -50), (ends[1], top[1]), (ends[0], top[0])]))
+        return unary_union(zone) if zone else Polygon()
+
+    def _walls(self):
+        out = []
+        for i, b in enumerate(self.blocks):
+            pts = np.array(b.body.exterior.coords)[:-1]
+            for p, q in zip(pts, np.roll(pts, -1, 0)):
+                length = np.linalg.norm(q - p)
+                u = (q - p) / length
+                wall = self._under(b, p, q)
+                g0, g1 = self.ground(*p), self.ground(*q)
+                wall = wall.intersection(Polygon([(0, g0), (length, g1), (length, BIG), (0, BIG)]))
+                for j, other in enumerate(self.blocks):
+                    if i == j:
+                        continue
+                    # Covered just outside: hidden in the other block. Covered only just
+                    # inside: both blocks share this wall, and the first one keeps it.
+                    out_dir = np.array([u[1], -u[0]]) * 1e-3
+                    for shift in ([out_dir, -out_dir] if j < i else [out_dir]):
+                        wall = wall.difference(self._under(other, p + shift, q + shift).buffer(5e-3, join_style="mitre"))
+                for w in polygons(wall.simplify(1e-4)):
+                    lift = lambda ring: np.array([[*(p + u * s), z] for s, z in ring.coords[:-1]])
+                    out.append(Face("wall", lift(w.exterior), [lift(h) for h in w.interiors]))
+        return out
+
+
+# ── roof shapes on a w × l rectangle, ridge along y ───────────────────────────
+
+def _place(body, planes, at, deg):
+    t = math.radians(deg)
+    ca, sa = math.cos(t), math.sin(t)
+    body = affinity.translate(affinity.rotate(body, deg, origin=(0, 0)), *at)
+    out = []
+    for a, b, c in planes:
+        a2, b2 = a * ca - b * sa, a * sa + b * ca
+        out.append((a2, b2, c - a2 * at[0] - b2 * at[1]))
+    return body, out
+
+
+def _rect(w, l):
+    return Polygon([(-w / 2, -l / 2), (w / 2, -l / 2), (w / 2, l / 2), (-w / 2, l / 2)])
+
+
+def _block(w, l, planes, at, deg, overhang, upper=False):
+    body, planes = _place(_rect(w, l), planes, at, deg)
+    return Block(body, planes, overhang, upper)
+
+
+def _slope(nx, ny, reach, z0, z1, run):
+    """Plane rising from z0 at distance `reach` along n to z1, `run` metres inwards."""
+    s = (z1 - z0) / run
+    return (-s * nx, -s * ny, z0 + s * reach)
+
+
+def flat(w, l, h, at=(0, 0), deg=0, overhang=0.0):
+    return _block(w, l, [(0, 0, h)], at, deg, overhang)
+
+
+def shed(w, l, low, high, at=(0, 0), deg=0, overhang=0.3):
+    return _block(w, l, [_slope(1, 0, w / 2, low, high, w)], at, deg, overhang)
+
+
+def gable(w, l, eave, ridge, at=(0, 0), deg=0, overhang=0.4, shift=0.0):
+    """`shift` moves the ridge sideways (saltbox)."""
+    return _block(w, l, [_slope(1, 0, w / 2, eave, ridge, w / 2 - shift),
+                         _slope(-1, 0, w / 2, eave, ridge, w / 2 + shift)], at, deg, overhang)
+
+
+def hip(w, l, eave, ridge, at=(0, 0), deg=0, overhang=0.4):
+    return _block(w, l, [_slope(1, 0, w / 2, eave, ridge, w / 2), _slope(-1, 0, w / 2, eave, ridge, w / 2),
+                         _slope(0, 1, l / 2, eave, ridge, w / 2), _slope(0, -1, l / 2, eave, ridge, w / 2)],
+                  at, deg, overhang)
+
+
+def gambrel(w, l, eave, knee, ridge, run, at=(0, 0), deg=0, overhang=0.2):
+    planes = []
+    for s in (1, -1):
+        planes += [_slope(s, 0, w / 2, eave, knee, run), _slope(s, 0, w / 2 - run, knee, ridge, w / 2 - run)]
+    return _block(w, l, planes, at, deg, overhang)
+
+
+def mansard(w, l, eave, knee, ridge, run, at=(0, 0), deg=0, overhang=0.2):
+    planes = []
+    for nx, ny, half in ((1, 0, w / 2), (-1, 0, w / 2), (0, 1, l / 2), (0, -1, l / 2)):
+        planes += [_slope(nx, ny, half, eave, knee, run),
+                   _slope(nx, ny, half - run, knee, ridge, w / 2 - run)]
+    return _block(w, l, planes, at, deg, overhang)
+
+
+def butterfly(w, l, valley, edge, at=(0, 0), deg=0, overhang=0.3):
+    return _block(w, l, [_slope(1, 0, w / 2, edge, valley, w / 2), _slope(-1, 0, w / 2, edge, valley, w / 2)],
+                  at, deg, overhang, upper=True)
+
+
+def spire(sides, radius, eave, apex, at=(0, 0), overhang=0.3):
+    ang = [2 * math.pi * k / sides for k in range(sides)]
+    body = Polygon([(at[0] + radius * math.cos(a), at[1] + radius * math.sin(a)) for a in ang])
+    r = radius * math.cos(math.pi / sides)
+    planes = []
+    for a in ang:
+        nx, ny = math.cos(a + math.pi / sides), math.sin(a + math.pi / sides)
+        p = _slope(nx, ny, r, eave, apex, r)
+        planes.append((p[0], p[1], p[2] - p[0] * at[0] - p[1] * at[1]))
+    return Block(body, planes, overhang)
+
+
+def courtyard(outer, depth, eave, ridge, overhang=0.4):
+    """Four mitred gable wings around a square court."""
+    o, i = outer / 2, outer / 2 - depth
+    wing = Polygon([(-i, -i), (-o, -o), (o, -o), (i, -i)])
+    planes = [_slope(0, -1, o, eave, ridge, depth / 2), _slope(0, 1, -i, eave, ridge, depth / 2)]
+    out = []
+    for k in range(4):
+        body, pl = _place(wing, planes, (0, 0), 90 * k)
+        out.append(Block(body, pl, [0, overhang, 0, overhang]))
+    return out
+
+
+def catalogue():
+    """The standard set: name → House. Every roof family, plain to complex."""
+    H = [
+        House("flat", [flat(9, 14, 3.5, deg=20)]),
+        House("flat-steps", [flat(9, 10, 6.5), flat(8, 9, 3.2, at=(0.0, 9.5))]),
+        House("shed", [shed(8, 11, 2.8, 4.6, deg=35)]),
+        House("gable", [gable(8, 12, 3.0, 6.0, deg=15)]),
+        House("gable-no-overhang", [gable(8, 12, 3.0, 6.0, deg=15, overhang=0.0)]),
+        House("gable-wide-eaves", [gable(9, 12, 3.2, 5.6, deg=-25, overhang=0.9)]),
+        House("gable-on-slope", [gable(8, 12, 4.0, 7.0, deg=30)], slope=(0.10, 0.04)),
+        House("saltbox", [gable(9, 11, 3.0, 6.5, deg=10, shift=1.5)]),
+        House("hip", [hip(9, 13, 3.0, 6.0, deg=40)]),
+        House("pyramid", [hip(9, 9, 3.2, 6.6, deg=10)]),
+        House("gambrel", [gambrel(9, 12, 3.0, 5.6, 7.2, 1.6, deg=-15)]),
+        House("mansard", [mansard(10, 13, 6.0, 8.4, 9.2, 1.2, deg=5)]),
+        House("butterfly", [butterfly(9, 12, 3.2, 4.8, deg=25)]),
+        House("l-shape", [gable(7, 14, 3.0, 5.8), gable(7, 9, 3.0, 5.8, at=(5.0, -3.5), deg=90)]),
+        House("t-shape-hip", [hip(8, 15, 3.2, 6.0, deg=90), gable(6, 9, 3.2, 5.3, at=(0, -5.0))]),
+        House("cross", [gable(6, 14, 3.4, 6.4, deg=12), gable(6, 14, 3.4, 6.4, deg=102)]),
+        House("split-level", [gable(8, 9, 5.8, 8.6), gable(8, 8, 3.0, 5.8, at=(0, 8.5))]),
+        House("row-houses", [gable(9, 6, 3.0 + s, 6.2 + s, at=(0, 6 * k), overhang=0.0)
+                             for k, s in enumerate((0.0, 0.9, 0.3, 1.4))]),
+        House("dormers", [gable(9, 13, 3.4, 7.4, overhang=0.4)]
+              + [gable(2.0, 4.0, 5.6, 6.6, at=(2.4, y), deg=90, overhang=0.15) for y in (-3.5, 0.0, 3.5)]),
+        House("church", [gable(8, 16, 5.0, 9.0), hip(4.5, 4.5, 13.0, 16.0, at=(0, 9.5), overhang=0.2)]),
+        House("hexagonal-tower", [spire(6, 4.5, 7.0, 13.0)]),
+        House("courtyard", courtyard(22, 7, 3.2, 5.6)),
+        House("lean-to", [gable(8, 12, 4.6, 7.4), shed(3, 8, 2.4, 3.8, at=(5.5, 0))]),
+        House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
+    ]
+    return {h.name: h for h in H}
+
+
+def random_houses(count, seed):
+    """Houses with random size, height, slope, overhang and direction, to check that a
+    change is not fitted to the catalogue."""
+    rng = np.random.default_rng(seed)
+    pick = lambda lo, hi: float(rng.uniform(lo, hi))
+    out = {}
+    for k in range(count):
+        w, l, h, deg = pick(7, 11), pick(10, 16), pick(2.5, 6), pick(0, 90)
+        slope, blocks = (0.0, 0.0), None
+        if k % 4 == 0:
+            name = "gable"
+            blocks = [gable(w, l, h, h + pick(1.8, 4), deg=deg, overhang=[pick(0, 0.8) for _ in range(4)])]
+            slope = (pick(-0.12, 0.12), pick(-0.12, 0.12))
+        elif k % 4 == 1:
+            name = "hip"
+            blocks = [hip(w, l, h, h + pick(1.8, 4), deg=deg, overhang=pick(0, 0.8))]
+        elif k % 4 == 2:
+            name = "shed"
+            blocks = [shed(w, l, h, h + pick(1, 2.5), deg=deg, overhang=pick(0, 0.8))]
+        else:
+            name = "lean-to"
+            side, over = pick(3, 4), pick(0, 0.8)
+            blocks = [gable(w, l, h + 2, h + 5, overhang=over),
+                      shed(side, 0.7 * l, h - 0.3, h + 1, at=((w + side) / 2, 0), overhang=min(over, 0.3))]
+        name = f"random-{seed}-{k:02d}-{name}"
+        out[name] = House(name, blocks, slope)
+    return out

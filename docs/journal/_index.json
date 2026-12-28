@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 189,
+  "total": 192,
   "categoryCounts": {
     "design": 16,
-    "development": 74,
+    "development": 76,
     "finding": 25,
     "idea": 31,
     "review": 14,
     "bugfix": 14,
-    "benchmark": 7,
+    "benchmark": 8,
     "experiment": 8
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 150,
+    "concluded": 153,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 32,
+    "v7": 33,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -166,7 +166,7 @@
     "lambert": 1,
     "normals": 4,
     "pca": 8,
-    "walls": 2,
+    "walls": 3,
     "arena": 2,
     "pure-thesis": 1,
     "radon": 2,
@@ -286,7 +286,7 @@
     "lod2": 2,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 3,
+    "synthetic": 4,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -483,7 +483,11 @@
     "framework": 1,
     "pvgis": 1,
     "feasibility": 1,
-    "eave": 1
+    "eave": 1,
+    "close-shape": 1,
+    "watertight": 1,
+    "overhang": 1,
+    "scoring": 1
   },
   "milestones": [
     {
@@ -572,6 +576,71 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-28-closed-building-shape",
+      "date": "2026-12-28",
+      "title": "One closed building shape — no gaps, no crossing walls",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "watertight",
+        "walls",
+        "overhang",
+        "synthetic",
+        "scoring",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-walls-from-roof-outlines",
+        "2026-12-28-roof-truth-synthetic-shape-check"
+      ],
+      "path": "2026/12/2026-12-28-closed-building-shape.md"
+    },
+    {
+      "id": "2026-12-28-walls-from-roof-outlines",
+      "date": "2026-12-28",
+      "title": "Walls from the roof outlines — wall score 29 to 96 on synthetic houses",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "wall-detect",
+        "overhang",
+        "eave",
+        "synthetic",
+        "scoring",
+        "skip-wall-planes",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-roof-truth-synthetic-shape-check",
+        "2026-12-28-ground-out-of-roof-cleanup",
+        "2026-07-03-type-aware-regularization-plan"
+      ],
+      "path": "2026/12/2026-12-28-walls-from-roof-outlines.md"
+    },
+    {
+      "id": "2026-12-28-roof-truth-synthetic-shape-check",
+      "date": "2026-12-28",
+      "title": "Roof shape check — synthetic houses with a known shape replace the self-referential scores",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "scoring",
+        "ground-truth",
+        "synthetic",
+        "wall-detect",
+        "benchmark",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-ground-out-of-roof-cleanup"
+      ],
+      "path": "2026/12/2026-12-28-roof-truth-synthetic-shape-check.md"
+    },
     {
       "id": "2026-12-28-ground-out-of-roof-cleanup",
       "date": "2026-12-28",

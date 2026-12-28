@@ -677,7 +677,7 @@ foreach(_v7step IN ITEMS
         tile_signals hemisphere_segment normal_cascade_seed density_voids_2
         grow_refit_merge beam_incidence boundary_topology boundary_signals
         boundary_corners boundary_classify   # boundary_merge retired in #76
-        wall_detect boundary_regularize score_intrinsic
+        wall_detect close_shape boundary_regularize score_intrinsic
         kd_tree polygon_primitives grid_contour
         perbldg_gather   # task #72a — extracted gather helper
         rg_parse)        # task #72b — extracted rg_parse_padded_u32_array helper
@@ -699,6 +699,12 @@ foreach(_v7step IN ITEMS
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-corner-pool.c)
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-boundary-polygons-2-impl.c)
             # bp2-impl pulls v7_pt_in_poly/v7_pt_edge_dist from polygon-primitives.
+            list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-polygon-primitives.c)
+        elseif(_v7step STREQUAL "wall_detect")
+            list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-polygon-primitives.c)
+        elseif(_v7step STREQUAL "close_shape")
+            list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-close-shape-impl.c)
+            list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-plan-cells.c)
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-polygon-primitives.c)
         elseif(_v7step STREQUAL "perbldg_gather")
             # #72a: the test calls the helper directly, no impl-included; just

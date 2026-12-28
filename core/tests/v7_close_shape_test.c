@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+// core/tests/v7_close_shape_test.c
+//
+// Implementation tests for v7-close-shape, on hand-made roof and wall
+// polygons. Frame: metres, z up. Whatever the input, the output must be one
+// closed shape: every edge is walked once in each direction.
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "v7-close-shape-impl.h"
+#include "v7-plan-cells.h"
+#include "v7-roof-graph-format.h"
+
+static int g_checks = 0;
+static int g_failed = 0;
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        g_checks++;                                                                                \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                        \
+            g_failed++;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+#define CHECK_CLOSE(a, b, eps)                                                                     \
+    do {                                                                                           \
+        double _a = (a), _b = (b);                                                                 \
+        g_checks++;                                                                                \
+        if (fabs(_a - _b) > (eps)) {                                                               \
+            fprintf(stderr, "FAIL %s:%d: %s ~= %s (got %.12g, want %.12g)\n",                       \
+                    __FILE__, __LINE__, #a, #b, _a, _b);                                            \
+            g_failed++;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+// ─── input ──────────────────────────────────────────────────────────
+
+#define MAX_IN 32
+
+static v7_cs_plane_t planes[MAX_IN];
+static v7_cs_polygon_t polygons[MAX_IN];
+static double points[MAX_IN][3 * 8];
+static size_t n_in;
+
+static void reset(void) { n_in = 0; }
+
+// Roof z = a*x + b*y + c over a plan outline given as x, y pairs.
+static void roof(double a, double b, double c, const double* xy, size_t n) {
+    const double len = sqrt(a * a + b * b + 1.0);
+    planes[n_in] = (v7_cs_plane_t){.id = 10 + (uint32_t)n_in, .type = RG_PLANE_TYPE_ROOF,
+                                   .normal = {-a / len, -b / len, 1.0 / len}, .d = -c / len};
+    for (size_t i = 0; i < n; i++) {
+        points[n_in][3 * i] = xy[2 * i];
+        points[n_in][3 * i + 1] = xy[2 * i + 1];
+        points[n_in][3 * i + 2] = a * xy[2 * i] + b * xy[2 * i + 1] + c;
+    }
+    polygons[n_in] = (v7_cs_polygon_t){.plane_id = planes[n_in].id, .points = points[n_in], .n_points = n};
+    n_in++;
+}
+
+static void flat_roof(double x0, double y0, double x1, double y1, double z) {
+    const double xy[] = {x0, y0, x1, y0, x1, y1, x0, y1};
+    roof(0, 0, z, xy, 4);
+}
+
+// Wall as v7-wall-detect writes it: outside on the left of a→b.
+static void wall(double ax, double ay, double az, double bx, double by, double bz, double bottom) {
+    const double len = hypot(bx - ax, by - ay), nx = -(by - ay) / len, ny = (bx - ax) / len;
+    const double p[] = {ax, ay, az, bx, by, bz, bx, by, bottom, ax, ay, bottom};
+    planes[n_in] = (v7_cs_plane_t){.id = 10 + (uint32_t)n_in, .type = RG_PLANE_TYPE_WALL,
+                                   .normal = {nx, ny, 0}, .d = -(nx * ax + ny * ay)};
+    memcpy(points[n_in], p, sizeof(p));
+    polygons[n_in] = (v7_cs_polygon_t){.plane_id = planes[n_in].id, .points = points[n_in], .n_points = 4};
+    n_in++;
+}
+
+// ─── output ─────────────────────────────────────────────────────────
+
+static v7_cs_outputs_t out;
+
+static void run(void) {
+    v7_cs_outputs_free(&out);
+    CHECK(v7_cs_compute(planes, n_in, polygons, n_in, &out) == 0);
+}
+
+// Number of edges not walked as often one way as the other. 0 for a closed shape.
+static int open_edges(void) {
+    int open = 0;
+    for (size_t f = 0; f < out.n_faces; f++) {
+        if (out.faces[f].kind == V7_CS_OVERHANG) continue;
+        for (uint32_t r = 0; r < out.faces[f].n_rings; r++) {
+            const v7_cs_ring_t g = out.rings[out.faces[f].first_ring + r];
+            for (uint32_t i = 0; i < g.n; i++) {
+                const uint32_t a = out.indices[g.first + i], b = out.indices[g.first + (i + 1) % g.n];
+                int balance = 0;
+                for (size_t e = 0; e < out.n_faces; e++) {
+                    if (out.faces[e].kind == V7_CS_OVERHANG) continue;
+                    for (uint32_t s = 0; s < out.faces[e].n_rings; s++) {
+                        const v7_cs_ring_t h = out.rings[out.faces[e].first_ring + s];
+                        for (uint32_t k = 0; k < h.n; k++) {
+                            const uint32_t c = out.indices[h.first + k], d = out.indices[h.first + (k + 1) % h.n];
+                            balance += (c == a && d == b) - (c == b && d == a);
+                        }
+                    }
+                }
+                open += balance != 0;
+            }
+        }
+    }
+    return open;
+}
+
+static double volume(void) {
+    double v = 0.0;
+    for (size_t f = 0; f < out.n_faces; f++)
+        if (out.faces[f].kind != V7_CS_OVERHANG) v -= out.faces[f].area_m2 * out.faces[f].d / 3.0;
+    return v;
+}
+
+static double area(v7_cs_kind_t kind) {
+    double a = 0.0;
+    for (size_t f = 0; f < out.n_faces; f++) a += out.faces[f].kind == kind ? out.faces[f].area_m2 : 0.0;
+    return a;
+}
+
+static int count(v7_cs_kind_t kind) {
+    int n = 0;
+    for (size_t f = 0; f < out.n_faces; f++) n += out.faces[f].kind == kind;
+    return n;
+}
+
+// ─── tests ──────────────────────────────────────────────────────────
+
+static void test_nothing(void) {
+    reset();
+    run();
+    CHECK(out.n_faces == 0 && out.n_points == 0);
+}
+
+// Walls missing altogether are added.
+static void test_box_without_walls(void) {
+    reset();
+    flat_roof(0, 0, 6, 10, 3);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_ROOF) == 1 && count(V7_CS_WALL) == 4 && count(V7_CS_FLOOR) == 1 && count(V7_CS_OVERHANG) == 0);
+    CHECK(out.n_points == 8);
+    CHECK_CLOSE(area(V7_CS_ROOF), 60, 1e-6);
+}
+
+// A gable roof 0.5 m past its side walls; the walls overshoot and cross at the corners.
+static void test_gable_with_eaves(void) {
+    const double left[] = {-3.5, 0, 0, 0, 0, 10, -3.5, 10}, right[] = {0, 0, 3.5, 0, 3.5, 10, 0, 10};
+    reset();
+    roof(1, 0, 6, left, 4);
+    roof(-1, 0, 6, right, 4);
+    wall(-3, -0.4, 3, -3, 10.4, 3, 0);
+    wall(3, 10.4, 3, 3, -0.4, 3, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(volume(), 6 * 10 * 4.5, 0.1);
+    CHECK_CLOSE(area(V7_CS_ROOF), 60 * sqrt(2.0), 0.05);
+    CHECK_CLOSE(area(V7_CS_WALL), 2 * 10 * 3 + 2 * 6 * 4.5, 0.05);
+    CHECK_CLOSE(area(V7_CS_OVERHANG), 10 * sqrt(2.0), 0.05);
+    CHECK(count(V7_CS_ROOF) == 2 && count(V7_CS_WALL) == 4 && count(V7_CS_OVERHANG) == 2);
+    // The detected walls and the roofs keep their ids.
+    for (uint32_t id = 10; id < 14; id++) {
+        int found = 0;
+        for (size_t f = 0; f < out.n_faces; f++) found += out.faces[f].plane_id == id;
+        CHECK(found == 1);
+    }
+}
+
+// Outlines 0.4 m apart and overlapping by 0.4 m both meet in one ridge.
+static void test_gap_and_overlap(void) {
+    for (int k = 0; k < 2; k++) {
+        const double g = k ? -0.2 : 0.2;
+        const double left[] = {-3, 0, -g, 0, -g, 10, -3, 10}, right[] = {g, 0, 3, 0, 3, 10, g, 10};
+        reset();
+        roof(1, 0, 6, left, 4);
+        roof(-1, 0, 6, right, 4);
+        wall(-3, 0, 3, -3, 10, 3, 0);
+        run();
+        CHECK(open_edges() == 0);
+        CHECK_CLOSE(volume(), 6 * 10 * 4.5, 0.1);
+        CHECK(count(V7_CS_ROOF) == 2 && count(V7_CS_WALL) == 4);
+    }
+}
+
+// Two flat roofs side by side: one wall between them, no wall inside.
+static void test_two_heights(void) {
+    reset();
+    flat_roof(0, 0, 6, 10, 5);
+    flat_roof(6, 2, 12, 8, 3);
+    wall(0, 0, 5, 0, 10, 5, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(volume(), 6 * 10 * 5 + 6 * 6 * 3, 1e-6);
+    CHECK_CLOSE(area(V7_CS_WALL), 2 * 6 * 5 + 10 * 5 + (10 * 5 - 6 * 3) + 2 * 6 * 3 + 6 * 3, 1e-6);
+}
+
+// Two roof planes that cross half-way along the wall between them.
+static void test_crossing_heights(void) {
+    const double a[] = {0, 0, 5, 0, 5, 10, 0, 10}, b[] = {5, 0, 10, 0, 10, 10, 5, 10};
+    reset();
+    roof(0, 0.2, 3, a, 4);
+    roof(0, -0.2, 5, b, 4);
+    wall(0, 0, 3, 0, 10, 5, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(volume(), 2 * 5 * 10 * 4, 1e-6);
+}
+
+// Four flat roofs around a courtyard: the roof, floor and shape have a hole.
+static void test_courtyard(void) {
+    reset();
+    flat_roof(0, 0, 12, 3, 3);
+    flat_roof(0, 9, 12, 12, 3);
+    flat_roof(0, 3, 3, 9, 3);
+    flat_roof(9, 3, 12, 9, 3);
+    wall(0, 0, 3, 0, 12, 3, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(volume(), (144 - 36) * 3, 1e-6);
+    CHECK(count(V7_CS_FLOOR) == 1);
+    for (size_t f = 0; f < out.n_faces; f++)
+        if (out.faces[f].kind == V7_CS_FLOOR) CHECK(out.faces[f].n_rings == 2);
+}
+
+// A chimney-like roof standing on another roof does not reach the floor.
+static void test_roof_on_roof(void) {
+    reset();
+    flat_roof(0, 0, 10, 10, 3);
+    flat_roof(4, 4, 6, 6, 5);
+    wall(0, 0, 3, 0, 10, 3, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(volume(), 300 + 8, 1e-6);
+    CHECK_CLOSE(area(V7_CS_WALL), 120 + 16, 1e-6);
+}
+
+// Two buildings, each on its own ground.
+static void test_two_buildings(void) {
+    reset();
+    flat_roof(0, 0, 6, 6, 3);
+    flat_roof(20, 0, 26, 6, -1);
+    wall(0, 0, 3, 0, 6, 3, 0);
+    wall(20, 0, -1, 20, 6, -1, -4);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_FLOOR) == 2);
+    CHECK_CLOSE(volume(), 2 * 36 * 3, 1e-6);
+}
+
+// Random piles of tilted roofs with random walls: always closed.
+static void test_random_input_is_closed(void) {
+    uint32_t seed = 1;
+#define RND(lo, hi) ((seed = seed * 1664525u + 1013904223u), (lo) + ((hi) - (lo)) * (double)(seed >> 8) / 16777216.0)
+    for (int k = 0; k < 600; k++) {
+        reset();
+        const int n = 1 + k % 6;
+        for (int i = 0; i < n; i++) {
+            const double cx = RND(-6, 6), cy = RND(-6, 6), turn = RND(0, 3), w = RND(0.5, 5), l = RND(0.5, 5);
+            const double ux = cos(turn), uy = sin(turn);
+            const double xy[] = {cx - w * ux + l * uy, cy - w * uy - l * ux, cx + w * ux + l * uy, cy + w * uy - l * ux,
+                                 cx + w * ux - l * uy, cy + w * uy + l * ux, cx - w * ux - l * uy, cy - w * uy + l * ux};
+            const double a = RND(-1, 1), b = RND(-1, 1), c = RND(3, 8);
+            roof(a, b, c, xy, 4);
+            const double back = RND(0, 1);
+            const double ax = xy[2] - back * ux, ay = xy[3] - back * uy, bx = xy[4] - back * ux, by = xy[5] - back * uy;
+            wall(bx, by, a * bx + b * by + c, ax, ay, a * ax + b * ay + c, 0);
+        }
+        run();
+        const int open = open_edges();
+        if (open) fprintf(stderr, "random case %d\n", k);
+        CHECK(open == 0);
+        for (size_t f = 0; f < out.n_faces; f++) CHECK(out.faces[f].area_m2 > -1e-3);
+    }
+}
+
+static void test_plan_cells(void) {
+    v7_pc_cells_t p;
+    CHECK(v7_pc_init(&p, 0, 0, 4, 4) == 0);
+    CHECK(v7_pc_cut(&p, (v7_pc_line_t){1, 0, 1}) == 0);
+    CHECK(v7_pc_cut(&p, (v7_pc_line_t){0, 1, 1}) == 0);
+    CHECK(v7_pc_cut(&p, (v7_pc_line_t){sqrt(0.5), -sqrt(0.5), 0}) == 0);   // through three crossings
+    CHECK(v7_pc_cut(&p, (v7_pc_line_t){1, 0, 9}) == 0);                    // misses the rectangle
+    CHECK(p.n_cells == 6 && p.n_verts == 9);
+    double total = 0.0;
+    for (int i = 0; i < p.n_cells; i++) total += v7_pc_cell_area(&p, i);
+    CHECK_CLOSE(total, 16, 1e-9);
+    v7_pc_edge_t* e = NULL;
+    int n = 0, rim = 0;
+    CHECK(v7_pc_edges(&p, &e, &n) == 0);
+    for (int i = 0; i < n; i++) rim += e[i].left < 0 || e[i].right < 0;
+    CHECK(n == 14 && rim == 8);   // Euler: 9 - 14 + (6 + 1) = 2
+    free(e);
+    v7_pc_free(&p);
+}
+
+int main(void) {
+    test_plan_cells();
+    test_nothing();
+    test_box_without_walls();
+    test_gable_with_eaves();
+    test_gap_and_overlap();
+    test_two_heights();
+    test_crossing_heights();
+    test_courtyard();
+    test_roof_on_roof();
+    test_two_buildings();
+    test_random_input_is_closed();
+    v7_cs_outputs_free(&out);
+    printf("v7_close_shape_test: %d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}

@@ -32,7 +32,8 @@ Internal names used throughout the code, docs and journal.
 | **WSD** | *Wrong-side distance*: polygon cost term, the distance of a plane's own points falling outside its outline. |
 | **regularize** | Outline regularization (`v7-boundary-regularize`): snapping, corner insertion, compactness gate. |
 | **D.0 … D.8** | Numbered sub-stages of the boundary/regularize chain, as named in the step docs (`*.doc.json`) and journal entries. |
-| **wall detect** | Detecting walls and bounding eave overhang below roof outlines (`v7-wall-detect`). |
+| **wall detect** | Building the walls under the roof outlines, behind the eave overhang (`v7-wall-detect`). |
+| **close shape** | Joining roofs, walls and floor into one closed shape (`v7-close-shape`). Overhangs stay separate faces. |
 | **intrinsic score** | Ground-truth-free model-quality score (`v7-score-intrinsic*`). |
 | **dahouet** | The most-studied real test building (`data/test-cases/real-22186-dahouet-502*`). *bldgonly* = the per-building extract subset. |
 
