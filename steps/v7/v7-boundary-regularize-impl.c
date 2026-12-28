@@ -84,9 +84,23 @@ void v7_br_params_default(v7_br_params_t* p) {
     p->lambda_compact              = 0.0;    // weighted compactness (scale-coupled, kept off)
     p->compact_gate                = false;  // gated marginal-compactness rule (opt-in via pipeline)
     p->compact_gate_eps            = 0.05;   // "nothing on WSD" floor (WSD units)
+    p->skip_ground_planes          = false;  // plane-type routing (opt-in via pipeline)
+    p->skip_wall_planes            = false;
     p->cost_shape                  = 0;
     p->r1_acceptance_strategy      = 0;  // GLOBAL_BEST — matches v2
     p->up_axis                     = 1;
+}
+
+// ── Plane-type routing ────────────────────────────────────────────
+// Ground is never consumed as roof, and wall shape belongs to v7-wall-detect, so
+// the roof-shaped cost terms must not reshape either. A HELD plane keeps its ring:
+// it gets no corner contexts (so its corners never move, merge or drop), it is no
+// pairwise-alignment partner for roof edges, and no corner is inserted into or
+// shared with it. Its geometry is still emitted. A corner that a held plane shares
+// with a regularized one is still optimized, on the regularized plane's behalf.
+static bool plane_type_is_held(const v7_br_params_t* params, uint8_t plane_type) {
+    return (params->skip_ground_planes && plane_type == RG_PLANE_TYPE_GROUND) ||
+           (params->skip_wall_planes   && plane_type == RG_PLANE_TYPE_WALL);
 }
 
 // ── Outputs lifecycle ─────────────────────────────────────────────
@@ -272,6 +286,7 @@ typedef struct {
     uint32_t  n;
     uint32_t  cap;
     bool      changed;
+    bool      held;   // plane type excluded from regularization → ring passes through as-is
 } poly_t;
 
 // ── T7 SPLIT growth-safety: poly_reserve (§4.3a, MG1) ─────────────────────────
@@ -732,6 +747,7 @@ static bool try_drop_redundant_on_ridge(size_t ci, const v7_br_input_corner_t* c
         for (uint32_t k = 0; k < p->n; k++) if (p->ids[k] == curr_id) { pos = k; break; }
         if (pos == UINT32_MAX) continue;   // ci not in this path
         any_containing = true;
+        if (p->held) return false;   // a held ring keeps every vertex it came in with
         // A containing path with n<4 can't host the drop → disagreement → KEEP.
         if (p->n < 4) return false;
         uint32_t prev_id = p->ids[(pos + p->n - 1) % p->n];
@@ -1426,6 +1442,12 @@ int v7_br_compute(
         polys[pi].plane_id = p->plane_id;
         polys[pi].n = p->n_corners;
         polys[pi].cap = p->n_corners;
+        {
+            const uint32_t held_pi = id_lk(&plane_map, p->plane_id);
+            polys[pi].held = held_pi != UINT32_MAX &&
+                             plane_type_is_held(params, planes[held_pi].plane_type);
+            if (polys[pi].held) out->stats.n_planes_held++;
+        }
         polys[pi].ids = (uint32_t*)safe_malloc_array(p->n_corners ? p->n_corners : 1, sizeof(uint32_t));
         if (!polys[pi].ids) {
             for (size_t k = 0; k < pi; k++) free(polys[k].ids);
@@ -1801,7 +1823,7 @@ inner_oom:
             for (size_t _ci = 0; _ci < n_corners; _ci++) corner_ctx_n[_ci] = 0;                     \
             for (size_t _pi = 0; _pi < n_polygon_paths; _pi++) {                                   \
                 poly_t* _p = &polys[_pi];                                                          \
-                if (_p->n < 3) continue;                                                            \
+                if (_p->n < 3 || _p->held) continue;                                                \
                 for (uint32_t _i = 0; _i < _p->n; _i++) {                                          \
                     uint32_t _ci    = id_lk(&corner_map, _p->ids[_i]);                              \
                     uint32_t _prev  = id_lk(&corner_map, _p->ids[(_i + _p->n - 1) % _p->n]);        \
@@ -2280,7 +2302,7 @@ inner_oom:
             n_joint_edges = 0;                                                                      \
             for (size_t _pi = 0; _pi < n_polygon_paths; _pi++) {                                   \
                 poly_t* _p = &polys[_pi];                                                          \
-                if (_p->n < 3) continue;                                                            \
+                if (_p->n < 3 || _p->held) continue;                                                \
                 for (uint32_t _i = 0; _i < _p->n; _i++) {                                          \
                     uint32_t _aid = _p->ids[_i];                                                    \
                     uint32_t _bid = _p->ids[(_i + 1) % _p->n];                                      \
@@ -2321,7 +2343,7 @@ inner_oom:
             for (size_t _ci = 0; _ci < n_corners; _ci++) corner_to_pw_n[_ci] = 0;               \
             for (size_t _pi = 0; _pi < n_polygon_paths; _pi++) {                                \
                 poly_t* _p = &polys[_pi];                                                       \
-                if (_p->n < 2) continue;                                                         \
+                if (_p->n < 2 || _p->held) continue;                                             \
                 for (uint32_t _i = 0; _i < _p->n; _i++) {                                       \
                     uint32_t _aid = _p->ids[_i];                                                 \
                     uint32_t _bid = _p->ids[(_i + 1) % _p->n];                                   \
@@ -2577,6 +2599,8 @@ inner_oom:
                     /* ridge — a ridge/hip/valley can still span roof↔wall/ground.      */            \
                     { uint32_t _ia = id_lk(&plane_map,_A), _ib = id_lk(&plane_map,_B);                \
                       if (_ia >= (uint32_t)n_planes || _ib >= (uint32_t)n_planes ||                   \
+                          plane_type_is_held(params, pc[_ia].plane_type) ||                           \
+                          plane_type_is_held(params, pc[_ib].plane_type) ||                           \
                           !rg_plane_types_mergeable((rg_plane_type_t)pc[_ia].plane_type,              \
                                                     (rg_plane_type_t)pc[_ib].plane_type)) continue; } \
                     /* scan A-side corner, then nearest valid B-side corner */                        \
@@ -2759,6 +2783,8 @@ inner_oom:
                         /* Decouple: never split-to-share across plane types. */                     \
                         { uint32_t _sp_Aidx = id_lk(&plane_map, _sp_A);                               \
                           if (_sp_Aidx >= (uint32_t)n_planes ||                                       \
+                              plane_type_is_held(params, pc[_sp_Aidx].plane_type) ||                  \
+                              plane_type_is_held(params, pc[_sp_Bidx].plane_type) ||                  \
                               !rg_plane_types_mergeable((rg_plane_type_t)pc[_sp_Aidx].plane_type,     \
                                                         (rg_plane_type_t)pc[_sp_Bidx].plane_type)) continue; } \
                         double _sp_tA, _sp_pA;                                                        \
@@ -2912,6 +2938,8 @@ inner_oom:
                     double best_d2 = MERGE_D2;                                                      \
                     for (size_t oci = 0; oci < n_corners; oci++) {                                  \
                         if (oci == chase_ci || !cs[oci].alive) continue;                            \
+                        /* Only on held planes (no contexts) → not ours to merge. */                \
+                        if (out->stats.n_planes_held > 0 && corner_ctx_n[oci] == 0) continue;       \
                         /* Share a plane? (path-derived membership) */                              \
                         if (!corners_share_plane(chase_ci, oci, corners_in, polys, n_polygon_paths)) \
                             continue;                                                               \
@@ -3208,7 +3236,7 @@ inner_oom:
                     if (polys[_q].plane_id == planes[_spi].id) { _spp = _q; break; }
                 if (_spp == SIZE_MAX) continue;
                 poly_t* _sp = &polys[_spp];
-                if (_sp->n < 3 || _sp->n >= MAX_POLY_VERTS - 2) continue;
+                if (_sp->held || _sp->n < 3 || _sp->n >= MAX_POLY_VERTS - 2) continue;
                 bool _sok = true;
                 for (uint32_t _k = 0; _k < _sp->n; _k++) {
                     uint32_t _ck = id_lk(&corner_map, _sp->ids[_k]);

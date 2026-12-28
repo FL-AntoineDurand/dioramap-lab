@@ -143,6 +143,18 @@ typedef struct v7_br_params {
     bool    compact_gate;                // false
     double  compact_gate_eps;            // 0.05 (WSD units; ~one point moving ~1m)
 
+    // Plane-type routing (default off; pipelines/smoke/v7.json enables the ground
+    // skip only — see skip_wall_planes). The cost
+    // terms encode ROOF aesthetics (clean ~90° corners, horizontal eaves), which are
+    // wrong for walls and meaningless for ground. When set, planes of that type keep
+    // their incoming ring untouched: ground is never consumed as roof, and wall shape
+    // is left to v7-wall-detect. See journal 2026-07-03-type-aware-
+    // regularization-plan §5 steps 2 and 4.
+    bool    skip_ground_planes;          // false
+    bool    skip_wall_planes;            // false — not enabled yet: wall-detect only
+                                         // reshapes walls it merges with an eave, so an
+                                         // unmerged wall would keep its raw bp2 ring
+
     // Cost-shape saturator. 0=gaussian (1 - exp(-x²/2σ²)), 1=huber,
     // 2=linear, 3=quadratic-clamp. Matches v2 enum.
     int32_t cost_shape;                  // 0 = gaussian
@@ -276,6 +288,7 @@ typedef struct v7_br_stats {
     uint32_t r1_joint_moves;
     uint32_t xplane_merged;           // MERGE_CORNER_XPLANE (cross-plane weld, T5) firings
     uint32_t ridges_with_xplane_merge;// distinct ridges with >=1 cross-plane weld
+    uint32_t n_planes_held;           // polygon rings passed through untouched (skip_*_planes)
     uint32_t shared_corners;          // alive corners with planes_of_n>=2 at end
 
     // Make-shared per-op counters — the §4.0 five-op vocabulary, ALL now built:

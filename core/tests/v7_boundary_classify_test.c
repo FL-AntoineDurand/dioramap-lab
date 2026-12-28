@@ -283,6 +283,49 @@ static void test_overhang_top_xz_collinear_close(void) {
     free(pidsA); free(pidsB); free(path1); free(path2);
 }
 
+// A roof whose polygon sits above a larger ground polygon. Counted as a surface, the
+// ground turns the eave into an overhang and gets a perimeter of its own; ignored, the
+// eave is a free perimeter and the ground edge gets no tag.
+static void test_ground_plane_ignored(void) {
+    fprintf(stderr, "== test_ground_plane_ignored\n");
+    v7_bclass_input_plane_t planes[2];
+    make_roof_plane(&planes[0], 1, 5.0);
+    planes[0].plane_type = RG_PLANE_TYPE_ROOF;
+    make_roof_plane(&planes[1], 2, 0.0);
+    planes[1].plane_type = RG_PLANE_TYPE_GROUND;
+
+    v7_bclass_input_corner_t corners[8] = {
+        mk_corner(0,   0.0, 5.0,   0.0), mk_corner(1,  4.0, 5.0,   0.0),
+        mk_corner(2,   4.0, 5.0,   4.0), mk_corner(3,  0.0, 5.0,   4.0),
+        mk_corner(4, -10.0, 0.0, -10.0), mk_corner(5, 14.0, 0.0, -10.0),
+        mk_corner(6,  14.0, 0.0,  14.0), mk_corner(7, -10.0, 0.0, 14.0),
+    };
+    uint32_t roof_pid[1] = { 1 }, ground_pid[1] = { 2 };
+    v7_bclass_input_edge_t edges[2] = {
+        mk_edge(100, 0, 1, roof_pid, 1),
+        mk_edge(200, 4, 5, ground_pid, 1),
+    };
+    uint32_t path1[4] = { 0, 1, 2, 3 }, path2[4] = { 4, 5, 6, 7 };
+    v7_bclass_input_polygon_path_t paths[2] = {
+        { .plane_id = 1, .corner_ids = path1, .n_corners = 4 },
+        { .plane_id = 2, .corner_ids = path2, .n_corners = 4 },
+    };
+
+    for (int ignore = 0; ignore <= 1; ignore++) {
+        v7_bclass_params_t params; v7_bclass_params_default(&params); params.up_axis = 1;
+        params.ignore_ground_planes = ignore != 0;
+        v7_bclass_outputs_t out; v7_bclass_outputs_init(&out);
+        int rc = v7_bclass_compute(planes, 2, corners, 8, edges, 2, paths, 2, NULL, 0, &params, &out);
+        CHECK(rc == 0);
+        const v7_bclass_edge_t* eave = find_out_edge(&out, 100);
+        const v7_bclass_edge_t* ground = find_out_edge(&out, 200);
+        CHECK(eave && eave->tag == (ignore ? V7_BCLASS_TAG_PERIMETER : V7_BCLASS_TAG_OVERHANG_TOP));
+        CHECK(ground == NULL ? ignore : ground->tag == (ignore ? V7_BCLASS_TAG_UNSET : V7_BCLASS_TAG_PERIMETER));
+        CHECK(out.stats.perimeter == 1);
+        v7_bclass_outputs_free(&out);
+    }
+}
+
 // Two single-plane edges collinear-and-close in 3D → tag = SHARED on
 // both, and a new-adjacency emitted (deduped vs ridge set if any).
 static void test_shared_emits_new_adjacency(void) {
@@ -500,6 +543,7 @@ int main(void) {
     test_ridge_shared_corners_interior_shared();
     test_lone_single_plane_roof_perimeter();
     test_overhang_top_xz_collinear_close();
+    test_ground_plane_ignored();
     test_shared_emits_new_adjacency();
     test_dedup_against_existing_ridge();
     test_level_transition_two_roof_one_wall();
