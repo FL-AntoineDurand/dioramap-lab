@@ -65,7 +65,7 @@ shared 4-core machine, so read it as a trend.
 buildings gained one, two lost one). The plan (§6) asked whether roof drift survives once
 other plane types leave the optimization. It does, so the compactness gate stays.
 
-The drifting planes share a cause upstream: `boundary-polygons-2` hands over a collapsed
+On the two buildings inspected (colombes, building-500) the cause is upstream: `boundary-polygons-2` hands over a collapsed
 ring and regularize inflates it. On colombes, plane 10 owns 190 points but arrives with a
 0.9 m² ring, which grows to 32 m² (48 m² now). On building-500, plane 4 owns 294 points
 and arrives with a zero-area ring. The fix belongs in the initial polygon, not in another
