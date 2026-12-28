@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Missing roof sides found again**: a steep mansard side is no longer mixed with the wall on
+  the opposite side of the house (`v7-hemisphere-segment` v4), an outline that crosses itself
+  is untangled instead of dropped (`v7-boundary-polygons-2` v6), and a wall the LiDAR did not
+  hit is no longer pushed in next to a hip (`v7-wall-detect` v4). On the 24 synthetic houses
+  roofs score 99.7 (98.9 before) and walls 99.1 (95.9 before).
 - **Closed building shape (`v7-close-shape`, artifact `closed-roof-graph`)**: roofs, walls
   and floor now form one watertight solid with shared corners, and walls no longer cut
   through each other. Overhangs are kept as separate faces. The roof graph format gains the

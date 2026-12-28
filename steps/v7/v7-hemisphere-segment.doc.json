@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-hemisphere-segment",
-  "step_version": 2,
+  "step_version": 4,
   "v2_origin": {
     "file": "lidar-algos-bench-v2/lib/pipeline/steps/hemisphere-normals-density-aware-segment.js",
     "version": 5
@@ -17,7 +17,7 @@
     {
       "id": "S1b",
       "name": "Antipodal group merge",
-      "description": "Merges pairs of Lambert groups whose peak normals satisfy dot < -0.85. PCA normals are unoriented (eigenvector sign is arbitrary); for near-horizontal walls the y-component jitters around zero, so half the points end up on one hemisphere edge and half on the antipodal edge. Without this merge a single wall surface fragments into two Lambert groups. Coplanarity is NOT enforced — distinct parallel walls are separated again by S3 spatial CC.",
+      "description": "Merges pairs of Lambert groups whose peak normals satisfy dot < -0.95 (within 18° of back to back; -0.85 before v4 also merged a steep mansard side with the wall on the opposite side of the house). PCA normals are unoriented (eigenvector sign is arbitrary); for near-horizontal walls the y-component jitters around zero, so half the points end up on one hemisphere edge and half on the antipodal edge. Without this merge a single wall surface fragments into two Lambert groups. Coplanarity is NOT enforced — distinct parallel walls are separated again by S3 spatial CC.",
       "see_also": ["2026-03-16-lambert-antipodal-normal-merge"]
     },
     {
@@ -239,7 +239,7 @@
       "id": "2026-03-16-lambert-antipodal-normal-merge",
       "link": "docs/journal/2026/03/2026-03-16-lambert-antipodal-normal-merge.md",
       "tags": ["lambert", "walls", "pca", "normals"],
-      "summary": "Root cause + fix for the S1b antipodal merge: PCA returns unoriented normals; near-horizontal (wall) normals jitter around the Lambert hemisphere boundary and produce paired antipodal groups for one physical surface. Merge condition: peak_n_i · peak_n_j < -0.85."
+      "summary": "Root cause + fix for the S1b antipodal merge: PCA returns unoriented normals; near-horizontal (wall) normals jitter around the Lambert hemisphere boundary and produce paired antipodal groups for one physical surface. Merge condition: peak_n_i · peak_n_j < -0.85 (-0.95 since v4)."
     },
     {
       "type": "journal",
