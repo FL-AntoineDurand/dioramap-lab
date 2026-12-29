@@ -85,13 +85,14 @@ static void wall(double ax, double ay, double az, double bx, double by, double b
 // ─── output ─────────────────────────────────────────────────────────
 
 static const double* laser = NULL;   // laser points, for the tests that need them
+static const int* laser_planes = NULL;
 static size_t n_laser = 0;
 
 static v7_cs_outputs_t out;
 
 static void run(void) {
     v7_cs_outputs_free(&out);
-    CHECK(v7_cs_compute(planes, n_in, polygons, n_in, laser, n_laser, &out) == 0);
+    CHECK(v7_cs_compute(planes, n_in, polygons, n_in, laser, laser_planes, n_laser, &out) == 0);
 }
 
 // Number of edges not walked as often one way as the other. 0 for a closed shape.
@@ -223,6 +224,37 @@ static void test_unseen_gap(void) {
         CHECK_CLOSE(volume(), k == 0 ? 10 * 8 * 3 : 8.5 * 8 * 3, 0.1);
     }
     laser = NULL;
+    n_laser = 0;
+}
+
+// Where the outlines of two roofs are wrong, the laser points decide: the high
+// roof goes on to x = 4 only, though its outline goes to 6. Nothing is added
+// where the points of an eave lie outside its outline.
+static void test_points_choose_the_roof(void) {
+    static double seen[3 * 4000];
+    static int of[4000];
+    n_laser = 0;
+    for (double x = -1.9; x < 12; x += 0.3)
+        for (double y = -1.9; y < 10; y += 0.3) {
+            const bool roofs = y > 0 && y < 8 && x > -0.5 && x < 10;
+            seen[3 * n_laser] = x;
+            seen[3 * n_laser + 1] = y;
+            seen[3 * n_laser + 2] = !roofs ? 0 : x < 4 ? 6 : 3;
+            of[n_laser++] = !roofs ? -1 : x < 4 ? 10 : 11;
+        }
+    laser = seen;
+    for (int k = 0; k < 2; k++) {
+        reset();
+        flat_roof(0, 0, 6, 8, 6);
+        flat_roof(4, 0, 10, 8, 3);
+        wall(0, 0, 6, 0, 8, 6, 0);
+        laser_planes = k ? of : NULL;
+        run();
+        CHECK(open_edges() == 0);
+        CHECK_CLOSE(volume(), k ? (4 * 6 + 6 * 3) * 8 : (6 * 6 + 4 * 3) * 8, 0.1);
+    }
+    laser = NULL;
+    laser_planes = NULL;
     n_laser = 0;
 }
 
@@ -387,6 +419,7 @@ int main(void) {
     test_gable_with_eaves();
     test_gap_and_overlap();
     test_unseen_gap();
+    test_points_choose_the_roof();
     test_jogs();
     test_overhang_corner();
     test_small_dormer();

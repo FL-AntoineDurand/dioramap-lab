@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 199,
+  "total": 202,
   "categoryCounts": {
     "design": 16,
-    "development": 77,
+    "development": 78,
     "finding": 25,
     "idea": 31,
     "review": 14,
     "bugfix": 18,
     "benchmark": 10,
-    "experiment": 8
+    "experiment": 10
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 160,
+    "concluded": 163,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 40,
+    "v7": 43,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -92,7 +92,7 @@
     "fp-precision": 1,
     "v3-port": 2,
     "boundary-chain": 1,
-    "classify": 1,
+    "classify": 2,
     "phase-5": 2,
     "wall-detect": 3,
     "beam-geometry": 1,
@@ -270,7 +270,7 @@
     "combination": 3,
     "ct-radon": 1,
     "extract-denoise": 5,
-    "ablation": 1,
+    "ablation": 2,
     "classification": 3,
     "plane-fitting": 1,
     "recall": 1,
@@ -286,7 +286,7 @@
     "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 10,
+    "synthetic": 13,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -484,21 +484,22 @@
     "pvgis": 1,
     "feasibility": 1,
     "eave": 1,
-    "close-shape": 5,
-    "watertight": 2,
+    "close-shape": 8,
+    "watertight": 3,
     "overhang": 2,
     "scoring": 2,
     "mansard": 1,
     "hip": 2,
-    "votes": 1,
+    "votes": 2,
     "valley": 1,
     "sparse-points": 1,
-    "outlines": 1,
+    "outlines": 3,
     "jags": 1,
     "cityjson": 1,
     "export": 1,
-    "real-data": 1,
+    "real-data": 3,
     "tower": 1,
+    "regularize": 1,
     "rooftop-objects": 1,
     "chimneys": 1
   },
@@ -609,6 +610,69 @@
         "2026-12-29-lod2-benchmark-files"
       ],
       "path": "2026/12/2026-12-29-rooftop-objects.md"
+    },
+    {
+      "id": "2026-12-29-laser-points-choose-the-roof",
+      "date": "2026-12-29",
+      "title": "Laser points choose the roof — the closed shape no longer trusts the outlines alone",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "votes",
+        "outlines",
+        "synthetic",
+        "real-data",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-which-roof-steps-earn-their-place",
+        "2026-12-29-ways-to-close-a-model"
+      ],
+      "path": "2026/12/2026-12-29-laser-points-choose-the-roof.md"
+    },
+    {
+      "id": "2026-12-29-which-roof-steps-earn-their-place",
+      "date": "2026-12-29",
+      "title": "Which roof steps earn their place — switching them off one by one",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "ablation",
+        "regularize",
+        "close-shape",
+        "classify",
+        "synthetic",
+        "real-data",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-ways-to-close-a-model",
+        "2026-12-29-straight-roof-edges"
+      ],
+      "path": "2026/12/2026-12-29-which-roof-steps-earn-their-place.md"
+    },
+    {
+      "id": "2026-12-29-ways-to-close-a-model",
+      "date": "2026-12-29",
+      "title": "Five ways to close a roof model — compared before going on with one",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "watertight",
+        "outlines",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-straight-roof-edges"
+      ],
+      "path": "2026/12/2026-12-29-ways-to-close-a-model.md"
     },
     {
       "id": "2026-12-29-lod2-benchmark-files",
