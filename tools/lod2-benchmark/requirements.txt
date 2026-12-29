@@ -1,0 +1,5 @@
+geopandas
+laspy[lazrs]>=2.5
+numpy
+pyogrio
+shapely>=2.0

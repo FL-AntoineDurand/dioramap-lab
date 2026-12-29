@@ -253,6 +253,7 @@ pipelines/   pipeline definitions (JSON)
 apps/        lab-ui, viewer-sdk, scene-base, protocol, location-picker (JS, Vite)
 data/        real-building LiDAR test cases (IGN LiDAR HD extracts)
 tests/       baselines, fixtures, roof shape check on synthetic houses (roof-truth/)
+tools/       search over the docs (rag/), CityJSON files for the IGN LoD2 benchmark (lod2-benchmark/)
 scripts/     third-party fetch, CI tiers, Frama-C harnesses
 docs/        architecture, plans, quality, research journal, glossary
 ```
