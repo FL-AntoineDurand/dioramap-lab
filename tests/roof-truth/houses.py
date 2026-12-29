@@ -83,8 +83,9 @@ class Face:
 
 
 class House:
-    def __init__(self, name, blocks, slope=(0.0, 0.0)):
-        self.name, self.blocks, self.slope = name, blocks, slope
+    def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None):
+        """`weak`: plan region where the roof reflects badly and loses most of its points."""
+        self.name, self.blocks, self.slope, self.weak = name, blocks, slope, weak
         self.faces = self._roofs() + self._walls()
         self.outline = unary_union([b.eaves for b in blocks])
 
@@ -241,6 +242,46 @@ def courtyard(outer, depth, eave, ridge, overhang=0.4):
     return out
 
 
+def bent_row(lengths, bend, width, eave, ridge, deg=0, overhang=0.4):
+    """Gable wings end to end, each turned `bend` degrees from the one before and
+    mitred to it. `lengths` are measured along the ridge."""
+    heading = [math.radians(deg + bend * k) for k in range(len(lengths))]
+    along = [np.array([math.cos(h), math.sin(h)]) for h in heading]
+    nodes = np.cumsum([np.zeros(2)] + [u * n for u, n in zip(along, lengths)], axis=0)
+    nodes -= nodes.mean(0)
+    out = []
+    for k, u in enumerate(along):
+        left = np.array([-u[1], u[0]])
+        def cut(node, other):          # half the wing's width, along the mitre line
+            d = left if other is None else (left + np.array([-other[1], other[0]]))
+            return d / (d @ left) * width / 2
+        a, b = nodes[k], nodes[k + 1]
+        ca = cut(a, along[k - 1] if k else None)
+        cb = cut(b, along[k + 1] if k + 1 < len(along) else None)
+        steep = (ridge - eave) / (width / 2)
+        planes = [(*(-steep * n), ridge + steep * (n @ a)) for n in (left, -left)]
+        ends = [overhang if k + 1 == len(along) else 1e-6, overhang if k == 0 else 1e-6]   # no gap at a mitre
+        out.append(Block(Polygon([a - ca, b - cb, b + cb, a + ca]), planes, [overhang, ends[0], overhang, ends[1]]))
+    return out
+
+
+def patchy_bent_row(name, lengths, width, eave, rise, dormer, deg=0):
+    """Bent row whose inner roof sides have bare patches in the scan, with a dormer
+    cutting through the inner eave of the middle wing. `dormer`: width, height of its
+    roof over the eave, shift along the eave."""
+    row = bent_row(lengths, 45, width, eave, eave + width / 2 * rise, deg, overhang=0.0)
+    c = np.array(row[1].body.exterior.coords)[:-1]
+    along = (c[2] - c[3]) / np.linalg.norm(c[2] - c[3])
+    out = np.array([-along[1], along[0]])
+    w, up, shift = dormer
+    depth = up / rise + 0.9
+    at = (c[2] + c[3]) / 2 - out * (depth / 2 - 0.02) + along * shift
+    turn = math.degrees(math.atan2(out[1], out[0]))
+    top = flat(depth, w, eave + up, at=tuple(at), deg=turn, overhang=0.1)
+    weak = solid(unary_union([b.faces[0][0] for b in row]).difference(top.eaves))
+    return House(name, row + [top], weak=weak)
+
+
 def catalogue():
     """The standard set: name → House. Every roof family, plain to complex."""
     H = [
@@ -269,9 +310,26 @@ def catalogue():
         House("hexagonal-tower", [spire(6, 4.5, 7.0, 13.0)]),
         House("courtyard", courtyard(22, 7, 3.2, 5.6)),
         House("lean-to", [gable(8, 12, 4.6, 7.4), shed(3, 8, 2.4, 3.8, at=(5.5, 0))]),
+        House("bent-row", bent_row([9, 7, 8], 45, 8, 3.2, 6.6, deg=10)),
+        patchy_bent_row("patchy-roof", [7.5, 7.5, 8.0], 7.6, 3.6, 0.92, (2.4, 1.2, 0.1), deg=35),
         House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
     ]
     return {h.name: h for h in H}
+
+
+def random_patchy(count, seed):
+    """Random patchy bent rows."""
+    rng = np.random.default_rng(seed)
+    pick = lambda lo, hi: float(rng.uniform(lo, hi))
+    out = {}
+    for k in range(count):
+        w, inner = pick(7, 8.5), pick(3.4, 5)
+        mitre = w * math.tan(math.radians(22.5))
+        name = f"patchy-{seed}-{k:02d}"
+        out[name] = patchy_bent_row(name, [pick(4, 7) + mitre / 2, inner + mitre, pick(4, 7) + mitre / 2], w,
+                                    pick(3, 4.5), pick(0.85, 1.0),
+                                    (inner - pick(1.2, 2.0), pick(0.9, 1.5), pick(-0.25, 0.25)), pick(0, 90))
+    return out
 
 
 def random_houses(count, seed):

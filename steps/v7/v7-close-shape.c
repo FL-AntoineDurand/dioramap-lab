@@ -259,7 +259,8 @@ static int emit_rings(rg_writer_t* w, const v7_cs_outputs_t* o, uint32_t section
     return rg_writer_section_end(w);
 }
 
-static int close_building(const uint8_t* bytes, size_t len, const double c[3], blob_t* out) {
+static int close_building(const uint8_t* bytes, size_t len, const double c[3],
+                          const double* points, size_t n_points, blob_t* out) {
     static const uint32_t REPLACED[] = {
         RG_SECT_PLANES, RG_SECT_CORNERS, RG_SECT_EDGES, RG_SECT_POLYGON_PATHS, RG_SECT_POLYGON_HOLES,
         RG_SECT_PERIMETER_TAGS, RG_SECT_NEW_ADJACENCIES, RG_SECT_DOF_TAGS};
@@ -273,7 +274,7 @@ static int close_building(const uint8_t* bytes, size_t len, const double c[3], b
     size_t tlv_len = 0;
     if (rg_reader_open(&r, bytes, len) != 0) goto done;
     if (parse_upstream(&r, c, &up) != 0) goto done;
-    if (v7_cs_compute(up.planes, up.n_planes, up.polygons, up.n_polygons, &o) != 0) goto done;
+    if (v7_cs_compute(up.planes, up.n_planes, up.polygons, up.n_polygons, points, n_points, &o) != 0) goto done;
     if (rg_writer_passthrough_n(&w, &r, REPLACED, sizeof(REPLACED) / sizeof(REPLACED[0])) != 0) goto done;
     if (emit_planes(&w, &r, &o, c) != 0) goto done;
     if (emit_corners_and_edges(&w, &o, c) != 0) goto done;
@@ -297,6 +298,9 @@ static int v7_close_shape_exec(step_context_t* ctx) {
         fprintf(stderr, "[v7-close-shape] count mismatch across per-bldg arrays\n");
         return -1;
     }
+    size_t pos_bytes = 0;
+    const double* positions = (const double*)step_read(ctx, "lidar-positions", &pos_bytes);
+    const size_t n_positions = positions ? pos_bytes / (3 * sizeof(double)) : 0;
     blob_t out = {0};
     int rc = 0;
     for (size_t i = 0; i < n && rc == 0; i++) {
@@ -310,7 +314,16 @@ static int v7_close_shape_exec(step_context_t* ctx) {
             rc = blob_push(&out, NULL, 0);   // no model for this building
             continue;
         }
-        rc = close_building(bytes, len, c, &out);
+        size_t n_local = 0;
+        double* local = (double*)safe_malloc_array(3 * (size_t)n_pts + 1, sizeof(double));
+        if (!local) { rc = -1; break; }
+        for (uint32_t k = 0; k < n_pts; k++) {
+            if (gidx[k] >= n_positions) continue;
+            for (int a = 0; a < 3; a++) local[3 * n_local + (size_t)a] = positions[3 * (size_t)gidx[k] + (size_t)a] - c[a];
+            n_local++;
+        }
+        rc = close_building(bytes, len, c, local, n_local, &out);
+        free(local);
         if (rc != 0) fprintf(stderr, "[v7-close-shape] bldg %zu failed\n", i);
     }
     if (rc == 0) rc = emit_blob(ctx, "closed-roof-graph", &out);
@@ -321,6 +334,7 @@ static int v7_close_shape_exec(step_context_t* ctx) {
 // ── Step descriptor ───────────────────────────────────────────────
 
 static const step_read_t v7_close_shape_reads[] = {
+    {.name = "lidar-positions"},
     {.name = "per-building-records",   .array = true},
     {.name = "building-local-frames",  .array = true},
     {.name = "wall-detect-roof-graph", .array = true},
@@ -332,7 +346,7 @@ static const step_write_t v7_close_shape_writes[] = {
 
 const step_def_t v7_close_shape_def = {
     .name             = "v7-close-shape",
-    .version          = 1,
+    .version          = 2,  // v2: gaps between roofs where the laser saw nothing are filled
     .reads            = v7_close_shape_reads,
     .n_reads          = sizeof(v7_close_shape_reads) / sizeof(v7_close_shape_reads[0]),
     .writes           = v7_close_shape_writes,

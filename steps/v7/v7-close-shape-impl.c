@@ -14,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #define MARGIN_M        2.0    // empty border around the building
 #define EAVE_MAX_M      1.7    // a roof edge at most this far outside a wall is its eave
 #define GAP_M           0.60   // gaps between outlines up to this width are filled
@@ -33,6 +37,11 @@
 #define SPECK_HOLE_M2   3.0    // smaller courtyards are filled
 #define FLAT_M          0.01   // a corner this close to the line between its neighbours is dropped
 #define ON_LINE_M       5e-4
+#define SEEN_BIN_M      0.25   // plan grid used to look up laser points
+#define BELOW_ROOF_M    1.0    // a point this far below the roofs around shows that there is no roof
+#define UNSEEN_REACH_M  4.0    // widest gap between two outlines that can be a roof nobody saw
+#define UNSEEN_AXES     3      // of 8 directions across the gap, how many must meet a roof at both ends
+#define UNSEEN_WEIGHT   0.1    // vote for "nothing" where the laser saw nothing
 #define NOTHING         (-1)
 
 typedef struct roof {
@@ -59,6 +68,10 @@ typedef struct shape {
     wall_t* walls;  int n_walls;
     v7_pc_line_t* lines; int n_lines, cap_lines;
     v7_pc_cells_t cells;
+    double*  lowest;        // per plan bin: lowest laser point, or NULL without points
+    int      bins[2];
+    double   bin0[2];
+    double*  unseen;        // per cell: area in a gap between roofs where the laser saw nothing
     double*  body;          // per cell and roof, then nothing: area in favour (n_roofs + 1 columns)
     double*  eave;          // per cell and roof: area under the overhang of that roof
     int*     label;         // per cell: roof index or NOTHING
@@ -387,7 +400,61 @@ static double gap_to(const shape_t* s, int r, double x, double y, bool under_eav
     return best;
 }
 
-typedef struct vote { double* body; double* over; } vote_t;   // body has one extra slot for "nothing"
+// Lowest laser point of every plan bin.
+static int bin_points(shape_t* s, const double* pts, size_t n_pts, const double lo[2], const double hi[2]) {
+    if (!pts || !n_pts) return 0;
+    for (int k = 0; k < 2; k++) {
+        s->bin0[k] = lo[k];
+        s->bins[k] = (int)((hi[k] - lo[k]) / SEEN_BIN_M) + 1;
+    }
+    const size_t n = (size_t)s->bins[0] * (size_t)s->bins[1];
+    s->lowest = (double*)safe_malloc_array(n, sizeof(double));
+    if (!s->lowest) return -1;
+    for (size_t i = 0; i < n; i++) s->lowest[i] = INFINITY;
+    for (size_t i = 0; i < n_pts; i++) {
+        const double fx = (pts[3 * i] - lo[0]) / SEEN_BIN_M, fy = (pts[3 * i + 1] - lo[1]) / SEEN_BIN_M;
+        if (!(fx >= 0.0 && fy >= 0.0 && fx < s->bins[0] && fy < s->bins[1])) continue;
+        double* z = &s->lowest[(size_t)fy * (size_t)s->bins[0] + (size_t)fx];
+        *z = fmin(*z, pts[3 * i + 2]);
+    }
+    return 0;
+}
+
+// True in a gap between roof outlines where the laser saw nothing below the
+// roofs: a roof with too few points there is as likely as no roof.
+static bool in_unseen_gap(const shape_t* s, double x, double y) {
+    if (!s->lowest) return false;
+    int axes = 0;
+    double z = INFINITY;    // the lowest of the roofs around, carried on to this point
+    for (int a = 0; a < 8; a++) {
+        const double dx = cos(a * M_PI / 8.0), dy = sin(a * M_PI / 8.0);
+        double across = 0.0, low = INFINITY;
+        for (int side = -1; side <= 1; side += 2) {
+            int hit = NOTHING;
+            double t = 0.0;
+            while (hit == NOTHING && across + t < UNSEEN_REACH_M) {
+                t += 0.2;
+                for (int r = 0; r < s->n_roofs && hit == NOTHING; r++)
+                    if (covers(&s->roofs[r], x + side * t * dx, y + side * t * dy)) hit = r;
+            }
+            across += t;
+            if (hit == NOTHING) break;
+            low = fmin(low, roof_z(&s->roofs[hit], x, y));
+        }
+        if (across >= UNSEEN_REACH_M) continue;
+        axes++;
+        z = fmin(z, low);
+    }
+    if (axes < UNSEEN_AXES) return false;
+    const int bx = (int)((x - s->bin0[0]) / SEEN_BIN_M), by = (int)((y - s->bin0[1]) / SEEN_BIN_M);
+    for (int j = by - 1; j <= by + 1; j++)
+        for (int i = bx - 1; i <= bx + 1; i++)
+            if (i >= 0 && j >= 0 && i < s->bins[0] && j < s->bins[1] &&
+                s->lowest[(size_t)j * (size_t)s->bins[0] + (size_t)i] < z - BELOW_ROOF_M) return false;
+    return true;
+}
+
+typedef struct vote { double* body; double* over; double* unseen; } vote_t;   // body has one extra slot for "nothing"
 
 static void vote_at(const shape_t* s, double x, double y, double weight, const vote_t* v) {
     int top = NOTHING, eave = NOTHING;
@@ -416,6 +483,10 @@ static void vote_at(const shape_t* s, double x, double y, double weight, const v
             if (gap < nearest) { nearest = gap; top = r; }
         }
     }
+    if (top == NOTHING && eave == NOTHING && in_unseen_gap(s, x, y)) {
+        *v->unseen += weight;
+        weight *= UNSEEN_WEIGHT;
+    }
     v->body[top == NOTHING ? s->n_roofs : top] += weight;
 }
 
@@ -425,11 +496,12 @@ static int label_cells(shape_t* s) {
     s->over = (uint8_t*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr, 1);
     s->body = (double*)safe_calloc_array((size_t)s->cells.n_cells * ((size_t)nr + 1), sizeof(double));
     s->eave = (double*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr, sizeof(double));
-    if (!s->label || !s->over || !s->body || !s->eave) return -1;
+    s->unseen = (double*)safe_calloc_array((size_t)s->cells.n_cells, sizeof(double));
+    if (!s->label || !s->over || !s->body || !s->eave || !s->unseen) return -1;
     for (int ci = 0; ci < s->cells.n_cells; ci++) {
         const v7_pc_cell_t* c = &s->cells.cells[ci];
         const double *X = s->cells.x, *Y = s->cells.y;
-        const vote_t vote = {s->body + (size_t)ci * ((size_t)nr + 1), s->eave + (size_t)ci * (size_t)nr};
+        const vote_t vote = {s->body + (size_t)ci * ((size_t)nr + 1), s->eave + (size_t)ci * (size_t)nr, &s->unseen[ci]};
         // Fan of triangles, each split into m² equal ones with a sample in the middle.
         for (int k = 1; k + 1 < c->n; k++) {
             const int a = c->v[0], b = c->v[k], d = c->v[k + 1];
@@ -489,6 +561,12 @@ static double edge_len(const shape_t* s, const v7_pc_edge_t* e) {
     return hypot(s->cells.x[e->v1] - s->cells.x[e->v0], s->cells.y[e->v1] - s->cells.y[e->v0]);
 }
 
+// Cost of the wall that an edge needs between two labels.
+static double wall_cost(const shape_t* s, const v7_pc_edge_t* e, int a, int b) {
+    if (a == b) return 0.0;
+    return WALL_COST * edge_len(s, e) * 0.5 * (fabs(rise(s, a, b, e->v0)) + fabs(rise(s, a, b, e->v1)));
+}
+
 // Cost in m² of giving a cell this label: the area where the laser saw
 // something else, plus a share of the walls it needs towards its neighbours.
 static double label_cost(const shape_t* s, const v7_pc_edge_t* edges, const int* mine, int n_mine, int cell, int label) {
@@ -510,21 +588,17 @@ static double label_cost(const shape_t* s, const v7_pc_edge_t* edges, const int*
     for (int k = 0; k < n_mine; k++) {
         const v7_pc_edge_t* e = &edges[mine[k]];
         const int next = e->left == cell ? e->right : e->left;
-        const int other = next < 0 ? NOTHING : s->label[next];
-        if (other == label) continue;
-        cost += WALL_COST * edge_len(s, e) * 0.5 *
-                (fabs(rise(s, other, label, e->v0)) + fabs(rise(s, other, label, e->v1)));
+        cost += wall_cost(s, e, next < 0 ? NOTHING : s->label[next], label);
     }
     return cost;
 }
 
-// Relabel cells one by one while that makes the shape simpler at little cost.
-static int smooth_labels(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
+// Edges of every cell: list[first[i]..first[i+1]). The caller frees both.
+static int edges_by_cell(const shape_t* s, const v7_pc_edge_t* edges, int n_edges, int** first_out, int** list_out) {
     const int n = s->cells.n_cells;
-    int rc = -1;
-    int* first = (int*)safe_calloc_array((size_t)n + 2, sizeof(int));     // edges of cell i: list[first[i]..first[i+1])
-    int* list = (int*)safe_malloc_array(2 * (size_t)n_edges + 1, sizeof(int));
-    if (!first || !list) goto done;
+    int* first = *first_out = (int*)safe_calloc_array((size_t)n + 2, sizeof(int));
+    int* list = *list_out = (int*)safe_malloc_array(2 * (size_t)n_edges + 1, sizeof(int));
+    if (!first || !list) return -1;
     for (int k = 0; k < n_edges; k++) {
         if (edges[k].left >= 0) first[edges[k].left + 2]++;
         if (edges[k].right >= 0) first[edges[k].right + 2]++;
@@ -534,6 +608,15 @@ static int smooth_labels(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
         if (edges[k].left >= 0) list[first[edges[k].left + 1]++] = k;
         if (edges[k].right >= 0) list[first[edges[k].right + 1]++] = k;
     }
+    return 0;
+}
+
+// Relabel cells one by one while that makes the shape simpler at little cost.
+static int smooth_labels(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
+    const int n = s->cells.n_cells;
+    int rc = -1;
+    int *first = NULL, *list = NULL;
+    if (edges_by_cell(s, edges, n_edges, &first, &list) != 0) goto done;
     for (int pass = 0, moved = 1; moved && pass < 20; pass++) {
         moved = 0;
         for (int i = 0; i < n; i++) {
@@ -556,6 +639,86 @@ static int smooth_labels(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
 done:
     free(first);
     free(list);
+    return rc;
+}
+
+// Votes and walls of the cells in `group` (`in` marks them), as they are labelled now.
+static double group_cost(const shape_t* s, const v7_pc_edge_t* edges, const int* first, const int* list,
+                         const int* group, int n_group, const bool* in) {
+    double cost = 0.0;
+    for (int g = 0; g < n_group; g++) {
+        const int i = group[g];
+        cost += label_cost(s, edges, NULL, 0, i, s->label[i]);
+        for (int k = first[i]; k < first[i + 1]; k++) {
+            const v7_pc_edge_t* e = &edges[list[k]];
+            const int next = e->left == i ? e->right : e->left;
+            const double wall = wall_cost(s, e, s->label[i], next < 0 ? NOTHING : s->label[next]);
+            cost += next >= 0 && in[next] ? 0.5 * wall : wall;   // inner edges come up twice
+        }
+    }
+    return cost;
+}
+
+// Carry the roofs around on into the gaps where the laser saw nothing, when
+// that saves more wall than it costs. A gap is filled as a whole: its cells one
+// by one would each need new walls.
+static int fill_unseen(shape_t* s, const v7_pc_edge_t* edges, int n_edges) {
+    const int n = s->cells.n_cells, nr = s->n_roofs;
+    if (!s->lowest) return 0;
+    int rc = -1;
+    int *first = NULL, *list = NULL;
+    bool* in = (bool*)safe_calloc_array((size_t)n, sizeof(bool));
+    bool* done_cell = (bool*)safe_calloc_array((size_t)n, sizeof(bool));
+    bool* near = (bool*)safe_malloc_array((size_t)nr, sizeof(bool));
+    int* group = (int*)safe_malloc_array((size_t)n, sizeof(int));
+    int* best = (int*)safe_malloc_array((size_t)n, sizeof(int));
+    if (!in || !done_cell || !near || !group || !best) goto done;
+    if (edges_by_cell(s, edges, n_edges, &first, &list) != 0) goto done;
+    for (int i0 = 0; i0 < n; i0++) {
+#define IS_GAP(i) (s->label[i] == NOTHING && !done_cell[i] && s->unseen[i] > 0.5 * v7_pc_cell_area(&s->cells, i))
+        if (!IS_GAP(i0)) continue;
+        int n_group = 0;
+        memset(near, 0, (size_t)nr * sizeof(bool));
+        group[n_group++] = i0;
+        in[i0] = done_cell[i0] = true;
+        for (int g = 0; g < n_group; g++)
+            for (int k = first[group[g]]; k < first[group[g] + 1]; k++) {
+                const v7_pc_edge_t* e = &edges[list[k]];
+                const int next = e->left == group[g] ? e->right : e->left;
+                if (next < 0) continue;
+                if (s->label[next] != NOTHING) near[s->label[next]] = true;
+                else if (IS_GAP(next)) { group[n_group++] = next; in[next] = done_cell[next] = true; }
+            }
+#undef IS_GAP
+        double least = group_cost(s, edges, first, list, group, n_group, in) - 1e-6;
+        for (int g = 0; g < n_group; g++) best[g] = NOTHING;
+        for (int start = 0; start < nr; start++) {
+            if (!near[start]) continue;
+            for (int g = 0; g < n_group; g++) s->label[group[g]] = start;
+            for (int pass = 0, moved = 1; moved && pass < 20; pass++) {
+                moved = 0;
+                for (int g = 0; g < n_group; g++) {
+                    const int i = group[g], *mine = list + first[i], n_mine = first[i + 1] - first[i];
+                    int take = NOTHING;
+                    double cost = label_cost(s, edges, mine, n_mine, i, NOTHING);
+                    for (int l = 0; l < nr; l++) {
+                        if (!near[l] || clearance(s, &s->cells.cells[i], l, NOTHING) < STEP_MIN_M) continue;
+                        const double c = label_cost(s, edges, mine, n_mine, i, l);
+                        if (c < cost - 1e-6) { cost = c; take = l; }
+                    }
+                    if (take != s->label[i]) { s->label[i] = take; moved++; }
+                }
+            }
+            const double cost = group_cost(s, edges, first, list, group, n_group, in);
+            if (cost >= least) continue;
+            least = cost;
+            for (int g = 0; g < n_group; g++) best[g] = s->label[group[g]];
+        }
+        for (int g = 0; g < n_group; g++) { s->label[group[g]] = best[g]; in[group[g]] = false; }
+    }
+    rc = 0;
+done:
+    free(in); free(done_cell); free(near); free(group); free(best); free(first); free(list);
     return rc;
 }
 
@@ -1332,7 +1495,7 @@ void v7_cs_outputs_free(v7_cs_outputs_t* o) {
 
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
-                  v7_cs_outputs_t* out) {
+                  const double* points, size_t n_points, v7_cs_outputs_t* out) {
     if (!out) return -1;
     memset(out, 0, sizeof(*out));
     if (!planes || !polygons || !n_planes || !n_polygons) return 0;
@@ -1370,8 +1533,10 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
     if (find_lines(&s) != 0 || v7_pc_init(&s.cells, lo[0], lo[1], hi[0], hi[1]) != 0) goto done;
     for (int i = 0; i < s.n_lines; i++)
         if (v7_pc_cut(&s.cells, s.lines[i]) != 0) goto done;
+    if (bin_points(&s, points, n_points, lo, hi) != 0) goto done;
     if (label_cells(&s) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
     if (smooth_labels(&s, edges, n_edges) != 0) goto done;
+    if (fill_unseen(&s, edges, n_edges) != 0 || smooth_labels(&s, edges, n_edges) != 0) goto done;
     if (merge_small(&s, edges, n_edges, 2) != 0 || smooth_labels(&s, edges, n_edges) != 0) goto done;
     for (int mode = 0; mode < 3; mode++)
         if (merge_small(&s, edges, n_edges, mode) != 0) goto done;
@@ -1393,6 +1558,8 @@ done:
     free(s.roofs);
     free(s.walls);
     free(s.lines);
+    free(s.lowest);
+    free(s.unseen);
     free(s.body);
     free(s.eave);
     free(s.label);

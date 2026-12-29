@@ -22,7 +22,7 @@ import numpy as np
 import render
 import watertight
 from graph import read_flats
-from houses import House, catalogue, flat, gable, random_houses
+from houses import House, catalogue, flat, gable, random_houses, random_patchy
 from scan import scan, write_case
 from score import score
 from surface import Flat, flats
@@ -188,6 +188,7 @@ def main():
     ap.add_argument("--pipeline", default=PIPELINE)
     ap.add_argument("--only", help="comma-separated house names")
     ap.add_argument("--random", type=int, metavar="N", help="score N random houses, without baseline")
+    ap.add_argument("--patchy", action="store_true", help="with --random: bent rows with bare patches in the scan")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -199,7 +200,8 @@ def main():
         ap.error("--bin and --out are required")
     if args.random and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
-    houses = random_houses(args.random, args.seed) if args.random else catalogue()
+    make = random_patchy if args.patchy else random_houses
+    houses = make(args.random, args.seed) if args.random else catalogue()
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)
     if unknown:
