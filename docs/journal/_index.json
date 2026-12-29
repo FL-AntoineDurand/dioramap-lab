@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 198,
+  "total": 199,
   "categoryCounts": {
     "design": 16,
-    "development": 76,
+    "development": 77,
     "finding": 25,
     "idea": 31,
     "review": 14,
@@ -13,7 +13,7 @@
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 159,
+    "concluded": 160,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 39,
+    "v7": 40,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -286,7 +286,7 @@
     "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 9,
+    "synthetic": 10,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -296,7 +296,7 @@
     "snap-edges": 1,
     "wall-edges": 1,
     "debugging": 3,
-    "clustering": 3,
+    "clustering": 4,
     "tooling": 1,
     "v6": 12,
     "todo": 1,
@@ -484,7 +484,7 @@
     "pvgis": 1,
     "feasibility": 1,
     "eave": 1,
-    "close-shape": 4,
+    "close-shape": 5,
     "watertight": 2,
     "overhang": 2,
     "scoring": 2,
@@ -498,7 +498,9 @@
     "cityjson": 1,
     "export": 1,
     "real-data": 1,
-    "tower": 1
+    "tower": 1,
+    "rooftop-objects": 1,
+    "chimneys": 1
   },
   "milestones": [
     {
@@ -587,6 +589,27 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-rooftop-objects",
+      "date": "2026-12-29",
+      "title": "Boxes around chimneys and other rooftop objects",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "rooftop-objects",
+        "chimneys",
+        "clustering",
+        "synthetic",
+        "close-shape",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-lod2-benchmark-files"
+      ],
+      "path": "2026/12/2026-12-29-rooftop-objects.md"
+    },
     {
       "id": "2026-12-29-lod2-benchmark-files",
       "date": "2026-12-29",

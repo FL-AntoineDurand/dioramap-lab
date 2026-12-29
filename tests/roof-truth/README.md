@@ -62,7 +62,20 @@ through an eave, a roof with bare patches in the scan). `scan.py` flies a simula
 overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
 Walls are only hit where a real scanner would hit them.
 
-Limits: no trees, chimneys or neighbouring buildings, and no curved roofs.
+Limits: no neighbouring buildings and no curved roofs. Trees and chimneys are in a check of their own:
+
+## Chimneys and other rooftop objects
+
+```bash
+python3 tests/roof-truth/rooftop.py --bin build/dioramap-processor --out /tmp/rooftop --random 24 --seed 1 --jobs 4
+```
+
+puts boxes of known size (chimneys, air conditioning units) on random houses, with trees over some
+roofs, and checks the boxes of `v7-rooftop-objects`: found, missed, false, size and height. The scan is
+blurred like a real one, which matters for things this small. `models.png` shows the
+objects in purple. Seeds 1, 201 and 202 are used up: take new ones for an untuned check.
+
+## Add a house
 
 To add a house, add an entry to `catalogue()`, run `--self-test`, look at its image, then
 save the baseline.

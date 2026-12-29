@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Chimneys and other rooftop objects** (new step `v7-rooftop-objects`, artifact `rooftop-objects`):
+  laser points above the finished roof are grouped, and each group gets a box, purple in the lab
+  UI. Branches and pieces of roof that the model missed are told apart and kept in layers of their
+  own. On 48 synthetic houses it was not tuned on, it finds 154 of 159 objects, with 2 false boxes
+  (`tests/roof-truth/rooftop.py`).
 - **Harder houses in the roof shape check**: four with wings at several heights or a round tower,
   and `--random N --wings` makes more. They show what the first 27 hid: round towers and the
   corners of small hipped wings are still wrong.

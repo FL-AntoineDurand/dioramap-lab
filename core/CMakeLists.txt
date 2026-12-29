@@ -599,6 +599,8 @@ add_library(dioramap_steps_v7 STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-plan-cells.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-close-shape-impl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-close-shape.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-rooftop-objects-impl.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-rooftop-objects.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-boundary-regularize-impl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-boundary-regularize.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-score-intrinsic-impl.c

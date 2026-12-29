@@ -26,6 +26,7 @@
     {"step": "v7-boundary-classify", "params": {"perimDist3D": 0.3, "perimDistXZ": 0.3, "perimCollinearMinDeg": 15.0, "perimMinOverlapM": 0.3, "wallTiltMinDeg": 72.0, "pipProbeOffsetM": 0.15, "pipStepLenM": 0.1, "pipCoverageThreshold": 0.5, "ignoreGroundPlanes": true}},
     {"step": "v7-wall-detect", "params": {"overhangCapM": 1.5, "defaultOverhangM": 0.3, "mergeAngleDeg": 10.0, "wallTiltMinDeg": 72.0}},
     {"step": "v7-close-shape"},
+    {"step": "v7-rooftop-objects"},
     {"step": "v7-score-intrinsic"},
     {"step": "v7-score-intrinsic-postwall"}
   ]
