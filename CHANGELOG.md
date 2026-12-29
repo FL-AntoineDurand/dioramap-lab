@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Round towers and domes** (new step `v7-round-parts`): cones and domes are found before the
+  flat roofs, and the closed shape gets them back as 12 to 24 regular flat sides
+  (`v7-close-shape` v7). Buildings without one stay the same to the byte. On untuned synthetic
+  buildings with a cone or dome, roofs go from 91.8 to 99.5 and walls from 76.5 to 98.6.
+  `extract-buildings` now writes `extracted-buildings`, and `v7-round-parts` turns it into
+  `per-building-records`: a pipeline of your own that uses the v7 steps needs the new step after
+  `extract-buildings`. The roof shape check has four more houses.
 - **Chimneys and other rooftop objects** (new step `v7-rooftop-objects`, artifact `rooftop-objects`):
   laser points above the finished roof are grouped, and each group gets a box, purple in the lab
   UI. Branches and pieces of roof that the model missed are told apart and kept in layers of their

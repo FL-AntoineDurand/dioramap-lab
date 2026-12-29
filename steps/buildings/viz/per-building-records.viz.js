@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// step-visualizer: per-building-records (artifact written by extract-buildings).
+// step-visualizer: per-building-records (artifact written by v7-round-parts, from
+// the extracted-buildings of extract-buildings: same layout, see
+// extracted-buildings.viz.js).
 //
 // Phase 1 of the roof-recon evaluation. Renders every extracted building
 // in a distinct hue: footprint as a closed line ring on the ground plane,

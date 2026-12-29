@@ -8,7 +8,7 @@
 //           "buffer_m":   float  (default 5.0) — horizontal distance in
 //             metres around each footprint within which lidar points are
 //             also included. See "roof-entry semantics" below. }
-// Writes: per-building-records — AK_ARRAY_INLINE, variable-length records
+// Writes: extracted-buildings — AK_ARRAY_INLINE, variable-length records
 //         (stride=0). One record per surviving building.
 //
 // Phase 1 of the roof-recon evaluation. Slices the disc-wide point cloud
@@ -515,7 +515,7 @@ static int exec_fn(step_context_t* ctx) {
         // arrays so downstream sees consistent per-building counts.
         free(records);
         free(frames);
-        if (step_write_array_inline(ctx, "per-building-records",
+        if (step_write_array_inline(ctx, "extracted-buildings",
                                      NULL, 0, 0, 0) != 0) return -1;
         return step_write_array_inline(ctx, "building-local-frames",
                                         NULL, 0, 0, 0);
@@ -537,7 +537,7 @@ static int exec_fn(step_context_t* ctx) {
     free(records);
 
     if (rc == 0) {
-        rc = step_write_array_inline(ctx, "per-building-records",
+        rc = step_write_array_inline(ctx, "extracted-buildings",
                                      b.bytes, b.len, b.n_records, 0);
     }
     blob_free(&b);
@@ -571,15 +571,15 @@ static const step_read_t reads_arr[] = {
     {.name = "canonical-location"},
 };
 static const step_write_t writes_arr[] = {
-    {.name = "per-building-records",
+    {.name = "extracted-buildings",
      .kind = AK_ARRAY_INLINE,
      .visibility = STEP_VIS_DEBUG,
      .array = true},
     // Phase 5.1c: building-local frame info — one fixed-stride record
     // per building (centroid xyz + bbox_min xyz + bbox_max xyz, 9 × F64
-    // = 72 B). Pulled out of per-building-records so consumers don't
+    // = 72 B). Pulled out of extracted-buildings so consumers don't
     // need to parse the variable-length record format just to read the
-    // centroid. The bbox is duplicated from per-building-records' header
+    // centroid. The bbox is duplicated from extracted-buildings' header
     // (bytes 12..59) on purpose — direct read here vs walking a record
     // schema there.
     {.name = "building-local-frames",
@@ -594,9 +594,11 @@ const step_def_t extract_buildings_def = {
     //     not strict-PIP. Bumped to invalidate v1 cache entries so a
     //     warm cache doesn't serve the old (smaller) point set.
     // v3: emits building-local-frames (Phase 5.1c). Bytes of
-    //     per-building-records are unchanged; the version bump is
+    //     extracted-buildings are unchanged; the version bump is
     //     mandatory because the writes set changed.
-    .version = 4, // 5.1d: ARRAY_INLINE 8-byte aligned format
+    // v5: per-building-records is now called extracted-buildings, because
+    //     v7-round-parts writes per-building-records from it.
+    .version = 5,
     .reads = reads_arr,
     .n_reads = sizeof(reads_arr) / sizeof(reads_arr[0]),
     .writes = writes_arr,

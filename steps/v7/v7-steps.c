@@ -7,6 +7,7 @@ int v7_register_steps(void) {
     if (step_register(&v7_derive_thresholds_def) != 0) return -1;
     if (step_register(&v7_tile_signals_def) != 0) return -1;
     if (step_register(&v7_load_real_test_case_def) != 0) return -1;
+    if (step_register(&v7_round_parts_def) != 0) return -1;
     if (step_register(&build_building_kd_trees_def) != 0) return -1;
     if (step_register(&v7_hemisphere_segment_def) != 0) return -1;
     if (step_register(&v7_normal_cascade_seed_def) != 0) return -1;
