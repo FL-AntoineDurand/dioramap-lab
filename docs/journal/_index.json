@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 206,
+  "total": 205,
   "categoryCounts": {
     "design": 16,
     "development": 78,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 22,
+    "bugfix": 21,
     "benchmark": 10,
     "experiment": 10
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 167,
+    "concluded": 166,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 47,
+    "v7": 46,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -190,7 +190,7 @@
     "cascade-ridge-detect": 1,
     "anti-pattern": 1,
     "wiring": 4,
-    "cache": 3,
+    "cache": 2,
     "artifacts": 3,
     "global-index": 1,
     "kd-tree": 2,
@@ -271,7 +271,7 @@
     "ct-radon": 1,
     "extract-denoise": 5,
     "ablation": 2,
-    "classification": 5,
+    "classification": 4,
     "plane-fitting": 1,
     "recall": 1,
     "per-point-metadata": 4,
@@ -504,8 +504,8 @@
     "chimneys": 1,
     "planes": 1,
     "corners": 1,
-    "providers": 2,
-    "berlin": 2
+    "providers": 1,
+    "berlin": 1
   },
   "milestones": [
     {
@@ -594,25 +594,6 @@
     }
   ],
   "entries": [
-    {
-      "id": "2026-12-29-berlin-buildings-marked-as-trees",
-      "date": "2026-12-29",
-      "title": "Berlin buildings had no roof — the survey marks them as trees",
-      "category": "bugfix",
-      "status": "concluded",
-      "tags": [
-        "providers",
-        "berlin",
-        "classification",
-        "cache",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-roof-sides-without-a-plane"
-      ],
-      "path": "2026/12/2026-12-29-berlin-buildings-marked-as-trees.md"
-    },
     {
       "id": "2026-12-29-berlin-buildings-marked-as-trees",
       "date": "2026-12-29",
