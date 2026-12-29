@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Round towers and domes** (new step `v7-round-parts`): cones and domes are found before the
+  flat roofs, and the closed shape gets them back as 12 to 24 regular flat sides
+  (`v7-close-shape` v7). Buildings without one stay the same to the byte. On untuned synthetic
+  buildings with a cone or dome, roofs go from 92.9 to 99.5 and walls from 76.6 to 98.6.
+  `extract-buildings` now writes `extracted-buildings`, and `v7-round-parts` turns it into
+  `per-building-records`: a pipeline of your own that uses the v7 steps needs the new step after
+  `extract-buildings`. The roof shape check has four more houses.
 - **Roof sides that a larger roof crosses are found** (`v7-grow-refit-merge` v14): such a side got
   no plane of its own, and the corners and walls around it went wrong, mostly on small hipped
   wings. On 80 new random synthetic houses roofs go from 98.4 to 98.9 and walls from 93.8 to 94.8.

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #define ON_LINE_M 1e-4   // a vertex this close to a line is on it
+#define PASS_M    1e-3   // a segment runs through a cell from this length on
 
 static int add_vertex(v7_pc_cells_t* p, double x, double y) {
     if (p->n_verts == p->cap_verts) {
@@ -72,7 +73,16 @@ void v7_pc_free(v7_pc_cells_t* p) {
 
 typedef struct cut { int v0, v1, mid; } cut_t;
 
-int v7_pc_cut(v7_pc_cells_t* p, v7_pc_line_t line) {
+// Put vertex v after position `at` of the cell.
+static int cell_insert(v7_pc_cell_t* c, int at, int v) {
+    if (cell_push(c, v) != 0) return -1;
+    memmove(c->v + at + 2, c->v + at + 1, (size_t)(c->n - at - 2) * sizeof(int));
+    c->v[at + 1] = v;
+    return 0;
+}
+
+// `only`: the cells to cut, or NULL for all.
+static int cut_cells(v7_pc_cells_t* p, v7_pc_line_t line, const bool* only) {
     const int n_verts = p->n_verts, n_cells = p->n_cells;
     int rc = -1;
     size_t n_cuts = 0, cap_cuts = 0;
@@ -84,11 +94,12 @@ int v7_pc_cut(v7_pc_cells_t* p, v7_pc_line_t line) {
         side[v] = fabs(s) < ON_LINE_M ? 0.0 : s;
     }
     for (int ci = 0; ci < n_cells; ci++) {
+        if (only && !only[ci]) continue;
         const v7_pc_cell_t c = p->cells[ci];
         int pos = 0, neg = 0;
         for (int i = 0; i < c.n; i++) { pos += side[c.v[i]] > 0; neg += side[c.v[i]] < 0; }
         if (!pos || !neg) continue;
-        v7_pc_cell_t part[2] = {{0}, {0}};
+        v7_pc_cell_t part[2] = {{.tag = c.tag}, {.tag = c.tag}};
         bool ok = true;
         for (int i = 0; i < c.n && ok; i++) {
             const int a = c.v[i], b = c.v[(i + 1) % c.n];
@@ -116,10 +127,58 @@ int v7_pc_cut(v7_pc_cells_t* p, v7_pc_line_t line) {
         free(p->cells[ci].v);
         p->cells[ci] = part[0];
     }
+    for (int ci = 0; ci < n_cells && only; ci++) {
+        v7_pc_cell_t* c = &p->cells[ci];
+        for (int i = 0; i < c->n && !only[ci]; i++) {
+            const int a = c->v[i], b = c->v[(i + 1) % c->n];
+            for (size_t k = 0; k < n_cuts; k++) {
+                if (cuts[k].v0 != (a < b ? a : b) || cuts[k].v1 != (a < b ? b : a)) continue;
+                if (cell_insert(c, i++, cuts[k].mid) != 0) goto done;
+                break;
+            }
+        }
+    }
     rc = 0;
 done:
     free(cuts);
     free(side);
+    return rc;
+}
+
+int v7_pc_cut(v7_pc_cells_t* p, v7_pc_line_t line) { return cut_cells(p, line, NULL); }
+
+int v7_pc_cut_cell(v7_pc_cells_t* p, int cell, v7_pc_line_t line) {
+    bool* only = (bool*)safe_calloc_array((size_t)p->n_cells, sizeof(bool));
+    if (!only) return -1;
+    only[cell] = true;
+    const int rc = cut_cells(p, line, only);
+    free(only);
+    return rc;
+}
+
+int v7_pc_cut_along(v7_pc_cells_t* p, double x0, double y0, double x1, double y1) {
+    const double dx = x1 - x0, dy = y1 - y0, len = hypot(dx, dy);
+    if (len < PASS_M) return 0;
+    bool* only = (bool*)safe_calloc_array((size_t)p->n_cells, sizeof(bool));
+    if (!only) return -1;
+    for (int ci = 0; ci < p->n_cells; ci++) {
+        const v7_pc_cell_t* c = &p->cells[ci];
+        double from = 0.0, to = len;      // the part of the segment inside the cell
+        for (int i = 0; i < c->n && to - from >= PASS_M; i++) {
+            const int a = c->v[i], b = c->v[(i + 1) % c->n];
+            const double ex = p->x[b] - p->x[a], ey = p->y[b] - p->y[a], el = hypot(ex, ey);
+            if (el <= 0.0) continue;
+            const double in = (ex * (y0 - p->y[a]) - ey * (x0 - p->x[a])) / el - ON_LINE_M;   // distance inside at the start
+            const double rate = (ex * dy - ey * dx) / (el * len);
+            if (fabs(rate) < 1e-12) { if (in <= 0.0) to = -1.0; continue; }
+            const double at = -in / rate;
+            if (rate > 0.0) from = fmax(from, at); else to = fmin(to, at);
+        }
+        only[ci] = to - from >= PASS_M;
+    }
+    const v7_pc_line_t line = {dy / len, -dx / len, (dy * x0 - dx * y0) / len};
+    const int rc = cut_cells(p, line, only);
+    free(only);
     return rc;
 }
 
@@ -168,9 +227,7 @@ int v7_pc_split_edge(v7_pc_cells_t* p, const v7_pc_edge_t* e, double x, double y
         v7_pc_cell_t* c = &p->cells[ci];
         int at = 0;
         while (at < c->n && c->v[at] != from) at++;
-        if (at == c->n || cell_push(c, v) != 0) return -1;
-        memmove(c->v + at + 2, c->v + at + 1, (size_t)(c->n - at - 2) * sizeof(int));
-        c->v[at + 1] = v;
+        if (at == c->n || cell_insert(c, at, v) != 0) return -1;
     }
     return v;
 }

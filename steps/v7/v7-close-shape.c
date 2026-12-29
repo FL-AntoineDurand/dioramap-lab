@@ -260,7 +260,8 @@ static int emit_rings(rg_writer_t* w, const v7_cs_outputs_t* o, uint32_t section
 }
 
 static int close_building(const uint8_t* bytes, size_t len, const double c[3],
-                          const double* points, const int* planes_of, size_t n_points, blob_t* out) {
+                          const double* points, const int* planes_of, size_t n_points,
+                          const v7_rp_part_t* parts, size_t n_parts, blob_t* out) {
     static const uint32_t REPLACED[] = {
         RG_SECT_PLANES, RG_SECT_CORNERS, RG_SECT_EDGES, RG_SECT_POLYGON_PATHS, RG_SECT_POLYGON_HOLES,
         RG_SECT_PERIMETER_TAGS, RG_SECT_NEW_ADJACENCIES, RG_SECT_DOF_TAGS};
@@ -270,11 +271,18 @@ static int close_building(const uint8_t* bytes, size_t len, const double c[3],
     v7_cs_outputs_t o = {0};
     rg_writer_t w;
     rg_writer_init(&w);
-    uint8_t* tlv = NULL;
+    uint8_t *tlv = NULL, *empty = NULL;
     size_t tlv_len = 0;
+    if (!bytes) {    // no flat roof at all: an empty graph for the round parts to go into
+        if (rg_writer_finalize(&w, &empty, &len) != 0) goto done;
+        rg_writer_free(&w);
+        rg_writer_init(&w);
+        bytes = empty;
+    }
     if (rg_reader_open(&r, bytes, len) != 0) goto done;
     if (parse_upstream(&r, c, &up) != 0) goto done;
-    if (v7_cs_compute(up.planes, up.n_planes, up.polygons, up.n_polygons, points, planes_of, n_points, &o) != 0) goto done;
+    if (v7_cs_compute_round(up.planes, up.n_planes, up.polygons, up.n_polygons, points, planes_of, n_points, parts, n_parts, &o) != 0)
+        goto done;
     if (rg_writer_passthrough_n(&w, &r, REPLACED, sizeof(REPLACED) / sizeof(REPLACED[0])) != 0) goto done;
     if (emit_planes(&w, &r, &o, c) != 0) goto done;
     if (emit_corners_and_edges(&w, &o, c) != 0) goto done;
@@ -284,6 +292,7 @@ static int close_building(const uint8_t* bytes, size_t len, const double c[3],
     rc = blob_push(out, tlv, tlv_len);
 done:
     free(tlv);
+    free(empty);
     rg_writer_free(&w);
     v7_cs_outputs_free(&o);
     upstream_free(&up);
@@ -294,7 +303,8 @@ done:
 
 static int v7_close_shape_exec(step_context_t* ctx) {
     const size_t n = step_array_len(ctx, "per-building-records");
-    if (step_array_len(ctx, "grm-owner") != n || step_array_len(ctx, "wall-detect-roof-graph") != n || step_array_len(ctx, "building-local-frames") != n) {
+    if (step_array_len(ctx, "grm-owner") != n || step_array_len(ctx, "wall-detect-roof-graph") != n || step_array_len(ctx, "building-local-frames") != n ||
+        step_array_len(ctx, "round-parts") != n) {
         fprintf(stderr, "[v7-close-shape] count mismatch across per-bldg arrays\n");
         return -1;
     }
@@ -309,8 +319,12 @@ static int v7_close_shape_exec(step_context_t* ctx) {
         double c[3];
         const uint8_t* bytes = NULL;
         size_t len = 0;
-        if (v7_per_bldg_load_frame(ctx, i, &gidx, &n_pts, &c[0], &c[1], &c[2]) != 0 ||
-            step_array_read_bytes(ctx, "wall-detect-roof-graph", i, &bytes, &len) != 0 || !bytes || len < 32) {
+        const uint8_t *round = NULL, *from = NULL;
+        size_t round_len = 0;
+        if (step_array_read_bytes(ctx, "round-parts", i, &round, &round_len) != 0) round_len = 0;
+        const size_t n_parts = v7_rp_record_parts(round, round_len, &from);
+        if (step_array_read_bytes(ctx, "wall-detect-roof-graph", i, &bytes, &len) != 0 || len < 32) bytes = NULL;
+        if (v7_per_bldg_load_frame(ctx, i, &gidx, &n_pts, &c[0], &c[1], &c[2]) != 0 || (!bytes && !n_parts)) {
             rc = blob_push(&out, NULL, 0);   // no model for this building
             continue;
         }
@@ -322,14 +336,17 @@ static int v7_close_shape_exec(step_context_t* ctx) {
         size_t n_local = 0;
         double* local = (double*)safe_malloc_array(3 * (size_t)n_pts + 1, sizeof(double));
         int* planes_of = (int*)safe_malloc_array((size_t)n_pts + 1, sizeof(int));
-        if (!local || !planes_of) { free(local); free(planes_of); rc = -1; break; }
+        v7_rp_part_t* parts = (v7_rp_part_t*)safe_malloc_array(n_parts + 1, sizeof(*parts));
+        if (!local || !planes_of || !parts) { free(local); free(planes_of); free(parts); rc = -1; break; }
+        if (n_parts) memcpy(parts, from, n_parts * sizeof(*parts));
         for (uint32_t k = 0; k < n_pts; k++) {
             if (gidx[k] >= n_positions) continue;
             for (int a = 0; a < 3; a++) local[3 * n_local + (size_t)a] = positions[3 * (size_t)gidx[k] + (size_t)a] - c[a];
             planes_of[n_local++] = owner ? owner[k] : -1;
         }
-        rc = close_building(bytes, len, c, local, planes_of, n_local, &out);
+        rc = close_building(bytes, len, c, local, planes_of, n_local, parts, n_parts, &out);
         free(local);
+        free(parts);
         free(planes_of);
         if (rc != 0) fprintf(stderr, "[v7-close-shape] bldg %zu failed\n", i);
     }
@@ -346,6 +363,7 @@ static const step_read_t v7_close_shape_reads[] = {
     {.name = "building-local-frames",  .array = true},
     {.name = "grm-owner",              .array = true},
     {.name = "wall-detect-roof-graph", .array = true},
+    {.name = "round-parts",            .array = true},
 };
 
 static const step_write_t v7_close_shape_writes[] = {
@@ -354,7 +372,7 @@ static const step_write_t v7_close_shape_writes[] = {
 
 const step_def_t v7_close_shape_def = {
     .name             = "v7-close-shape",
-    .version          = 6,  // v6: a roof on tall walls is no longer given away
+    .version          = 7,  // v7: round parts
     .reads            = v7_close_shape_reads,
     .n_reads          = sizeof(v7_close_shape_reads) / sizeof(v7_close_shape_reads[0]),
     .writes           = v7_close_shape_writes,

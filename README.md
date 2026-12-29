@@ -177,25 +177,26 @@ The steps, in execution order:
 |---|---|---|
 | 1 | `v7-load-real-test-case` | Load a bundled LiDAR extract: positions, classes, scan angles, flight-strip ids and return numbers |
 | 2 | `extract-buildings` | Collect the points within a buffer around each cadastre footprint, one record per building |
-| 3 | `build-building-kd-trees` | Build one k-d tree per building, shared by every later neighbourhood query |
-| 4 | `v7-derive-thresholds` | Derive per-building thresholds from point density, so gates adapt to sparse or dense scans |
-| 5 | `v7-tile-signals` | Per-point PCA features: normals, planarity, multi-scale curvature, plus Voronoi-area weights that compensate uneven density |
-| 6 | `v7-beam-incidence` | Recover each laser beam's direction per flight strip from scan angles; beams that pass through mark "no roof here" |
-| 7 | `v7-hemisphere-segment` | Cluster normals on an equal-area hemisphere, then split each orientation group into coplanar segments |
-| 8 | `v7-normal-cascade-seed` | Turn the segments into seed planes, skipping ridge and valley transitions by curvature |
-| 9 | `v7-density-voids-2` | Find point-density holes (LiDAR dropout, glass, dark roofing) and propose "ghost" plane seeds there |
-| 10 | `v7-grow-refit-merge` | Iterate: grow planes, refit them per flight strip, merge coplanar neighbours, until stable |
-| 11 | `v7-boundary-topology` | Build the roof graph skeleton: planes, ridges (hips, valleys, eaves) and ridge lines |
-| 12 | `v7-boundary-signals` | Add per-plane boundary evidence: ray-cast projections and open-angle, centre-of-mass and balance grids |
-| 13 | `v7-boundary-corners` | Build one pool of corners from ridge intersections, ridge ends and concave/convex anchors, shared only between planes of the same type |
-| 14 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost |
-| 15 | `v7-boundary-regularize` | Move corners to their best positions under degree-of-freedom constraints, welding and sharing corners where planes meet |
-| 16 | `v7-boundary-classify` | Label every outline edge: eave, shared, overhang, wall, level step |
-| 17 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
-| 18 | `v7-close-shape` | Join roofs, walls and floor into one closed shape, without gaps and without walls that cross |
-| 19 | `v7-rooftop-objects` | Put a box around each chimney, air conditioning unit and the like, from the laser points above the finished roof |
-| 20 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
-| 21 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
+| 3 | `v7-round-parts` | Find cones and domes (round towers, turrets), and set their points aside until the closed shape is made |
+| 4 | `build-building-kd-trees` | Build one k-d tree per building, shared by every later neighbourhood query |
+| 5 | `v7-derive-thresholds` | Derive per-building thresholds from point density, so gates adapt to sparse or dense scans |
+| 6 | `v7-tile-signals` | Per-point PCA features: normals, planarity, multi-scale curvature, plus Voronoi-area weights that compensate uneven density |
+| 7 | `v7-beam-incidence` | Recover each laser beam's direction per flight strip from scan angles; beams that pass through mark "no roof here" |
+| 8 | `v7-hemisphere-segment` | Cluster normals on an equal-area hemisphere, then split each orientation group into coplanar segments |
+| 9 | `v7-normal-cascade-seed` | Turn the segments into seed planes, skipping ridge and valley transitions by curvature |
+| 10 | `v7-density-voids-2` | Find point-density holes (LiDAR dropout, glass, dark roofing) and propose "ghost" plane seeds there |
+| 11 | `v7-grow-refit-merge` | Iterate: grow planes, refit them per flight strip, merge coplanar neighbours, until stable |
+| 12 | `v7-boundary-topology` | Build the roof graph skeleton: planes, ridges (hips, valleys, eaves) and ridge lines |
+| 13 | `v7-boundary-signals` | Add per-plane boundary evidence: ray-cast projections and open-angle, centre-of-mass and balance grids |
+| 14 | `v7-boundary-corners` | Build one pool of corners from ridge intersections, ridge ends and concave/convex anchors, shared only between planes of the same type |
+| 15 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost |
+| 16 | `v7-boundary-regularize` | Move corners to their best positions under degree-of-freedom constraints, welding and sharing corners where planes meet |
+| 17 | `v7-boundary-classify` | Label every outline edge: eave, shared, overhang, wall, level step |
+| 18 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
+| 19 | `v7-close-shape` | Join roofs, walls, floor and round parts into one closed shape, without gaps and without walls that cross |
+| 20 | `v7-rooftop-objects` | Put a box around each chimney, air conditioning unit and the like, from the laser points above the finished roof |
+| 21 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
+| 22 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
 
 The output is a **roof graph** (planes, ridges, corners, outline polygons) that the lab
 UI draws in 2D and 3D. The design rationale for every stage is in the research journal

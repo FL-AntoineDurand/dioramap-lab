@@ -19,6 +19,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 BIG = 1e3
+ROUND = 40           # sides of a round plan
 MIN_AREA = 0.02      # m², drops slivers left by polygon clipping
 UNDER_EAVE = 0.3     # m, a lower roof this far below an overhang still runs up to the wall
 
@@ -90,6 +91,9 @@ class House:
         self.name, self.blocks, self.slope, self.weak = name, blocks, slope, weak
         self.faces = self._roofs() + self._walls()
         self.outline = unary_union([b.eaves for b in blocks])
+        # Round parts, as centre x, centre y and radius of the eave.
+        self.rounds = [(*b.eaves.centroid.coords[0], math.sqrt(b.eaves.area / math.pi))
+                       for b in blocks if len(b.body.exterior.coords) > 12]
 
     def ground(self, x, y):
         return self.slope[0] * x + self.slope[1] * y
@@ -232,6 +236,23 @@ def spire(sides, radius, eave, apex, at=(0, 0), overhang=0.3):
     return Block(body, planes, overhang)
 
 
+def cone(radius, eave, apex, at=(0, 0), overhang=0.15):
+    """Round tower. 40 sides are within 1 cm of a circle."""
+    return spire(ROUND, radius, eave, apex, at=at, overhang=overhang)
+
+
+def dome(radius, eave, at=(0, 0), rings=6):
+    """Half sphere on round walls, from flat pieces that touch it."""
+    planes = [(0.0, 0.0, eave + radius)]
+    for t in np.radians(np.linspace(0, 78, rings + 1)[1:]):
+        for a in np.linspace(0, 2 * math.pi, 24, endpoint=False):
+            x, y = -math.tan(t) * math.cos(a), -math.tan(t) * math.sin(a)
+            planes.append((x, y, eave + radius / math.cos(t) - x * at[0] - y * at[1]))
+    body = Polygon([(at[0] + radius * math.cos(a), at[1] + radius * math.sin(a))
+                    for a in np.linspace(0, 2 * math.pi, ROUND, endpoint=False)])
+    return Block(body, planes, 0.0)
+
+
 def courtyard(outer, depth, eave, ridge, overhang=0.4):
     """Four mitred gable wings around a square court."""
     o, i = outer / 2, outer / 2 - depth
@@ -354,6 +375,10 @@ def catalogue():
         with_wings("manor", hip, 10, 15, 6.0, 9.4, 30, 0.3,
                    [(3, "tower", 2.5, 0, 7.6, 4.0, 0.1, 0.1), (0, "hip", 5, 7, 4.2, 2.0, 0.15, 0.2),
                     (1, "flat", 5, 6, 3.4, 0, -0.1, 0)]),
+        House("silo", [dome(3.2, 8.0)]),
+        House("cone-turret", [gable(9, 13, 5.2, 8.2, deg=20, overhang=0.3), cone(1.3, 6.8, 10.0, at=(2.0, 7.6))]),
+        House("dome-on-hall", [flat(13, 16, 5.0, deg=15), dome(4.0, 5.6)]),
+        House("church-apse", [gable(8, 16, 6, 10, deg=80, overhang=0.2), cone(3.4, 5.0, 7.6, at=(-7.9, 1.4))]),
     ]
     return {h.name: h for h in H}
 
