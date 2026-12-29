@@ -22,6 +22,10 @@ static const provider_drop_rule_t k_not_a_roof[] = {
     {NULL, NULL},
 };
 
+// The survey calls everything above the ground high vegetation (5), buildings
+// too. Class 1 says what is really known: not ground, not sorted any further.
+static const provider_class_map_t k_classes[] = {{5, 1}};
+
 static const provider_credit_t k_credits[] = {
     {"Geoportal Berlin (dl-de/zero-2-0)", "https://gdi.berlin.de/"},
     {"Open LiDAR Data (Flai)", "https://registry.opendata.aws/open-lidar-data/"},
@@ -74,7 +78,7 @@ static const double k_outline[][2] = {
 const provider_t provider_de_be = {
     .id = "de-be",
     .country = "Germany (Berlin)",
-    .rev = 1,
+    .rev = 2,
     .epsg = 25833, // ETRS89 / UTM 33N; heights in DHHN2016
     .outline = k_outline,
     .n_outline = sizeof(k_outline) / sizeof(k_outline[0]),
@@ -106,6 +110,8 @@ const provider_t provider_de_be = {
                 .label = "Berlin ALKIS parcels",
                 .url = GDI "services/wfs/alkis_flurstuecke",
                 .layer = "alkis_flurstuecke:flurstuecke"},
+    .class_map = k_classes,
+    .n_class_map = sizeof(k_classes) / sizeof(k_classes[0]),
     .noise_class = 7, // up to 70 m above and 120 m below the ground
     .credits = k_credits,
     .n_credits = sizeof(k_credits) / sizeof(k_credits[0]),

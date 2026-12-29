@@ -315,9 +315,11 @@ cached.
 **Known limits in Berlin**
 
 - The photos stop at the state border, so the surroundings of a scene near it are white there.
-- Everything above ground is class 5, buildings included. The engine only relies on class 2.
+- The survey marks everything above ground as class 5, buildings included. The class map makes it
+  class 1, because the roof pipeline drops planes that are mostly vegetation.
+- In a terraced row a middle house can still get no roof (seen at 52.44886, 13.44903): its flat roof
+  runs on into the neighbours, and too few corners are found to draw an outline.
 - The survey was flown in late 2025 and the photos in summer 2025.
-- One terraced building of 17 got no roof model, although it is fully scanned.
 
 **Belgium has no national source either.** Digitaal Vlaanderen covers Flanders, and its survey and
 photos include Brussels. Wallonia publishes its own data; the archive holds about half of it.

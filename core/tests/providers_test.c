@@ -118,6 +118,9 @@ static void test_classes(void) {
           "France and the Netherlands keep every point");
     check(provider_drop_class(&provider_de_be) == 7, "Berlin marks noise");
     check(c[0] == 1 && c[1] == 2 && c[2] == 6 && c[3] == 17 && c[4] == 9, "AHN 26 is a bridge");
+    uint8_t b[] = {1, 2, 5, 9};
+    provider_map_classes(&provider_de_be, b, 4);
+    check(b[0] == 1 && b[1] == 2 && b[2] == 1 && b[3] == 9, "Berlin 5 is not only vegetation");
 }
 
 #define TILE(name, x, y)                                                                           \

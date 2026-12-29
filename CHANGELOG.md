@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Buildings in Berlin get their roofs** (`de-be`, revision 2): the survey marks buildings as high
+  vegetation, which the roof pipeline drops. These points are now unclassified.
 - **Round towers and domes** (new step `v7-round-parts`): cones and domes are found before the
   flat roofs, and the closed shape gets them back as 12 to 24 regular flat sides
   (`v7-close-shape` v7). Buildings without one stay the same to the byte. On untuned synthetic
