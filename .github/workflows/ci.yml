@@ -47,6 +47,20 @@ jobs:
         run: ninja -C build
       - name: Test
         run: ctest --test-dir build --output-on-failure -j 4
+      # After ctest, which needs the system Python.
+      - if: matrix.build == 'Release'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Export houses to CityJSON and check the file
+        if: matrix.build == 'Release'
+        run: |
+          pip install -r tools/lod2-benchmark/requirements.txt
+          cd tools/lod2-benchmark
+          python synthetic_area.py --data /tmp/area --random 8 --seed 101
+          python lod2_benchmark.py --data /tmp/area --bin ../../build/dioramap-processor --out /tmp/area/out --area synthetic
+          python check.py /tmp/area/out/synthetic.city.json --footprints /tmp/area/footprints/synthetic.gpkg \
+            --truth /tmp/area/truth/synthetic.city.json --max-rmse 0.1
 
   roof-truth:
     name: roof shape scorer
@@ -56,7 +70,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r tests/roof-truth/requirements.txt
+      - run: pip install -r tests/roof-truth/requirements.txt -r tools/lod2-benchmark/requirements.txt
       - run: python tests/roof-truth/bench.py --self-test
       - run: python -m unittest discover tools/lod2-benchmark
 
