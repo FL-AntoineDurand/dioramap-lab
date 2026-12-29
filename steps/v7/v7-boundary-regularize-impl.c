@@ -1325,8 +1325,11 @@ int v7_br_compute(
     // n_cap so the op can mint new corners; corners_in is rebound to an over-sized
     // MUTABLE copy (the 84 reads stay unchanged). corners_owned is freed once, at
     // the single cleanup: convergence label (free(NULL) safe on early error paths).
-    enum { N_INSERT_MAX = 64 };
-    const size_t n_cap = n_corners + N_INSERT_MAX;
+    // Each plane may get PLANE_INSERT_MAX corners, so the room is never short,
+    // however many roofs the building has.
+    enum { PLANE_INSERT_MAX = 24 };
+    const size_t n_insert_max = (n_planes + 1) * PLANE_INSERT_MAX;
+    const size_t n_cap = n_corners + n_insert_max;
     v7_br_input_corner_t* corners_owned = NULL;
     size_t n_inserted = 0;   // #25: count of corners minted (new id = max_corner+1+this)
     uint32_t* plane_ins_cnt = NULL;   // #25: per-plane insertion budget counter
@@ -1334,7 +1337,7 @@ int v7_br_compute(
     for (size_t i = 0; i < n_planes;  i++) if (planes[i].id  > max_plane)  max_plane  = planes[i].id;
     for (size_t i = 0; i < n_corners; i++) if (corners_in[i].id > max_corner) max_corner = corners_in[i].id;
     if (id_map_build(&plane_map,  max_plane  + 1) != 0) goto cleanup;
-    if (id_map_build(&corner_map, max_corner + 1 + N_INSERT_MAX) != 0) goto cleanup;
+    if (id_map_build(&corner_map, max_corner + 1 + (uint32_t)n_insert_max) != 0) goto cleanup;
     for (size_t i = 0; i < n_planes;  i++) id_set(&plane_map,  planes[i].id,  (uint32_t)i);
     for (size_t i = 0; i < n_corners; i++) id_set(&corner_map, corners_in[i].id, (uint32_t)i);
     // Rebind corners_in to an over-sized mutable copy (shallow: ridge_ids pointers
@@ -2669,17 +2672,12 @@ inner_oom:
         } while (0)
 
     // ── #25 INSERT_CORNER_AT: mint a new corner at UV (_mu,_mv) on plane _p_pi's
-    //    polygon _p_pp, spliced into the ring after edge _ek. FATAL-aborts past the
-    //    buffer cap (fail-loud, Release-safe). Caller MUST self-int-check the
-    //    would-be ring first. RETAG_DOF sets DOF-2 + in-plane axes for the fresh
-    //    single-plane corner; the optimizer refines it on subsequent iterations.
+    //    polygon _p_pp, spliced into the ring after edge _ek. Caller MUST check
+    //    that n_corners < n_cap, and self-int-check the would-be ring first.
+    //    RETAG_DOF sets DOF-2 + in-plane axes for the fresh single-plane corner;
+    //    the optimizer refines it on subsequent iterations.
     #define INSERT_CORNER_AT(_p_pp, _p_pi, _ek, _mu, _mv)                                              \
         do {                                                                                          \
-            if (n_corners >= n_cap) {                                                                  \
-                fprintf(stderr, "[v7-boundary-regularize] FATAL: corner-insertion exceeded "           \
-                    "N_INSERT_MAX=%d (n_corners=%zu). Raise cap or investigate.\n", (int)N_INSERT_MAX, n_corners); \
-                abort();                                                                              \
-            }                                                                                         \
             poly_t* _ins_p = &polys[(_p_pp)];                                                          \
             if (!poly_reserve(_ins_p, _ins_p->n + 1)) { rc = -1; goto r1_ctx_oom; }                     \
             size_t   _ins_ci = n_corners++;                                                            \
@@ -3448,7 +3446,7 @@ inner_oom:
         // saturates + self-intersects when it stacks inserts without refinement.
         if (br_corner_insert && iter % 12 == 0 && iter + 20 <= params->max_iterations) {
             for (size_t _spi = 0; _spi < n_planes; _spi++) {
-                if (!pc[_spi].have || plane_ins_cnt[_spi] >= 24) continue;
+                if (!pc[_spi].have || plane_ins_cnt[_spi] >= PLANE_INSERT_MAX || n_corners >= n_cap) continue;
                 size_t _spp = SIZE_MAX;
                 for (size_t _q = 0; _q < n_polygon_paths; _q++)
                     if (polys[_q].plane_id == planes[_spi].id) { _spp = _q; break; }

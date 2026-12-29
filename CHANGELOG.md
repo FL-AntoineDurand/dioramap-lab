@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Very large buildings no longer stop the processor** (`v7-boundary-regularize`): a building that
+  needed more than 64 new corners aborted the whole program. The room now grows with the number of
+  roofs. Closing such a building (`v7-close-shape`) takes minutes instead of tens of minutes, with the
+  same result.
 - **Old, dense blocks no longer take minutes** (`v7-boundary-regularize`): the clean-up of the outlines
   skips work that cannot change its answer, and gives the same result to the byte. A block in Roeselare
   goes from 53 to 10 seconds.

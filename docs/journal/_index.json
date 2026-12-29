@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 211,
+  "total": 212,
   "categoryCounts": {
     "benchmark": 11,
-    "bugfix": 24,
+    "bugfix": 25,
     "development": 80,
     "experiment": 10,
     "design": 16,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 172,
+    "concluded": 173,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,7 +25,7 @@
     "export": 2,
     "real-data": 4,
     "large-buildings": 1,
-    "v7": 54,
+    "v7": 55,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
@@ -34,7 +34,7 @@
     "scoring": 4,
     "tower": 2,
     "hip": 2,
-    "close-shape": 10,
+    "close-shape": 11,
     "votes": 2,
     "outlines": 3,
     "footprint": 6,
@@ -54,7 +54,7 @@
     "overhang": 4,
     "watertight": 3,
     "ablation": 2,
-    "regularize": 2,
+    "regularize": 3,
     "classify": 2,
     "boundary-regularize": 14,
     "boundary-classify": 3,
@@ -512,9 +512,10 @@
     "feasibility": 1,
     "outline": 1,
     "terraced-houses": 3,
-    "performance": 1,
+    "performance": 2,
     "dense-blocks": 1,
-    "belgium": 1
+    "belgium": 1,
+    "lod2-contest": 1
   },
   "milestones": [
     {
@@ -623,6 +624,25 @@
         "2026-12-29-lod2-benchmark-files"
       ],
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
+    },
+    {
+      "id": "2026-12-29-very-large-buildings",
+      "date": "2026-12-29",
+      "title": "Very large buildings — no abort, and a faster closing step",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "close-shape",
+        "performance",
+        "lod2-contest",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-old-dense-blocks-finish"
+      ],
+      "path": "2026/12/2026-12-29-very-large-buildings.md"
     },
     {
       "id": "2026-12-29-old-dense-blocks-finish",

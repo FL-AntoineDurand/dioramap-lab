@@ -1918,6 +1918,49 @@ static void test_far_pairs_are_inactive(void) {
     CHECK(cut > 1000);
 }
 
+// A city block has hundreds of roofs, and each may need new corners. Room for
+// only 64 of them in all used to stop the whole program.
+static void test_many_roofs_get_new_corners(void) {
+    fprintf(stderr, "== test_many_roofs_get_new_corners\n");
+    enum { ROOFS = 72, SIDE = 9, PTS = ROOFS * SIDE * SIDE };
+    static v7_br_input_plane_t        planes[ROOFS];
+    static v7_br_input_corner_t       corners[ROOFS * 4];
+    static v7_br_input_polygon_path_t paths[ROOFS];
+    static uint32_t plane_ids[ROOFS], ids[ROOFS * 4];
+    static float    pos[PTS * 3];
+    static int16_t  owner[PTS];
+    size_t k = 0;
+    for (uint32_t r = 0; r < ROOFS; r++) {
+        // The outline is a 4 m square, the points also cover a gable-shaped
+        // piece beyond one side, which only a new corner can take in.
+        const double x0 = 20.0 * r, X[4] = { 0, 4, 4, 0 }, Z[4] = { 0, 0, 4, 4 };
+        planes[r] = mk_flat_plane(r, 5.0);
+        plane_ids[r] = r;
+        for (uint32_t c = 0; c < 4; c++) {
+            ids[4*r + c] = 4*r + c;
+            corners[4*r + c] = mk_corner(4*r + c, x0 + X[c], 5, Z[c], &plane_ids[r], 1, NULL, 0);
+        }
+        paths[r] = (v7_br_input_polygon_path_t){ .plane_id = r, .corner_ids = &ids[4*r], .n_corners = 4 };
+        for (int i = 0; i < SIDE; i++) for (int j = 0; j < SIDE; j++, k++) {
+            double z = 0.5 * i, reach = z < 4 ? 4 + 1.5 * (2 - fabs(z - 2)) : 4;
+            pos[3*k] = (float)(x0 + reach * j / (SIDE - 1)); pos[3*k + 1] = 5; pos[3*k + 2] = (float)z;
+            owner[k] = (int16_t)r;
+        }
+    }
+    v7_br_params_t params; v7_br_params_default(&params);
+    params.max_iterations  = 33;            // the 12th round adds corners
+    params.use_joint_moves = false;
+    v7_br_outputs_t out; v7_br_outputs_init(&out);
+    int rc = v7_br_compute(planes, ROOFS, corners, ROOFS * 4, NULL, 0, paths, ROOFS, NULL, 0, NULL, 0,
+                           pos, PTS, owner, NULL, 0.12, &params, &out);
+    CHECK(rc == 0);
+    CHECK(out.n_polygon_paths == ROOFS);
+    size_t more = 0;  // a later round may drop one again
+    for (size_t p = 0; p < out.n_polygon_paths; p++) more += out.polygon_paths[p].n_corners > 4;
+    CHECK(more > 64);
+    v7_br_outputs_free(&out);
+}
+
 int main(void) {
     test_null_params_rejected();
     test_all_null_zero_counts_noop();
@@ -1952,6 +1995,7 @@ int main(void) {
     test_t7_folded_ridge_tie_refuses();
     test_t7_growth_and_oom();
     test_plane_type_routing();
+    test_many_roofs_get_new_corners();
     test_wsd_shortcuts_are_exact();
     test_far_pairs_are_inactive();
     fprintf(stderr, "\n%d checks, %d failed\n", g_checks, g_failed);
