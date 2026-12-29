@@ -22,7 +22,7 @@ import numpy as np
 import render
 import watertight
 from graph import read_flats
-from houses import House, catalogue, flat, gable, random_houses, random_patchy
+from houses import House, catalogue, flat, gable, random_houses, random_patchy, random_wings
 from scan import scan, write_case
 from score import score
 from straight import jags
@@ -158,6 +158,8 @@ def self_test():
     check(jags(plate, [Flat("roof", saw(plate[0].outer))]) == 12, "four steps in an eave: 12 short sides")
     halves = [Flat("roof", plate[0].outer * [1, .5, 1] + [0, y, 0]) for y in (0, 5)]
     check(jags(plate, halves) == 0, "a roof in two pieces has no jags")
+    square = [Flat("roof", [[-5, 0, 3], [5, 0, 3], [5, 10, 3], [-5, 10, 3]])]
+    check(jags(square, square) == 0, "a model without any short side has no jags")
 
     def grow(k):
         return lambda r: r.mean(0) + (r - r.mean(0)) * k
@@ -207,6 +209,7 @@ def main():
     ap.add_argument("--only", help="comma-separated house names")
     ap.add_argument("--random", type=int, metavar="N", help="score N random houses, without baseline")
     ap.add_argument("--patchy", action="store_true", help="with --random: bent rows with bare patches in the scan")
+    ap.add_argument("--wings", action="store_true", help="with --random: houses with wings and round towers at several heights")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -216,9 +219,11 @@ def main():
         return self_test()
     if not args.bin or not args.out:
         ap.error("--bin and --out are required")
+    if (args.patchy or args.wings) and not args.random:
+        ap.error("--patchy and --wings go with --random")
     if args.random and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
-    make = random_patchy if args.patchy else random_houses
+    make = random_patchy if args.patchy else random_wings if args.wings else random_houses
     houses = make(args.random, args.seed) if args.random else catalogue()
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)
