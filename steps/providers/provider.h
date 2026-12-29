@@ -124,6 +124,7 @@ struct provider {
     const char* country; // "Netherlands"
     // Bump when a change to the descriptor must recompute this provider's
     // scenes (new source, new class map). Other countries keep their caches.
+    // Bump the version of canonicalize-location too: its own result is cached.
     int rev;
     int epsg;
 
