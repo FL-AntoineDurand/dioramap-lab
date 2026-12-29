@@ -30,6 +30,7 @@
 #define EDGE_END_M       1.00   // stretch near an edge end where the next wall's points show up
 #define SAME_LINE_COS    0.995  // eaves on one line share one wall line
 #define SAME_LINE_M      0.30
+#define SHARED_REACH_M   0.8      // from a shared footprint edge to the end of the roof, at most
 #define SIDE_M           0.80   // depth of the strips checked on both sides of an eave
 #define SIDE_GAP_M       0.25   // the outer strip starts here, past points on the wall itself
 #define SIDE_HALF_LEN_M  0.50   // length of a strip along the eave, either way
@@ -174,6 +175,7 @@ typedef struct eave {
     double seen;            // overhang measured on this eave alone
     size_t n_seen;          // wall points behind it
     double at_least;        // the LiDAR saw the ground this far under the eave
+    bool   shared;          // the next building starts here
 } eave_t;
 
 static int eave_sample(const eave_t* e, double t) {
@@ -297,6 +299,23 @@ static bool same_line(const eave_t* a, const eave_t* b) {
                 (b->az + 0.5 * b->len * b->tz - a->az) * a->nz) < SAME_LINE_M;
 }
 
+// No laser point ever hits a wall between two buildings, but its place is
+// known: where the roof stops at the next footprint.
+static bool is_shared(const eave_t* e, const v7_wd_shared_edge_t* shared, size_t n) {
+    double along = 0.0;
+    for (size_t i = 0; i < n; i++) {
+        const v7_wd_shared_edge_t* g = &shared[i];
+        const double dx = g->bx - g->ax, dz = g->bz - g->az, len = hypot(dx, dz);
+        if (len < SAMPLE_M || fabs(dx * e->tx + dz * e->tz) < SAME_LINE_COS * len) continue;
+        const double off = (0.5 * (g->ax + g->bx) - e->ax) * e->nx + (0.5 * (g->az + g->bz) - e->az) * e->nz;
+        if (fabs(off) > SHARED_REACH_M) continue;
+        const double t0 = (g->ax - e->ax) * e->tx + (g->az - e->az) * e->tz;
+        const double t1 = (g->bx - e->ax) * e->tx + (g->bz - e->az) * e->tz;
+        along += fmax(0.0, fmin(e->len, fmax(t0, t1)) - fmax(0.0, fmin(t0, t1)));
+    }
+    return along > 0.5 * e->len;
+}
+
 static void settle_overhangs(eave_t* eaves, size_t n, const v7_wd_params_t* params, double* buf) {
     size_t n_seen = 0;
     double deepest = params->default_overhang_m;
@@ -314,6 +333,7 @@ static void settle_overhangs(eave_t* eaves, size_t n, const v7_wd_params_t* para
             weight += (double)eaves[j].n_seen;
             at_least = fmax(at_least, eaves[j].at_least);
         }
+        if (eaves[i].shared && !eaves[i].n_seen) continue;      // 0
         eaves[i].overhang = weight > 0.0 ? sum / weight : fmax(usual, at_least);
     }
 }
@@ -519,6 +539,7 @@ static void grab_points(const scene_t* s, v7_wd_outputs_t* o, int32_t* owner, do
 int v7_wd_compute(
     const v7_wd_input_plane_t* planes, size_t n_planes,
     const v7_wd_input_ring_t* rings, size_t n_rings,
+    const v7_wd_shared_edge_t* shared, size_t n_shared,
     const float* positions, size_t n_points,
     int32_t* owner_inout,
     double point_plane_dist_threshold,
@@ -588,6 +609,7 @@ int v7_wd_compute(
             if (!any) { free(e->open); memset(e, 0, sizeof(*e)); continue; }
             e->ground = nearest_ground(&s, e, owner_inout, planes, n_planes);
             measure_overhang(&s, e, params->overhang_cap_m, buf);
+            e->shared = is_shared(e, shared, n_shared);
             edge_eaves[edge] = e;
             n_eaves++;
         }

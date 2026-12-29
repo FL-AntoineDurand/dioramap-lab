@@ -361,6 +361,7 @@ static int emit_polygon_paths(rg_writer_t* w, const uint8_t* up_bytes, size_t up
 static int process_bldg(rg_writer_t* w,
                          const uint8_t* up_bytes, size_t up_len,
                          double cx, double cy, double cz,
+                         const v7_wd_shared_edge_t* shared, size_t n_shared,
                          const float* positions_local, size_t n_pts_local,
                          int32_t* owner_local,
                          double pp_dist_threshold,
@@ -376,7 +377,7 @@ static int process_bldg(rg_writer_t* w,
     static const v7_wd_input_plane_t NO_PLANES[1] = {{0}};
     int crc = v7_wd_compute(
         up.planes ? up.planes : NO_PLANES, up.n_planes,
-        up.rings ? up.rings : NO_RINGS, up.n_rings,
+        up.rings ? up.rings : NO_RINGS, up.n_rings, shared, n_shared,
         positions_local, n_pts_local, owner_local, pp_dist_threshold,
         up.next_plane_id, up.next_corner_id, params, out);
     if (crc != 0) {
@@ -392,6 +393,66 @@ static int process_bldg(rg_writer_t* w,
     if (emit_corners     (w, up_bytes, up_len, out, cx, cy, cz) != 0) { upstream_free(&up); return -1; }
     if (emit_polygon_paths(w, up_bytes, up_len, &up, params, out) != 0) { upstream_free(&up); return -1; }
     upstream_free(&up);
+    return 0;
+}
+
+// ── Footprint edges that two buildings share ──────────────────────
+
+#define SHARED_GAP_M    0.3    // between the two outlines
+#define SHARED_COS      0.98   // about 11 degrees
+
+// Open ring of x, y, z triples (z unused) of building `bi`, or NULL.
+static const double* footprint_of(step_context_t* ctx, size_t bi, uint32_t* n) {
+    const uint8_t* rec = NULL; size_t len = 0;
+    *n = 0;
+    if (step_array_read_bytes(ctx, "per-building-records", bi, &rec, &len) != 0 || !rec || len < 68) return NULL;
+    memcpy(n, rec + 4, 4);
+    return 68 + (size_t)*n * 24 <= len ? (const double*)(const void*)(rec + 68) : NULL;
+}
+
+// Adds the stretches of edge a-b that run along an edge of `ring`.
+static int add_shared(const double a[2], const double b[2], const double* ring, uint32_t n,
+                      double cx, double cy, v7_wd_shared_edge_t** out, size_t* n_out) {
+    const double len = hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 0.1) return 0;
+    const double tx = (b[0] - a[0]) / len, ty = (b[1] - a[1]) / len;
+    for (uint32_t i = 0; i < n; i++) {
+        double p[2], q[2];
+        memcpy(p, ring + 3 * (size_t)i, sizeof(p));
+        memcpy(q, ring + 3 * (size_t)((i + 1) % n), sizeof(q));
+        const double other = hypot(q[0] - p[0], q[1] - p[1]);
+        if (other < 0.1 || fabs((q[0] - p[0]) * tx + (q[1] - p[1]) * ty) < SHARED_COS * other) continue;
+        const double t0 = (p[0] - a[0]) * tx + (p[1] - a[1]) * ty, t1 = (q[0] - a[0]) * tx + (q[1] - a[1]) * ty;
+        const double lo = fmax(0.0, fmin(t0, t1)), hi = fmin(len, fmax(t0, t1));
+        if (hi - lo < 0.1) continue;
+        const double k = (0.5 * (lo + hi) - t0) / (t1 - t0);    // the middle of the stretch, on p-q
+        const double gap = (p[0] + k * (q[0] - p[0]) - a[0]) * ty - (p[1] + k * (q[1] - p[1]) - a[1]) * tx;
+        if (fabs(gap) > SHARED_GAP_M) continue;
+        v7_wd_shared_edge_t* nb = (v7_wd_shared_edge_t*)safe_realloc_array(*out, *n_out + 1, sizeof(*nb));
+        if (!nb) return -1;
+        *out = nb;
+        // Building-local, y up: z runs against the northing.
+        nb[(*n_out)++] = (v7_wd_shared_edge_t){
+            .ax = a[0] + lo * tx - cx, .az = -(a[1] + lo * ty - cy),
+            .bx = a[0] + hi * tx - cx, .bz = -(a[1] + hi * ty - cy)};
+    }
+    return 0;
+}
+
+static int find_shared(step_context_t* ctx, size_t bi, size_t n_buildings, double cx, double cy,
+                       v7_wd_shared_edge_t** out, size_t* n_out) {
+    uint32_t n = 0, m = 0;
+    const double* own = footprint_of(ctx, bi, &n);
+    *n_out = 0;
+    for (size_t bj = 0; own && bj < n_buildings; bj++) {
+        const double* ring = bj == bi ? NULL : footprint_of(ctx, bj, &m);
+        for (uint32_t i = 0; ring && i < n; i++) {
+            double a[2], b[2];
+            memcpy(a, own + 3 * (size_t)i, sizeof(a));
+            memcpy(b, own + 3 * (size_t)((i + 1) % n), sizeof(b));
+            if (add_shared(a, b, ring, m, cx, cy, out, n_out) != 0) return -1;
+        }
+    }
     return 0;
 }
 
@@ -423,6 +484,7 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
     int rc = 0;
     float*  local_pos = NULL;  size_t local_pos_cap = 0;
     int32_t* local_owner32 = NULL; size_t local_owner_cap = 0;
+    v7_wd_shared_edge_t* shared = NULL;
     uint32_t wall_runs_total = 0;
 
     for (size_t bi = 0; bi < n_buildings; bi++) {
@@ -474,9 +536,12 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
             local_owner32[i] = (int32_t)own16[i];
         }
 
+        size_t n_shared = 0;
+        if (find_shared(ctx, bi, n_buildings, cx, cy, &shared, &n_shared) != 0) { rc = -1; break; }
+
         rg_writer_t w; rg_writer_init(&w);
         v7_wd_outputs_t out;
-        int prc = process_bldg(&w, up_bytes, up_len, cx, cy, cz,
+        int prc = process_bldg(&w, up_bytes, up_len, cx, cy, cz, shared, n_shared,
                                 local_pos, (size_t)n_pts,
                                 local_owner32, pp_dist_threshold,
                                 &params, &out);
@@ -526,7 +591,7 @@ skip_bldg:
         blob_push(&b_owner, NULL, 0);
     }
 
-    free(local_pos); free(local_owner32);
+    free(local_pos); free(local_owner32); free(shared);
 
     if (rc == 0) {
         if (emit_blob(ctx, "wall-detect-roof-graph", &b_roof) != 0) rc = -1;
@@ -559,7 +624,7 @@ static const step_write_t v7_wall_detect_writes[] = {
 
 const step_def_t v7_wall_detect_def = {
     .name             = "v7-wall-detect",
-    .version          = 4,  // v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
+    .version          = 5,  // v5: a wall that two buildings share has no overhang; v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
     .reads            = v7_wall_detect_reads,
     .n_reads          = sizeof(v7_wall_detect_reads) / sizeof(v7_wall_detect_reads[0]),
     .writes           = v7_wall_detect_writes,

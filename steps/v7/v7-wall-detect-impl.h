@@ -50,11 +50,17 @@ typedef struct v7_wd_input_ring {
     double*  points;
 } v7_wd_input_ring_t;
 
+// Part of the footprint outline, in plan, that another building shares.
+typedef struct v7_wd_shared_edge {
+    double ax, az, bx, bz;
+} v7_wd_shared_edge_t;
+
 // ── Outputs ───────────────────────────────────────────────────────
 
 typedef enum v7_wd_overhang_source {
     V7_WD_OVERHANG_SEEN    = 0,  // wall points behind this eave
-    V7_WD_OVERHANG_GUESSED = 1,  // from other walls, ground under the eave, or the default
+    V7_WD_OVERHANG_GUESSED = 1,  // from other walls, ground under the eave, the default, or
+                                 // none where the next building shares the wall
 } v7_wd_overhang_source_t;
 
 typedef struct v7_wd_wall_plane {
@@ -97,6 +103,7 @@ void v7_wd_outputs_free(v7_wd_outputs_t* o);
   requires \valid(out);
   requires n_planes == 0 || \valid_read(planes + (0 .. n_planes - 1));
   requires n_rings  == 0 || \valid_read(rings + (0 .. n_rings - 1));
+  requires n_shared == 0 || \valid_read(shared + (0 .. n_shared - 1));
   requires n_points == 0 || \valid_read(positions + (0 .. 3 * n_points - 1));
   requires n_points == 0 || \valid(owner_inout + (0 .. n_points - 1));
   assigns *out;
@@ -106,6 +113,7 @@ void v7_wd_outputs_free(v7_wd_outputs_t* o);
 int v7_wd_compute(
     const v7_wd_input_plane_t* planes, size_t n_planes,
     const v7_wd_input_ring_t* rings, size_t n_rings,
+    const v7_wd_shared_edge_t* shared, size_t n_shared,
     const float* positions, size_t n_points,
     int32_t* owner_inout,
     double point_plane_dist_threshold,
