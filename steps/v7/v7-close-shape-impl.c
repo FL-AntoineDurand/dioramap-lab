@@ -37,6 +37,8 @@
 #define WEAR_MAX        0.25   // how much smaller or larger this can make a roof
 #define SLIVER_M2       0.005
 #define WELD_M          0.05   // corners joined by a shorter edge become one
+#define NO_WIDTH_M      1e-6   // a face this narrow is a line
+#define TURNED          0.98   // cosine of the angle from which a wall is measured again
 #define SLIVER_WIDTH_M  0.06
 #define SPECK_ROOF_M2   0.30   // smaller roof pieces go to their neighbour
 #define SPECK_EAVE_M2   0.05   // smaller overhangs are dropped
@@ -1715,8 +1717,7 @@ static double weld_error(const v7_cs_outputs_t* o, uint32_t gone, uint32_t keep)
 }
 
 // Join corners that are a few centimetres apart along an edge. Every face that
-// uses the edge loses it, so the shape stays closed. Faces left with fewer
-// than three corners had no width and go away.
+// uses the edge loses it, so the shape stays closed.
 static void weld_corners(v7_cs_outputs_t* o) {
     for (size_t r = 0; r < o->n_rings; r++) {
         for (uint32_t i = 0; i < o->rings[r].n; i++) {
@@ -1738,6 +1739,74 @@ static void weld_corners(v7_cs_outputs_t* o) {
             i = UINT32_MAX;   // start this ring again
         }
     }
+}
+
+// Corner m lies on edge a-b, strictly between its ends.
+static bool on_edge(const double* a, const double* b, const double* m) {
+    double d[3], w[3];
+    for (int k = 0; k < 3; k++) { d[k] = b[k] - a[k]; w[k] = m[k] - a[k]; }
+    const double len2 = dot3(d, d), t = len2 > 0.0 ? dot3(w, d) / len2 : 0.0;
+    for (int k = 0; k < 3; k++) w[k] -= t * d[k];
+    return t > 0.0 && t < 1.0 && dot3(w, w) < NO_WIDTH_M * NO_WIDTH_M;
+}
+
+// Put corner m on edge a-b of every ring that uses it.
+static int split_edge(v7_cs_outputs_t* o, uint32_t a, uint32_t b, uint32_t m) {
+    for (size_t r = 0; r < o->n_rings; r++) {
+        for (uint32_t i = 0; i < o->rings[r].n; i++) {
+            v7_cs_ring_t* g = &o->rings[r];
+            const uint32_t *v = o->indices + g->first, p = v[i], q = v[(i + 1) % g->n];
+            if (!((p == a && q == b) || (p == b && q == a))) continue;
+            // The longer ring goes to the end of the list; finish() packs it.
+            uint32_t* grown = (uint32_t*)safe_realloc_array(o->indices, o->n_indices + g->n + 1, sizeof(uint32_t));
+            if (!grown) return -1;
+            o->indices = grown;
+            uint32_t* to = grown + o->n_indices;
+            memcpy(to, grown + g->first, (i + 1) * sizeof(*to));
+            to[i + 1] = m;
+            memcpy(to + i + 2, grown + g->first + i + 1, (g->n - i - 1) * sizeof(*to));
+            g->first = (uint32_t)o->n_indices;
+            g->n++;
+            o->n_indices += g->n;
+            i++;
+        }
+    }
+    return 0;
+}
+
+// A narrow wall can end up as a line: its corners are above each other. The
+// faces beside it then get its corners, and it goes away.
+static int drop_line_faces(v7_cs_outputs_t* o) {
+    for (size_t f = 0; f < o->n_faces; f++) {
+        v7_cs_ring_t* g = &o->rings[o->faces[f].first_ring];
+        for (bool again = true; again && g->n >= 3;) {
+            again = false;
+            const uint32_t* v = o->indices + g->first;
+            // Its longest edge holds all the other corners.
+            uint32_t at = 0;
+            double most = -1.0;
+            for (uint32_t i = 0; i < g->n; i++) {
+                const double *p = o->points + 3 * v[i], *q = o->points + 3 * v[(i + 1) % g->n];
+                const double d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+                if (dot3(d, d) > most) { most = dot3(d, d); at = i; }
+            }
+            const uint32_t a = v[at], b = v[(at + 1) % g->n];
+            const uint32_t before = v[(at + g->n - 1) % g->n];
+            bool line = before != b;
+            for (uint32_t i = 0; i < g->n && line; i++)
+                line = v[i] == a || v[i] == b || on_edge(o->points + 3 * a, o->points + 3 * b, o->points + 3 * v[i]);
+            if (!line) break;
+            // This makes a the tip of a spike, which goes away.
+            if (split_edge(o, a, b, before) != 0) return -1;
+            tidy_ring(o->indices + g->first, &g->n);
+            again = true;
+        }
+    }
+    return 0;
+}
+
+// Faces left with fewer than three corners had no width and go away.
+static void drop_empty_faces(v7_cs_outputs_t* o) {
     size_t faces = 0;
     for (size_t f = 0; f < o->n_faces; f++) {
         v7_cs_face_t face = o->faces[f];
@@ -1755,6 +1824,8 @@ static void weld_corners(v7_cs_outputs_t* o) {
 // Renumber the points in use, and measure and name the faces.
 static int finish(const shape_t* s, const v7_cs_plane_t* planes, size_t n_planes, v7_cs_outputs_t* o) {
     weld_corners(o);
+    if (drop_line_faces(o) != 0) return -1;
+    drop_empty_faces(o);
     if (drop_flat_corners(o) != 0) return -1;
     int64_t* map = (int64_t*)safe_malloc_array(o->n_points + 1, sizeof(int64_t));
     bool* taken = (bool*)safe_calloc_array(n_planes + 1, sizeof(bool));
@@ -1796,6 +1867,12 @@ static int finish(const shape_t* s, const v7_cs_plane_t* planes, size_t n_planes
                 area[1] += 0.5 * (p[2] * q[0] - p[0] * q[2]);
                 area[2] += 0.5 * (p[0] * q[1] - p[1] * q[0]);
             }
+        }
+        // Joining corners can turn a very narrow wall.
+        const double size = sqrt(dot3(area, area));
+        if (f->kind == V7_CS_WALL && dot3(area, f->normal) < TURNED * size) {
+            for (int k = 0; k < 3; k++) f->normal[k] = area[k] / size;
+            f->d = -dot3(f->normal, o->points + 3 * o->indices[g.first]);
         }
         f->area_m2 = dot3(area, f->normal);
         for (uint32_t k = 0; k < g.n; k++)

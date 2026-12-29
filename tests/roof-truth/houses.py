@@ -282,6 +282,31 @@ def dormer_row(name, lengths, width, eave, rise, dormer, deg=0, patchy=False):
     return House(name, row + [top], weak=weak)
 
 
+def with_wings(name, main, w, l, eave, ridge, deg, overhang, wings):
+    """House of block type `main` with a wing or a round tower on some of its sides. A wing is
+    (side, type, width, length away from the house, eave, rise, shift, overhang): side 0 and
+    1 are the long sides, 2 and 3 the ends, and shift is a share of that side. A tower's
+    width is its radius."""
+    t = math.radians(deg)
+    blocks = [main(w, l, eave, ridge, deg=deg, overhang=overhang)]
+    for side, kind, ww, wl, h, rise, shift, over in wings:
+        out = 0 if kind == "tower" else wl / 2 - 0.6      # a wing reaches 0.6 m into the house
+        x, y = [(w / 2 + out, shift * l), (-w / 2 - out, shift * l),
+                (shift * w, l / 2 + out), (shift * w, -l / 2 - out)][side]
+        at = (math.cos(t) * x - math.sin(t) * y, math.sin(t) * x + math.cos(t) * y)
+        turn = deg + (90 if side < 2 else 0)
+        if kind == "tower":
+            blocks.append(spire(12, ww, h, h + rise, at=at, overhang=over))
+        elif kind == "flat":
+            blocks.append(flat(ww, wl, h, at=at, deg=turn, overhang=over))
+        elif kind == "hip" and ww > wl:
+            blocks.append(hip(wl, ww, h, h + rise, at=at, deg=turn + 90, overhang=over))
+        else:
+            make = {"gable": gable, "hip": hip, "shed": shed}[kind]
+            blocks.append(make(ww, wl, h, h + rise, at=at, deg=turn, overhang=over))
+    return House(name, blocks)
+
+
 def catalogue():
     """The standard set: name → House. Every roof family, plain to complex."""
     H = [
@@ -314,6 +339,17 @@ def catalogue():
         dormer_row("patchy-roof", [7.5, 7.5, 8.0], 7.6, 3.6, 0.92, (2.4, 1.2, 0.1), deg=35, patchy=True),
         dormer_row("eave-dormer", [8.5, 7.0, 7.5], 8.0, 3.3, 0.95, (1.8, 1.1, -0.2), deg=65),
         House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
+        with_wings("farmhouse", gable, 9, 14, 5.4, 8.4, 20, 0.3,
+                   [(0, "hip", 5, 6, 3.6, 1.8, 0.1, 0.2), (1, "shed", 5, 4, 2.8, 1.2, -0.15, 0.2),
+                    (3, "flat", 5, 5, 3.0, 0, 0.1, 0)]),
+        with_wings("hip-wings", gable, 9.8, 11.5, 6.2, 9.2, 75, 0.4,
+                   [(1, "hip", 4.5, 5.6, 5.1, 2.0, 0.0, 0.0), (3, "hip", 5.6, 4.8, 6.6, 2.0, 0.1, 0.25),
+                    (0, "gable", 5.8, 5.4, 4.7, 1.7, 0.1, 0.1)]),
+        with_wings("round-tower", gable, 9, 13, 5.2, 8.2, 70, 0.3,
+                   [(0, "tower", 2.3, 0, 6.6, 3.8, 0.15, 0.1), (1, "gable", 5, 6, 3.4, 2.0, 0.0, 0.2)]),
+        with_wings("manor", hip, 10, 15, 6.0, 9.4, 30, 0.3,
+                   [(3, "tower", 2.5, 0, 7.6, 4.0, 0.1, 0.1), (0, "hip", 5, 7, 4.2, 2.0, 0.15, 0.2),
+                    (1, "flat", 5, 6, 3.4, 0, -0.1, 0)]),
     ]
     return {h.name: h for h in H}
 
@@ -330,6 +366,31 @@ def random_patchy(count, seed):
         out[name] = dormer_row(name, [pick(4, 7) + mitre / 2, inner + mitre, pick(4, 7) + mitre / 2], w,
                                     pick(3, 4.5), pick(0.85, 1.0),
                                     (inner - pick(1.2, 2.0), pick(0.9, 1.5), pick(-0.25, 0.25)), pick(0, 90), patchy=True)
+    return out
+
+
+def random_wings(count, seed):
+    """Random houses with two to four wings or round towers, at several heights."""
+    rng = np.random.default_rng(seed)
+    pick = lambda lo, hi: float(rng.uniform(lo, hi))
+    out = {}
+    for k in range(count):
+        w, l, eave = pick(8, 11), pick(11, 16), pick(4.5, 6.5)
+        ridge, deg, over = eave + pick(2.2, 4), pick(0, 90), pick(0.1, 0.4)
+        sides = rng.permutation(4)[:int(rng.integers(2, 4)) + (k % 3 == 0)]
+        wings = []
+        for j, side in enumerate(sides):
+            kind = ("flat", "gable", "shed", "hip", "tower")[(k + 2 * j) % 5]
+            if kind == "tower":
+                h = eave + pick(0.5, 2)
+                wings.append((side, kind, pick(1.8, 2.6), 0, h, ridge + pick(1, 3) - h, pick(-0.2, 0.2), 0.1))
+            else:
+                h = max(2.4, eave + (pick(-2.2, -0.8) if j % 2 == 0 else pick(-3, 1.5)))
+                rise = {"flat": 0.0, "shed": pick(0.6, 1.5)}.get(kind, pick(1.2, 2.4))
+                wings.append((side, kind, pick(4, 6), pick(4, 7), h, rise, pick(-0.2, 0.2),
+                              0.0 if kind == "flat" else pick(0, 0.3)))
+        name = f"wings-{seed}-{k:02d}"
+        out[name] = with_wings(name, (gable, hip)[k % 2], w, l, eave, ridge, deg, over, wings)
     return out
 
 

@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 196,
+  "total": 198,
   "categoryCounts": {
     "design": 16,
     "development": 76,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 17,
-    "benchmark": 9,
+    "bugfix": 18,
+    "benchmark": 10,
     "experiment": 8
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 157,
+    "concluded": 159,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 37,
+    "v7": 39,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -166,7 +166,7 @@
     "lambert": 1,
     "normals": 4,
     "pca": 8,
-    "walls": 3,
+    "walls": 4,
     "arena": 2,
     "pure-thesis": 1,
     "radon": 2,
@@ -286,7 +286,7 @@
     "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 7,
+    "synthetic": 9,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -484,12 +484,12 @@
     "pvgis": 1,
     "feasibility": 1,
     "eave": 1,
-    "close-shape": 3,
-    "watertight": 1,
+    "close-shape": 4,
+    "watertight": 2,
     "overhang": 2,
-    "scoring": 1,
+    "scoring": 2,
     "mansard": 1,
-    "hip": 1,
+    "hip": 2,
     "votes": 1,
     "valley": 1,
     "sparse-points": 1,
@@ -497,7 +497,8 @@
     "jags": 1,
     "cityjson": 1,
     "export": 1,
-    "real-data": 1
+    "real-data": 1,
+    "tower": 1
   },
   "milestones": [
     {
@@ -607,6 +608,46 @@
         "2026-12-28-roof-truth-synthetic-shape-check"
       ],
       "path": "2026/12/2026-12-29-lod2-benchmark-files.md"
+    },
+    {
+      "id": "2026-12-29-harder-synthetic-houses",
+      "date": "2026-12-29",
+      "title": "Harder synthetic houses — the standard set had become too easy",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "synthetic",
+        "scoring",
+        "tower",
+        "hip",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-walls-squeezed-into-a-line",
+        "2026-12-29-straight-roof-edges"
+      ],
+      "path": "2026/12/2026-12-29-harder-synthetic-houses.md"
+    },
+    {
+      "id": "2026-12-29-walls-squeezed-into-a-line",
+      "date": "2026-12-29",
+      "title": "Walls squeezed into a line — why two houses were not closed",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "watertight",
+        "walls",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-straight-roof-edges"
+      ],
+      "path": "2026/12/2026-12-29-walls-squeezed-into-a-line.md"
     },
     {
       "id": "2026-12-29-straight-roof-edges",

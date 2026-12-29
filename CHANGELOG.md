@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Harder houses in the roof shape check**: four with wings at several heights or a round tower,
+  and `--random N --wings` makes more. They show what the first 27 hid: round towers and the
+  corners of small hipped wings are still wrong.
+- **No more slits in the closed building shape** (`v7-close-shape` v4): a wall narrower than 5 cm
+  could end up as a line without surface, and left an edge open from the floor to the roof. It
+  happened on 2 of 36 random synthetic houses.
 - **Straight roof edges** (`v7-close-shape` v3): the small steps and notches that building the
   closed shape put back into the cleaned outlines are gone. The roof shape check now counts
   them as `jags`: 101 before on its 26 houses, 19 now, with the same scores. New house
@@ -9,7 +15,8 @@
 - **CityJSON files for the IGN/EuroSDR LoD2 benchmark** ([tools/lod2-benchmark](tools/lod2-benchmark/README.md)):
   runs the roof pipeline on every footprint of the four areas and writes closed LoD2 buildings
   that fill the footprint exactly. It also makes areas of synthetic houses with their exact
-  answer, to try the benchmark's own scorer.
+  answer, to try the benchmark's own scorer. Every file is checked after it is written (official
+  schema, closed and flat shapes, footprints), and CI does this on synthetic houses.
 - **Roofs with bare patches in the scan** (`v7-close-shape` v2): an empty spot between two roof
   outlines is filled when the laser saw nothing below it, instead of being walled off. Real
   gaps, where the ground was seen, stay open. The roof shape check has two houses for this, and
