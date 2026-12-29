@@ -283,7 +283,7 @@ static void test_ortho_rgb_rasters_solid_red(void) {
     g_jpeg = jpeg_bytes;
     g_jpeg_len = jpeg_len;
     g_irc_jpeg = NULL;
-    g_canonical = "{\"bbox_l93\":[0,0,10,10]}";
+    g_canonical = "{\"center_l93_x\":5,\"center_l93_y\":5,\"bbox_l93\":[0,0,10,10]}";
 
     char root[256];
     make_tmpdir(root, sizeof(root));
@@ -328,11 +328,10 @@ static void test_ortho_rgb_rasters_solid_red(void) {
     free(jpeg_bytes);
 }
 
-static void test_ortho_irc_ndvi_vegetation(void) {
+// The infrared photo holds NIR 1.0 and red 0.5, the colour photo red 0.
+static void check_ortho_irc_ndvi(const char* canonical, float want_ndvi) {
     register_test_steps();
     // RGB ortho: solid green (0, 255, 0) — R channel = 0.
-    // IRC ortho: solid (255, 0, 0) — encodes NIR=255 in R.
-    // NDVI = (NIR - R) / (NIR + R + epsilon) = (1.0 - 0.0) / (1.0 + 0.0 + ε) ≈ 1.0
     int img_w = 256, img_h = 256;
     uint8_t* rgb = malloc(img_w * img_h * 3);
     uint8_t* irc = malloc(img_w * img_h * 3);
@@ -341,7 +340,7 @@ static void test_ortho_irc_ndvi_vegetation(void) {
         rgb[i * 3 + 1] = 255;
         rgb[i * 3 + 2] = 0;
         irc[i * 3 + 0] = 255;
-        irc[i * 3 + 1] = 0;
+        irc[i * 3 + 1] = 128;
         irc[i * 3 + 2] = 0;
     }
     uint8_t* rgb_jpeg;
@@ -357,7 +356,7 @@ static void test_ortho_irc_ndvi_vegetation(void) {
     g_jpeg_len = rgb_jpeg_len;
     g_irc_jpeg = irc_jpeg;
     g_irc_len = irc_jpeg_len;
-    g_canonical = "{\"bbox_l93\":[0,0,10,10]}";
+    g_canonical = canonical;
 
     char root[256];
     make_tmpdir(root, sizeof(root));
@@ -383,7 +382,7 @@ static void test_ortho_irc_ndvi_vegetation(void) {
         for (uint32_t col = 1; col < v.cols - 1; col++) {
             size_t k = (size_t)row * v.cols + col;
             CHECK_NEAR(v.channels[OIRC_NIR][k], 1.0f, 0.05);
-            CHECK_NEAR(v.channels[OIRC_NDVI][k], 1.0f, 0.05);
+            CHECK_NEAR(v.channels[OIRC_NDVI][k], want_ndvi, 0.05);
         }
     }
     store_release(store, &sh);
@@ -394,6 +393,13 @@ static void test_ortho_irc_ndvi_vegetation(void) {
     rm_rf(root);
     free(rgb_jpeg);
     free(irc_jpeg);
+}
+
+static void test_ortho_irc_ndvi_vegetation(void) {
+#define BOX "\"center_l93_x\":5,\"center_l93_y\":5,\"bbox_l93\":[0,0,10,10]}"
+    check_ortho_irc_ndvi("{" BOX, 1.0f);                             // red of the colour photo
+    check_ortho_irc_ndvi("{\"provider\":\"be-vlg\"," BOX, 1.0f / 3); // of the infrared photo
+#undef BOX
 }
 
 static void test_ortho_resample_matches_lidar_grid(void) {
@@ -414,7 +420,7 @@ static void test_ortho_resample_matches_lidar_grid(void) {
     g_jpeg = jpeg_bytes;
     g_jpeg_len = jpeg_len;
     g_irc_jpeg = NULL;
-    g_canonical = "{\"bbox_l93\":[0,0,100,100]}";
+    g_canonical = "{\"center_l93_x\":5,\"center_l93_y\":5,\"bbox_l93\":[0,0,100,100]}";
 
     char root[256];
     make_tmpdir(root, sizeof(root));

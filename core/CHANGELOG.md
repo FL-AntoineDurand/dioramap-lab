@@ -16,6 +16,7 @@ Deploy mechanics live in `v3/deploy/README.md`.
 - New dependency: libtiff.
 - `laz_extract_*` take a class of points to leave out (`LAZ_DROP_NONE` for none).
 - zlib is now used directly; it already came with libtiff.
+- Provider `be-vlg`; terrain driver for WCS 1.0.0.
 
 ## 0.3.0 — 2026-11-25 (failure reports end to end; extension seams)
 

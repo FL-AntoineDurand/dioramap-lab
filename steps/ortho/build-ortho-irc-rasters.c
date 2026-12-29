@@ -11,6 +11,7 @@
 // Same formula as bench-v2 viewer/backend/registration/rasters.js.
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,7 @@
 #include "v3/artifact.h"
 #include "v3/step.h"
 
+#include "provider.h"
 #include "../registration/raster_format.h"
 #include "grid_shape.h"
 #include "jpeg_decode.h"
@@ -28,6 +30,9 @@ static int exec_fn(step_context_t* ctx) {
     if (grid_shape_resolve(ctx, &shape) != 0) {
         return -1;
     }
+    provider_location_t loc;
+    if (provider_read_location(ctx, &loc) != 0)
+        return -1;
     uint32_t cols = shape.cols;
     uint32_t rows = shape.rows;
     size_t cells = (size_t)cols * rows;
@@ -72,10 +77,11 @@ static int exec_fn(step_context_t* ctx) {
     float* nir = raster_channel_ptr(buf, cols, rows, OIRC_NIR);
     float* ndvi = raster_channel_ptr(buf, cols, rows, OIRC_NDVI);
 
+    const bool own_red = loc.provider->ortho_nir.own_red;
     for (size_t i = 0; i < cells; i++) {
         float NIR = (float)irc_rgba[i * 4 + 0] / 255.0f;
         nir[i] = NIR;
-        float R = rgb_R[i];
+        float R = own_red ? (float)irc_rgba[i * 4 + 1] / 255.0f : rgb_R[i];
         float denom = NIR + R + 1e-6f;
         ndvi[i] = (NIR - R) / denom;
     }

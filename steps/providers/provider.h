@@ -47,6 +47,9 @@ typedef struct provider_image {
     const char* url;   // service endpoint, without query
     const char* layer; // default layer; a step's "layer" param overrides it
     int max_px;        // largest side the service accepts; 0 = no known limit
+    // Infrared source only: the two photographs are toned differently, so the
+    // vegetation index takes its red from the infrared one.
+    bool own_red;
 } provider_image_t;
 
 // Bare-earth terrain heights: size_px × size_px float32 cells, north row
@@ -62,7 +65,9 @@ typedef struct provider_elevation {
     // Files on a regular grid (driver_xyz_tiles). `url` then holds {x} and {y},
     // the kilometres of the tile's south-west corner.
     double tile_m; // side of a tile
-    double cell_m; // side of a cell
+    // Side of a cell. Also used by driver_wcs_1_0_geotiff, which then reads the
+    // model at this size and resamples it here.
+    double cell_m;
 } provider_elevation_t;
 
 // Leave out the features whose `property` is `value`.
@@ -200,5 +205,6 @@ void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n);
 extern const provider_t provider_fr_ign;
 extern const provider_t provider_nl_ahn;
 extern const provider_t provider_de_be;
+extern const provider_t provider_be_vlg;
 
 #endif

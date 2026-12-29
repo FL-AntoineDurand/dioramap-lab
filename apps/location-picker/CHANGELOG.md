@@ -13,6 +13,8 @@ embedder-visible breaking changes.
 - **Berlin** (`'de'`): city map, 2025 photos and address search from
   `gdi.berlin.de` (add it to a strict CSP). The search knows streets and house
   numbers, not place names.
+- **Belgium** (`'be'`): photos of Flanders and Brussels, street map and address search
+  of Flanders only, from `geo.api.vlaanderen.be` (add it to a strict CSP).
 - With several countries, results that contain the longest word of the search
   come first.
 

@@ -106,7 +106,7 @@ static void encode_solid_jpeg(uint8_t R, uint8_t G, uint8_t B, int w, int h, uin
 }
 
 // Fixture globals
-static const char* g_canonical = "{\"bbox_l93\":[0,0,10,10]}";
+static const char* g_canonical = "{\"center_l93_x\":5,\"center_l93_y\":5,\"bbox_l93\":[0,0,10,10]}";
 static uint8_t* g_rgb_jpeg = NULL;
 static size_t g_rgb_len = 0;
 static uint8_t* g_irc_jpeg = NULL;
@@ -195,13 +195,13 @@ static uint8_t* make_zero_mask_05m(void) {
 // build-tile-ndvi
 // ----------------------------------------------------------------------------
 
-static void test_tile_ndvi_vegetation(void) {
+// The infrared photo holds NIR 1.0 and red 0.5, the colour photo red 0.
+static void check_tile_ndvi(float want) {
     register_test_steps();
 
-    // RGB: solid green (0, 255, 0). IRC: solid (255, 0, 0) → NIR=255.
-    // Raw NDVI = (1 - 0) / (1 + 0 + 1e-6) ≈ 1.0. Uniform → boost no-op.
+    // Uniform, so the boost pass changes nothing.
     encode_solid_jpeg(0, 255, 0, 256, 256, &g_rgb_jpeg, &g_rgb_len);
-    encode_solid_jpeg(255, 0, 0, 256, 256, &g_irc_jpeg, &g_irc_len);
+    encode_solid_jpeg(255, 128, 0, 256, 256, &g_irc_jpeg, &g_irc_len);
 
     // Placeholder unused inputs.
     static const double unused_pos[3] = {0};
@@ -238,10 +238,10 @@ static void test_tile_ndvi_vegetation(void) {
     CHECK(raster_view_open(h.bytes, h.len, &v) == 0);
     CHECK(v.cols == 10 && v.rows == 10 && v.n_channels == 1);
     // Ignore the 1-cell border (bilinear resample leaks a touch from
-    // background). Interior cells should be ~1.0.
+    // background).
     for (uint32_t r2 = 1; r2 < v.rows - 1; r2++) {
         for (uint32_t c2 = 1; c2 < v.cols - 1; c2++) {
-            CHECK_NEAR(v.channels[0][r2 * v.cols + c2], 1.0f, 0.05);
+            CHECK_NEAR(v.channels[0][r2 * v.cols + c2], want, 0.05);
         }
     }
     store_release(store, &h);
@@ -253,6 +253,15 @@ static void test_tile_ndvi_vegetation(void) {
     free(g_rgb_jpeg); free(g_irc_jpeg);
     free(g_bmask_bytes);
     g_rgb_jpeg = NULL; g_irc_jpeg = NULL; g_bmask_bytes = NULL;
+}
+
+static void test_tile_ndvi_vegetation(void) {
+    const char* french = g_canonical;
+    check_tile_ndvi(1.0f); // red of the colour photo
+    g_canonical = "{\"provider\":\"be-vlg\",\"center_l93_x\":5,\"center_l93_y\":5,"
+                  "\"bbox_l93\":[0,0,10,10]}";
+    check_tile_ndvi(1.0f / 3); // red of the infrared photo
+    g_canonical = french;
 }
 
 // ----------------------------------------------------------------------------
