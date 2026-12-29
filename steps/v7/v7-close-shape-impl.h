@@ -6,7 +6,8 @@
 //   1) the plan is cut into cells by the lines that matter: where two roof
 //      planes meet, where the walls stand, where the eaves end;
 //   2) each cell gets the roof plane that covers it, or nothing. Small gaps
-//      between outlines are filled, slivers go to their neighbour;
+//      between outlines are filled, larger ones where the laser saw nothing
+//      below them, and slivers go to their neighbour;
 //   3) the faces follow from the cells: one roof face per group of cells on
 //      the same plane, a wall wherever the height jumps or the roof ends, and
 //      a floor. Faces share their vertices, so the shape has no gap and no
@@ -73,17 +74,20 @@ typedef struct v7_cs_outputs {
 
 void v7_cs_outputs_free(v7_cs_outputs_t* o);
 
+// `points` are the laser points of the building (x,y,z triples), or NULL. They
+// tell an empty gap between two roofs from one that nobody saw.
 // Returns 0, or -1 when out of memory. No roof gives an empty shape.
 /*@
   requires \valid(out);
   requires n_planes   == 0 || \valid_read(planes + (0 .. n_planes - 1));
+  requires n_points   == 0 || points == \null || \valid_read(points + (0 .. 3 * n_points - 1));
   requires n_polygons == 0 || \valid_read(polygons + (0 .. n_polygons - 1));
   assigns *out;
   ensures \result == 0 || \result == -1;
 */
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
-                  v7_cs_outputs_t* out);
+                  const double* points, size_t n_points, v7_cs_outputs_t* out);
 
 #ifdef __cplusplus
 }

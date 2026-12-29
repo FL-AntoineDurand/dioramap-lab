@@ -22,9 +22,10 @@ import numpy as np
 import render
 import watertight
 from graph import read_flats
-from houses import House, catalogue, flat, gable, random_houses
+from houses import House, catalogue, flat, gable, random_houses, random_patchy
 from scan import scan, write_case
 from score import score
+from straight import jags
 from surface import Flat, flats
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +34,7 @@ BASELINE = HERE / "baseline.json"
 ARTIFACT = "closed-roof-graph"
 DROP = 1.0      # points a house may lose before the run counts as a regression
 CROSS_DROP = 0.5    # metres of surfaces cutting through each other it may gain
+JAGS_DROP = 2       # short roof sides it may gain
 
 
 def run_house(job):
@@ -54,6 +56,7 @@ def run_house(job):
     s = score(flats(house.faces), model)
     s["seconds"] = seconds
     s["closed"] = watertight.check(house, model)
+    s["jags"] = jags(flats(house.faces), model)
     title = f"{name}:  roof {s['roof']['score']:.0f},  walls {s['wall']['score']:.0f}"
     return name, s, render.row(house, scan(house, args.seed), model, title)
 
@@ -65,7 +68,7 @@ def summary(results):
 
 def report(results, baseline):
     print(f"{'house':20s} {'roof':>6s} {'walls':>6s}  {'roof m²: missing extra':>23s}  {'walls m²: missing extra':>24s} "
-          f"{'worst corner':>13s} {'open':>6s} {'crossing':>8s} {'volume':>7s} {'time':>6s}")
+          f"{'worst corner':>13s} {'open':>6s} {'crossing':>8s} {'jags':>5s} {'volume':>7s} {'time':>6s}")
     worse = []
     for name, r in results.items():
         if "error" in r:
@@ -84,16 +87,20 @@ def report(results, baseline):
         cross, old = r["closed"]["crossing_m"], baseline.get(name, {}).get("crossing_m")
         if old is not None and cross > old + CROSS_DROP:
             worse.append(f"{name}: crossing {old:.1f} m → {cross:.1f} m")
+        old = baseline.get(name, {}).get("jags")
+        if old is not None and r["jags"] > old + JAGS_DROP:
+            worse.append(f"{name}: {old} jags → {r['jags']}")
         corner = f"{r['corner_m']:.2f} m" if r["corner_m"] is not None else "no roof"
         c = r["closed"]
         vol = "-" if c["volume_off"] is None else f"{c['volume_off']:+.1f}%"
         print(f"{name:20s} {r['roof']['score']:6.1f} {r['wall']['score']:6.1f}  "
               f"{r['roof']['missing_m2']:15.1f} {r['roof']['extra_m2']:7.1f}  "
               f"{r['wall']['missing_m2']:16.1f} {r['wall']['extra_m2']:7.1f} {corner:>13s} "
-              f"{c['open_m']:6.1f} {c['crossing_m']:8.1f} {vol:>7s} {r['seconds']:5.0f}s  "
+              f"{c['open_m']:6.1f} {c['crossing_m']:8.1f} {r['jags']:5d} {vol:>7s} {r['seconds']:5.0f}s  "
               + ", ".join(notes))
     m = summary(results)
-    print(f"{'mean':20s} {m['roof']:6.1f} {m['wall']:6.1f}")
+    total = sum(r["jags"] for r in results.values() if "error" not in r)
+    print(f"{'mean':20s} {m['roof']:6.1f} {m['wall']:6.1f}   jags in all: {total}")
     return worse
 
 
@@ -142,6 +149,16 @@ def self_test():
     inside = [Flat("wall", f.outer - f.n) for f in closed_box() if f.kind == "wall"]
     check(abs(watertight.crossing_length(inside) - 4 * 3) < 0.5, "walls 1 m further in cross at the four corners")
 
+    # A 0.4 m step 0.8 m wide every 2 m along one eave.
+    def saw(r):
+        d, n = (r[1] - r[0]) / 10, np.array([1, 0, 0]) * np.sign(r.mean(0)[0] - r[0][0])
+        teeth = [r[0] + d * (k + k0) + n * off for k in range(1, 9, 2) for k0, off in ((0, 0), (0, .4), (.8, .4), (.8, 0))]
+        return np.vstack([r[:1], teeth, r[1:]])
+    plate = [Flat("roof", [[-5, 10, 3], [-5, 0, 3], [5, 0, 3], [5, 10, 3]])]
+    check(jags(plate, [Flat("roof", saw(plate[0].outer))]) == 12, "four steps in an eave: 12 short sides")
+    halves = [Flat("roof", plate[0].outer * [1, .5, 1] + [0, y, 0]) for y in (0, 5)]
+    check(jags(plate, halves) == 0, "a roof in two pieces has no jags")
+
     def grow(k):
         return lambda r: r.mean(0) + (r - r.mean(0)) * k
 
@@ -168,6 +185,7 @@ def self_test():
         for what, (kind, change) in kinds.items():
             got = score(truth, edited(solid_only, kind, change))[kind]["score"]
             check(got < 90, f"{name}: {what} still scores {got:.0f}")
+        check(jags(truth, truth) == 0, f"{name}: exact shape has no jags")
         doubled = score(truth, truth + truth)
         check(doubled["roof"]["score"] < 55, f"{name}: doubled roof still scores {doubled['roof']['score']:.0f}")
         ring = max((f for f in truth if f.kind == "roof"), key=lambda f: f.area).outer.copy()
@@ -188,6 +206,7 @@ def main():
     ap.add_argument("--pipeline", default=PIPELINE)
     ap.add_argument("--only", help="comma-separated house names")
     ap.add_argument("--random", type=int, metavar="N", help="score N random houses, without baseline")
+    ap.add_argument("--patchy", action="store_true", help="with --random: bent rows with bare patches in the scan")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -199,7 +218,8 @@ def main():
         ap.error("--bin and --out are required")
     if args.random and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
-    houses = random_houses(args.random, args.seed) if args.random else catalogue()
+    make = random_patchy if args.patchy else random_houses
+    houses = make(args.random, args.seed) if args.random else catalogue()
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)
     if unknown:
@@ -217,7 +237,7 @@ def main():
         print("images:", Path(args.out, "models.png"))
     if args.save_baseline and not any("error" in r for r in results.values()):
         baseline.update({n: {k: round(r[k]["score"], 1) for k in ("roof", "wall")}
-                         | {"crossing_m": round(r["closed"]["crossing_m"], 1)} for n, r in results.items()})
+                         | {"crossing_m": round(r["closed"]["crossing_m"], 1), "jags": r["jags"]} for n, r in results.items()})
         BASELINE.write_text(json.dumps(baseline, indent=1) + "\n")
         return 0
     if worse:

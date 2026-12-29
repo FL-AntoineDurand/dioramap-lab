@@ -11,6 +11,7 @@ import struct
 from pathlib import Path
 
 import numpy as np
+import shapely
 
 from surface import flats
 
@@ -23,6 +24,8 @@ PLAN_NOISE_M = 0.03
 OUTLIERS = 0.004         # share of points moved off the surface
 WRONG_CLASS = 0.02
 MARGIN_M = 8.0
+PATCH_M = 0.7            # a roof that reflects badly loses points patch by patch
+PATCH_KEEP = ((0.03, 0.40), (0.25, 0.35), (0.90, 0.25))   # (share of points kept, share of patches)
 GROUND, BUILDING, HIGH_VEGETATION = 2, 6, 5
 
 
@@ -65,6 +68,14 @@ def scan(house, seed=1):
     pos[bad, 2] += rng.uniform(0.3, 2.0, bad.sum())
     wrong = rng.random(len(pos)) < WRONG_CLASS
     cls[wrong & (cls == BUILDING)] = HIGH_VEGETATION
+    if house.weak is not None:
+        rng = np.random.default_rng(seed + 77)
+        keep, share = zip(*PATCH_KEEP)
+        patches = rng.choice(keep, size=(200, 200), p=share)
+        i, j = (np.floor(pos[:, :2] / PATCH_M).astype(int) % 200).T
+        lost = shapely.contains_xy(house.weak, pos[:, 0], pos[:, 1]) & (cls != GROUND)
+        ok = ~lost | (rng.random(len(pos)) < patches[i, j])
+        pos, cls, ang, strip = pos[ok], cls[ok], ang[ok], strip[ok]
     return pos, cls, ang, strip
 
 

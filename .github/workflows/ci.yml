@@ -58,6 +58,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r tests/roof-truth/requirements.txt
       - run: python tests/roof-truth/bench.py --self-test
+      - run: python -m unittest discover tools/lod2-benchmark
 
   apps:
     runs-on: ubuntu-24.04

@@ -28,9 +28,8 @@ def inline_items(buf):
         off += size if stride else (size + 7) & ~7
 
 
-def read_flats(path):
-    """All live polygons of the artifact (roofs, walls, floor), as Flat objects."""
-    out = []
+def sections(path):
+    """{section type: bytes} for each building of the artifact."""
     for blob in inline_items(open(path, "rb").read()):
         if len(blob) < 32:
             continue
@@ -41,6 +40,19 @@ def read_flats(path):
         for i in range(count):
             kind, _, off, size = struct.unpack_from("<IIQQ", blob, 32 + 24 * i)
             section[kind] = blob[off:off + size]
+        yield section
+
+
+def read_planes(path):
+    """(flags, kind, normal, d) of every plane, live or not, with normal . p = d."""
+    return [(struct.unpack_from("<H", r, 4)[0], KINDS[r[128]], np.array(struct.unpack_from("<3d", r, 32)),
+             struct.unpack_from("<d", r, 56)[0]) for section in sections(path) for r in inline_items(section[PLANES])]
+
+
+def read_flats(path):
+    """All live polygons of the artifact (roofs, walls, floor), as Flat objects."""
+    out = []
+    for section in sections(path):
         planes = {}
         for r in inline_items(section[PLANES]):
             pid, flags = struct.unpack_from("<IH", r, 0)
