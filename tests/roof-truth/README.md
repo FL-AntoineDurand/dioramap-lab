@@ -38,7 +38,7 @@ with it.
 | worst corner | largest distance from a model roof corner to a true roof edge |
 | open | length of edges that do not join exactly two faces. 0 means the model is watertight |
 | crossing | length along which two surfaces cut through each other |
-| jags | short sides (under 1 m) of the roof outlines, seen from above, where the house has none. Areas hardly notice a jagged edge |
+| jags | short sides (under 1 m) of the roof outlines, seen from above, where the house has none, round parts left out. Areas hardly notice a jagged edge |
 | volume | model volume against the true volume, for closed models |
 
 "Near" is 0.30 m for roofs and 0.50 m for walls, with normals within 25°. Every part of
@@ -55,14 +55,15 @@ the scores very little (`gable-wide-eaves`).
 
 ## The houses
 
-`houses.py` builds 33 of them: common roofs (flat, shed, gable, hip, mansard and so on),
+`houses.py` builds 37 of them: common roofs (flat, shed, gable, hip, mansard and so on),
 combined volumes (L, T, cross, row houses, lean-to, church, wings at several heights), and
 difficult cases (wide eaves, sloping ground, dormers, courtyard, small tall blocks, round towers, a dormer cutting
-through an eave, a roof with bare patches in the scan). `scan.py` flies a simulated laser over each one, with three
+through an eave, a roof with bare patches in the scan, a silo, a turret, a dome, a half-round end). `scan.py` flies a simulated laser over each one, with three
 overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
 Walls are only hit where a real scanner would hit them.
 
-Limits: no neighbouring buildings and no curved roofs. Trees and chimneys are in a check of their own:
+Limits: no neighbouring buildings, and curved roofs only as cones and domes, made of so many flat
+sides that they are within a few centimetres of round. Trees and chimneys are in a check of their own:
 
 ## Chimneys and other rooftop objects
 

@@ -601,6 +601,8 @@ add_library(dioramap_steps_v7 STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-boundary-classify.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-wall-detect-impl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-wall-detect.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-round-parts-impl.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-round-parts.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-plan-cells.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-close-shape-impl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/v7/v7-close-shape.c

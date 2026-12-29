@@ -300,7 +300,8 @@ surface methods on the RenderContext are no-ops (§4).
   hierarchy: category / subcategory / group / leaf) plus a JSON
   inspector summary. No composite counterpart, so this one will paint
   3D directly.
-- `v3/steps/buildings/viz/per-building-records.viz.js` — renders every
+- `v3/steps/buildings/viz/per-building-records.viz.js` (also used for
+  `extracted-buildings`) — renders every
   cadastre-derived building footprint as a closed line ring + the
   inlier point cluster, color-coded per building (golden-angle hue
   spread). Reads `lidar-positions` as a sibling to dereference the

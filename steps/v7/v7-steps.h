@@ -19,6 +19,7 @@ extern const step_def_t v7_canary_def;
 extern const step_def_t v7_derive_thresholds_def;
 extern const step_def_t v7_tile_signals_def;
 extern const step_def_t v7_load_real_test_case_def;
+extern const step_def_t v7_round_parts_def;
 extern const step_def_t build_building_kd_trees_def;
 extern const step_def_t v7_hemisphere_segment_def;
 extern const step_def_t v7_normal_cascade_seed_def;

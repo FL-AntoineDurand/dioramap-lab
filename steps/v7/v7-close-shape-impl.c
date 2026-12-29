@@ -47,6 +47,7 @@
 #define SPECK_HOLE_M2   3.0    // smaller courtyards are filled
 #define FLAT_M          0.01   // a corner this close to the line between its neighbours is dropped
 #define ON_LINE_M       5e-4
+#define SAME_SURFACE_M  0.02   // a round part that dips this little into another roof is not cut there
 #define SEEN_BIN_M      0.25   // plan grid used to look up laser points
 #define SEEN_REACH_M    0.60   // laser points this close show which roof is here
 #define BELOW_ROOF_M    1.0    // a point this far below the roofs around shows that there is no roof
@@ -287,6 +288,30 @@ static int wall_of_edge(const shape_t* s, int r, int i) {
         if (off > -0.25 && off < EAVE_MAX_M && t > -0.5 * len && t < w->len + 0.5 * len) return k;
     }
     return -1;
+}
+
+// Where a roof ends at a round part, the points of that part are missing, and
+// v7-wall-detect takes the edge for an eave. Take those walls out: the ones
+// whose roof edges, over the length of the wall, all lie beside a round part.
+static void drop_walls_at(shape_t* s, const v7_rp_part_t* parts, size_t n) {
+    for (int k = s->n_walls - 1; k >= 0; k--) {
+        const int r = s->walls[k].roof;
+        const roof_t* f = &s->roofs[r];
+        int beside = 0, edges = 0;
+        for (int i = 0; i < f->n; i++) {
+            if (wall_of_edge(s, r, i) != k) continue;
+            const int j = (i + 1) % f->n;
+            const double x = 0.5 * (f->u[i] + f->u[j]), y = 0.5 * (f->v[i] + f->v[j]);
+            const double t = (x - s->walls[k].ax) * s->walls[k].tx + (y - s->walls[k].ay) * s->walls[k].ty;
+            if (t < 0.0 || t > s->walls[k].len) continue;
+            edges++;
+            for (size_t p = 0; p < n; p++)
+                if (hypot(x - parts[p].cx, y - parts[p].cy) < parts[p].radius + NEAR_M) { beside++; break; }
+        }
+        if (!edges || beside < edges) continue;
+        memmove(&s->walls[k], &s->walls[k + 1], (size_t)(s->n_walls - k - 1) * sizeof(*s->walls));
+        s->n_walls--;
+    }
 }
 
 // Laser outlines often cut a corner off. A short edge at an odd angle is taken
@@ -563,9 +588,9 @@ static void vote_at(const shape_t* s, double x, double y, double weight, const v
 static int label_cells(shape_t* s) {
     const int nr = s->n_roofs;
     s->label = (int*)safe_malloc_array((size_t)s->cells.n_cells, sizeof(int));
-    s->over = (uint8_t*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr, 1);
+    s->over = (uint8_t*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr + 1, 1);
     s->body = (double*)safe_calloc_array((size_t)s->cells.n_cells * ((size_t)nr + 1), sizeof(double));
-    s->eave = (double*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr, sizeof(double));
+    s->eave = (double*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr + 1, sizeof(double));
     s->unseen = (double*)safe_calloc_array((size_t)s->cells.n_cells, sizeof(double));
     if (!s->label || !s->over || !s->body || !s->eave || !s->unseen) return -1;
     for (int ci = 0; ci < s->cells.n_cells; ci++) {
@@ -1226,6 +1251,167 @@ static void lower_floors(shape_t* s) {
         for (int i = 0; i < s->n_roofs && least < STEP_MIN_M; i++)
             if (s->roofs[i].block == b) s->roofs[i].floor[2] -= STEP_MIN_M - least;
     }
+}
+
+// ── Round parts ───────────────────────────────────────────────────
+
+// Corners of the flat sides lie a little outside the circle, so that the plan
+// has the area of the circle.
+static double corner_scale(const v7_rp_part_t* p) {
+    const double n = p->n_sides;
+    return sqrt(2.0 * M_PI / (n * sin(2.0 * M_PI / n)));
+}
+
+static bool has_cap(const v7_rp_part_t* p) {     // level around the axis
+    return fabs(p->rings[1].z - p->rings[0].z) < 0.02 * p->rings[1].r;
+}
+
+static int sides_of(const v7_rp_part_t* p) { return (int)(p->n_sides * (p->n_rings - 1)); }
+
+// The flat side at a plan spot, as ring * n_sides + sector, or -1 outside.
+static int side_at(const v7_rp_part_t* p, double x, double y) {
+    const double wide = 2.0 * M_PI / p->n_sides;
+    double a = atan2(y - p->cy, x - p->cx);
+    if (a < 0.0) a += 2.0 * M_PI;
+    int k = (int)(a / wide);
+    if (k >= (int)p->n_sides) k = 0;
+    const double mid = (k + 0.5) * wide;
+    const double r = ((x - p->cx) * cos(mid) + (y - p->cy) * sin(mid)) / (cos(0.5 * wide) * corner_scale(p));
+    for (uint32_t i = 1; i < p->n_rings; i++)
+        if (r < p->rings[i].r) return i == 1 && has_cap(p) ? 0 : (int)((i - 1) * p->n_sides) + k;
+    return -1;
+}
+
+// One roof per flat side, at the end of the list.
+static void add_sides(shape_t* s, const v7_rp_part_t* p) {
+    const int first = s->n_roofs;
+    const double wide = 2.0 * M_PI / p->n_sides, scale = corner_scale(p);
+    for (uint32_t i = 1; i < p->n_rings; i++) {
+        const v7_rp_ring_t a = p->rings[i - 1], b = p->rings[i];
+        const double fall = i == 1 && has_cap(p) ? 0.0 : (b.z - a.z) / (b.r - a.r);
+        for (uint32_t k = 0; k < p->n_sides; k++) {
+            const double mid = (k + 0.5) * wide, slope = fall / (cos(0.5 * wide) * scale);
+            roof_t* r = &s->roofs[s->n_roofs++];
+            r->source = -1;
+            r->px = slope * cos(mid);
+            r->py = slope * sin(mid);
+            r->p0 = a.z - fall * a.r - r->px * p->cx - r->py * p->cy;
+            r->block = first;
+            r->floor[2] = p->floor_z;
+        }
+    }
+}
+
+static void centre_of(const v7_pc_cells_t* p, int cell, double* x, double* y) {
+    const v7_pc_cell_t* c = &p->cells[cell];
+    *x = *y = 0.0;
+    for (int k = 0; k < c->n; k++) { *x += p->x[c->v[k]] / c->n; *y += p->y[c->v[k]] / c->n; }
+}
+
+static int cut_segment(shape_t* s, double x0, double y0, double x1, double y1) {
+    const double dx = x1 - x0, dy = y1 - y0, len = hypot(dx, dy);
+    if (add_line(s, dy / len, -dx / len, (dy * x0 - dx * y0) / len) != 0) return -1;
+    return v7_pc_cut_along(&s->cells, x0, y0, x1, y1);
+}
+
+// Labels and overhangs of the cells after cuts: from the cell each one was in
+// (its tag). `nr` is the number of roofs that the overhangs were stored for.
+static int follow_cuts(shape_t* s, int nr) {
+    const size_t n = (size_t)s->cells.n_cells, wide = (size_t)s->n_roofs;
+    int* label = (int*)safe_malloc_array(n, sizeof(int));
+    uint8_t* over = (uint8_t*)safe_calloc_array(n, wide);
+    if (!label || !over) { free(label); free(over); return -1; }
+    for (size_t i = 0; i < n; i++) {
+        const size_t was = (size_t)s->cells.cells[i].tag;
+        label[i] = s->label[was];
+        if (nr) memcpy(over + i * wide, s->over + was * (size_t)nr, (size_t)nr);
+        s->cells.cells[i].tag = (int)i;
+    }
+    free(s->label);
+    free(s->over);
+    s->label = label;
+    s->over = over;
+    return 0;
+}
+
+// Cut the outline and the sides of a round part into the cells, and give it the
+// cells where it is above the roof that is there.
+static int add_round_part(shape_t* s, const v7_rp_part_t* p) {
+    const int nr = s->n_roofs, n_sides = (int)p->n_sides;
+    const double wide = 2.0 * M_PI / p->n_sides, scale = corner_scale(p);
+#define CORNER_X(r, k) (p->cx + scale * (r) * cos((k) * wide))
+#define CORNER_Y(r, k) (p->cy + scale * (r) * sin((k) * wide))
+    for (int i = 0; i < s->cells.n_cells; i++) s->cells.cells[i].tag = i;
+    add_sides(s, p);
+    for (int k = 0; k < n_sides; k++)
+        if (cut_segment(s, CORNER_X(p->radius, k), CORNER_Y(p->radius, k), CORNER_X(p->radius, k + 1), CORNER_Y(p->radius, k + 1)) != 0) return -1;
+    for (int k = 0; k < n_sides / 2; k++)
+        if (cut_segment(s, CORNER_X(p->radius, k), CORNER_Y(p->radius, k), CORNER_X(-p->radius, k), CORNER_Y(-p->radius, k)) != 0) return -1;
+    for (uint32_t i = 1; i + 1 < p->n_rings; i++)
+        for (int k = 0; k < n_sides; k++) {
+            const double r = p->rings[i].r;
+            if (cut_segment(s, CORNER_X(r, k), CORNER_Y(r, k), CORNER_X(r, k + 1), CORNER_Y(r, k + 1)) != 0) return -1;
+        }
+#undef CORNER_X
+#undef CORNER_Y
+    if (follow_cuts(s, nr) != 0) return -1;
+    // Where the other roof comes through this one.
+    const int n_cells = s->cells.n_cells;
+    double x, y;
+    for (int i = 0; i < n_cells; i++) {
+        centre_of(&s->cells, i, &x, &y);
+        const int side = side_at(p, x, y);
+        if (side < 0 || s->label[i] == NOTHING) continue;
+        const roof_t *a = &s->roofs[nr + side], *b = &s->roofs[s->label[i]];
+        const v7_pc_cell_t* c = &s->cells.cells[i];
+        double lo = INFINITY, hi = -INFINITY;
+        for (int k = 0; k < c->n; k++) {
+            const double d = roof_z(a, s->cells.x[c->v[k]], s->cells.y[c->v[k]]) - roof_z(b, s->cells.x[c->v[k]], s->cells.y[c->v[k]]);
+            lo = fmin(lo, d);
+            hi = fmax(hi, d);
+        }
+        if (lo > -SAME_SURFACE_M || hi < SAME_SURFACE_M) continue;
+        const double la = a->px - b->px, lb = a->py - b->py, len = hypot(la, lb);
+        const v7_pc_line_t line = {la / len, lb / len, (b->p0 - a->p0) / len};
+        if (add_line(s, line.a, line.b, line.c) != 0 || v7_pc_cut_cell(&s->cells, i, line) != 0) return -1;
+    }
+    if (follow_cuts(s, s->n_roofs) != 0) return -1;
+    for (int i = 0; i < s->cells.n_cells; i++) {
+        centre_of(&s->cells, i, &x, &y);
+        const int side = side_at(p, x, y);
+        if (side < 0) continue;
+        if (s->label[i] != NOTHING && roof_z(&s->roofs[s->label[i]], x, y) > roof_z(&s->roofs[nr + side], x, y)) continue;
+        s->label[i] = nr + side;
+        for (int r = 0; r < nr; r++) {
+            uint8_t* over = &s->over[(size_t)i * (size_t)s->n_roofs + (size_t)r];
+            if (*over && clearance(s, &s->cells.cells[i], r, nr + side) < -SAME_HEIGHT_M) *over = 0;
+        }
+    }
+    return 0;
+}
+
+// A round part takes the floor of the building it touches.
+static int add_round_parts(shape_t* s, const v7_rp_part_t* parts, size_t n) {
+    const int nr = s->n_roofs;
+    for (size_t k = 0; k < n; k++)
+        if (add_round_part(s, &parts[k]) != 0) return -1;
+    v7_pc_edge_t* edges = NULL;
+    int n_edges = 0;
+    if (v7_pc_edges(&s->cells, &edges, &n_edges) != 0) return -1;
+    for (int k = 0; k < n_edges; k++) {
+        const int a = edges[k].left < 0 ? NOTHING : s->label[edges[k].left], b = edges[k].right < 0 ? NOTHING : s->label[edges[k].right];
+        if (a == NOTHING || b == NOTHING || (a < nr) == (b < nr)) continue;
+        const int from = s->roofs[a < nr ? a : b].block, to = s->roofs[a < nr ? b : a].block;
+        for (int i = nr; i < s->n_roofs && to >= nr; i++)
+            if (s->roofs[i].block == to) {
+                s->roofs[i].block = from;
+                memcpy(s->roofs[i].floor, s->roofs[from].floor, sizeof(s->roofs[i].floor));
+            }
+    }
+    join_blocks(s, edges, n_edges);
+    lower_floors(s);
+    free(edges);
+    return 0;
 }
 
 // Two roofs that cross along one plan edge get a corner at the crossing.
@@ -1976,6 +2162,7 @@ static int finish(const shape_t* s, const v7_cs_plane_t* planes, size_t n_planes
     }
     // The largest face on a roof plane keeps the id, the others get new ones.
     for (int r = 0; r < s->n_roofs; r++) {
+        if (s->roofs[r].source < 0) continue;     // a side of a round part
         size_t best = SIZE_MAX;
         for (size_t i = 0; i < o->n_faces; i++)
             if (o->faces[i].kind == V7_CS_ROOF && o->faces[i].source == s->roofs[r].source &&
@@ -2005,9 +2192,19 @@ void v7_cs_outputs_free(v7_cs_outputs_t* o) {
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
                   const double* points, const int* planes_of, size_t n_points, v7_cs_outputs_t* out) {
+    return v7_cs_compute_round(planes, n_planes, polygons, n_polygons, points, planes_of, n_points, NULL, 0, out);
+}
+
+int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
+                        const v7_cs_polygon_t* polygons, size_t n_polygons,
+                        const double* points, const int* planes_of, size_t n_points,
+                        const v7_rp_part_t* parts, size_t n_parts, v7_cs_outputs_t* out) {
     if (!out) return -1;
     memset(out, 0, sizeof(*out));
-    if (!planes || !polygons || !n_planes || !n_polygons) return 0;
+    if (!planes || !n_planes || !polygons) n_polygons = 0;
+    if (!n_polygons && !n_parts) return 0;
+    size_t n_sides = 0;
+    for (size_t k = 0; k < n_parts; k++) n_sides += (size_t)sides_of(&parts[k]);
     int rc = -1;
     shape_t s = {0};
     corners_t c = {0};
@@ -2016,8 +2213,8 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
     int n_edges = 0;
     int* before = NULL;    // labels before the clean-up
     builder_t b = {.out = out};
-    s.roofs = (roof_t*)safe_calloc_array(n_polygons, sizeof(roof_t));
-    s.walls = (wall_t*)safe_calloc_array(n_polygons, sizeof(wall_t));
+    s.roofs = (roof_t*)safe_calloc_array(n_polygons + n_sides, sizeof(roof_t));
+    s.walls = (wall_t*)safe_calloc_array(n_polygons + 1, sizeof(wall_t));
     if (!s.roofs || !s.walls) goto done;
     for (int walls = 0; walls < 2; walls++)
         for (size_t i = 0; i < n_polygons; i++) {
@@ -2028,10 +2225,11 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
             if (walls) add_wall(&s, (int)k, &polygons[i]);
             else if (add_roof(&s, planes, (int)k, &polygons[i]) != 0) goto done;
         }
-    if (s.n_roofs == 0) { rc = 0; goto done; }
+    if (s.n_roofs == 0 && !n_parts) { rc = 0; goto done; }
+    drop_walls_at(&s, parts, n_parts);
     for (int r = 0; r < s.n_roofs; r++)
         for (int i = 0; i < s.roofs[r].n; i++) s.roofs[r].edge_wall[i] = wall_of_edge(&s, r, i);
-    if (find_blocks(&s) != 0) goto done;
+    if (s.n_roofs && find_blocks(&s) != 0) goto done;
     for (int i = 0; i < s.n_roofs; i++)
         if (s.roofs[i].block == i) find_floor(&s, i, planes, n_planes);
 
@@ -2040,6 +2238,12 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
         for (int k = 0; k < 2; k++) {
             lo[k] = fmin(lo[k], s.roofs[i].lo[k] - MARGIN_M);
             hi[k] = fmax(hi[k], s.roofs[i].hi[k] + MARGIN_M);
+        }
+    for (size_t i = 0; i < n_parts; i++)
+        for (int k = 0; k < 2; k++) {
+            const double at = k ? parts[i].cy : parts[i].cx, reach = parts[i].radius * corner_scale(&parts[i]) + MARGIN_M;
+            lo[k] = fmin(lo[k], at - reach);
+            hi[k] = fmax(hi[k], at + reach);
         }
     if (find_lines(&s) != 0 || v7_pc_init(&s.cells, lo[0], lo[1], hi[0], hi[1]) != 0) goto done;
     for (int i = 0; i < s.n_lines; i++)
@@ -2067,6 +2271,12 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
     for (int r = 0; r < s.n_roofs; r++)
         if (straighten(&s, &mesh, r) != 0) goto done;
     if (drop_small_overhangs(&s, &mesh) != 0) goto done;
+    if (n_parts) {
+        if (add_round_parts(&s, parts, n_parts) != 0) goto done;
+        free(edges);
+        edges = NULL;
+        if (v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
+    }
     if (split_crossings(&s, edges, n_edges) != 0) goto done;
     free(edges);
     edges = NULL;

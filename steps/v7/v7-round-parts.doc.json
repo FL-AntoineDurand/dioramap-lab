@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "step": "v7-round-parts",
+  "step_version": 1,
+  "summary": "Finds the cones and domes of a building (round towers, turrets, domes) and takes their laser points out, so that the next steps look for flat roofs in the rest only. v7-close-shape puts them back. A building without a round part goes through unchanged.",
+  "phases": [
+    {"id": "A", "name": "Normals", "description": "Normal of every building point (class 6) from its 12 nearest neighbours. Points on a slope with smooth surroundings (under 9 cm) go on to B."},
+    {"id": "B", "name": "Votes for an axis", "description": "On a cone or dome every slope points away from one vertical axis. Each point votes, on a 0.25 m plan grid, for the places from 0.4 to 9 m uphill of it. A place scores by the number of directions (of 24) its votes come from, each counting up to 8 votes. The ten best places from a score of 5 on are tried."},
+    {"id": "C", "name": "Profile", "description": "Around an axis the height only depends on the distance to it: the median height per ring of 0.35 m. The axis is moved to where the points are closest to one profile (Nelder-Mead)."},
+    {"id": "D", "name": "End", "description": "The roof ends at the first gap over 0.5 m, step or flat ring, and where the slopes stop. It then moves inwards while its last 0.4 m has points in fewer than 6 of 24 directions, or less than half of its points on the profile: those belong to a roof beside it."},
+    {"id": "E", "name": "Is it round?", "description": "All must hold: points in 18 of 24 directions; slopes on average within 8.5 degrees of the direction away from the axis; points within 7.5 cm (RMS) of the profile; no regular polygon with 4, 5, 6 or 8 sides fits clearly better (then it is a corner tower); more than 0.3 m high; more than 60 percent of the points inside are on it; radius from 0.9 m."},
+    {"id": "F", "name": "Take out", "description": "At least half of the part must stand in the footprint, else it is the neighbour's and nothing is taken. The points of the round roof and of the wall under its eave leave the record of the building. Ground points stay. The profile is kept as straight pieces within 6 cm of it."}
+  ],
+  "parameters": [],
+  "reads": ["lidar-positions", "lidar-classifications", "extracted-buildings", "building-local-frames"],
+  "writes": [
+    {"name": "per-building-records", "description": "The records of extract-buildings without the points of round parts. Byte for byte the same for a building that has none."},
+    {"name": "round-parts", "description": "Per building: u32 schema (1), u32 number of parts, then per part f64 centre x, y and radius, f64 floor height, u32 flat sides, u32 rings, and 16 pairs f64 (distance, height), of which the first `rings` count. In the frame of building-local-frames."}
+  ],
+  "open_questions": [
+    "Half-round ends (apses) are left to the flat roofs: on some of them the result was worse.",
+    "Flat round roofs look too much like other flat roofs and are not looked for.",
+    "Without classes (no lidar-classifications) nothing is found."
+  ]
+}

@@ -10,6 +10,7 @@
     {"step": "laz-extract-attributes"},
     {"step": "fetch-cadastre-buildings", "params": {"max_count": 5000}},
     {"step": "extract-buildings", "params": {"min_points": 50, "buffer_m": 5.0}},
+    {"step": "v7-round-parts"},
     {"step": "build-building-kd-trees"},
     {"step": "v7-derive-thresholds"},
     {"step": "v7-tile-signals"},
