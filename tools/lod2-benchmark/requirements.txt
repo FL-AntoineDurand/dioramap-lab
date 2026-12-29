@@ -1,4 +1,5 @@
 geopandas
+jsonschema
 laspy[lazrs]>=2.5
 numpy
 pyogrio

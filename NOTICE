@@ -16,6 +16,9 @@ It includes or is derived from the following third-party work:
   The eye-dome lighting shader in apps/scene-base/src/scene/postprocess/edl.js
   is adapted from Potree's EDL shader.
 
+- CityJSON (https://github.com/cityjson/specs)
+  JSON schema of version 2.0, in tools/lod2-benchmark/schema/. CC0 1.0.
+
 Fetched at build time (not redistributed in this repository):
 
 - copc-lib (https://github.com/RockRobotic/copc-lib)    MIT License

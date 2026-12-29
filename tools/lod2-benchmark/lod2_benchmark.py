@@ -31,6 +31,7 @@ import shapely.affinity
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tests/roof-truth")]
+import check
 import solid
 from graph import read_flats, read_planes
 
@@ -38,7 +39,6 @@ AREAS = ("periurban1", "periurban2", "urban1", "urban2")
 ARTIFACTS = ("closed-roof-graph", "boundary-regularize-roof-graph", "building-local-frames")
 PIPELINE = ROOT / "pipelines/smoke/v7.json"
 SOURCE = "https://lod2bench.maps.science"
-CRS = "https://www.opengis.net/def/crs/EPSG/0/2154"
 MARGIN_M = 5.0              # ground kept around a footprint
 EDGE_M = 0.3                # everything else kept around it: the footprint is the exact roof outline,
                             # and the houses next door would only cost time
@@ -65,8 +65,9 @@ def download(data, area):
             part.rename(path)
 
 
-def read_area(data, area):
-    frame = pyogrio.read_dataframe(data / "footprints" / f"{area}.gpkg", read_geometry=True, use_arrow=False)
+def read_footprints(path):
+    """[(name, polygon)], one per building of the file."""
+    frame = pyogrio.read_dataframe(path, read_geometry=True, use_arrow=False)
     ids = [str(v) for v in (frame["BU_id"] if "BU_id" in frame else frame.index)]
     parts = [(n, p) for n, g in zip(ids, frame.geometry) for p in solid.polygons(shapely.make_valid(shapely.force_2d(g)))]
     # A building in several parts has several footprints with one name.
@@ -75,7 +76,7 @@ def read_area(data, area):
         seen[name] += 1
         out.append((name if count[name] == 1 else f"{name}_{seen[name]}", p))
     if len({n for n, _ in out}) != len(out):
-        raise SystemExit(f"{area}: footprint names are not unique")
+        raise SystemExit(f"{path}: footprint names are not unique")
     return out
 
 
@@ -310,13 +311,13 @@ def cityjson(buildings, geometry="MultiSurface"):
     extent = [*(span.min(0) / 1000 + low), *(span.max(0) / 1000 + low)]
     return {"type": "CityJSON", "version": "2.0",
             "transform": {"scale": [0.001] * 3, "translate": [float(v) for v in low]},
-            "metadata": {"referenceSystem": CRS, "geographicalExtent": [round(float(v), 3) for v in extent]},
+            "metadata": {"referenceSystem": check.CRS, "geographicalExtent": [round(float(v), 3) for v in extent]},
             "CityObjects": objects, "vertices": [list(c) for c in corners]}
 
 
 def run_area(area, args):
     t0 = time.time()
-    footprints = read_area(args.data, area)
+    footprints = read_footprints(args.data / "footprints" / f"{area}.gpkg")
     if args.limit:
         footprints = footprints[::max(1, len(footprints) // args.limit)][:args.limit]
     las = laspy.read(args.data / "lidar" / f"{area}.laz")
@@ -359,9 +360,13 @@ def run_area(area, args):
                 print(f"  {i}/{len(todo)} buildings, {time.time() - t0:.0f} s", flush=True)
         results = list(pool.map(finish, jobs, chunksize=4))
     buildings = {name: r for (name, _), r in zip(footprints, results)}
-    (args.out / f"{area}.city.json").write_text(json.dumps(cityjson(buildings, args.geometry), separators=(",", ":")))
+    text = json.dumps(cityjson(buildings, args.geometry), separators=(",", ":"))
+    (args.out / f"{area}.city.json").write_text(text)
     (args.out / f"{area}.report.json").write_text(json.dumps({n: i for n, (i, _) in buildings.items()}, indent=1))
     summary(area, [i for i, _ in buildings.values()])
+    problems = check.check(json.loads(text), dict(footprints))
+    print("\n".join(problems[:20] + [f"{area}: {len(problems)} problems in the file"]))
+    return len(problems)
 
 
 def summary(area, infos):
@@ -391,11 +396,13 @@ def main():
     args = p.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
+    problems = 0
     for area in args.area or AREAS:
         if area in AREAS:
             download(args.data, area)
-        run_area(area, args)
+        problems += run_area(area, args)
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

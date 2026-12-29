@@ -43,6 +43,18 @@ Only the LiDAR inside the footprint is used, plus the ground around it.
 
 ## Check it
 
+Every run ends with a check of the file it wrote (`check.py`), and fails if there is a problem:
+the official CityJSON 2.0 schema, one LoD 2 `Building` per footprint in Lambert-93, roofs, walls
+and floor on each, flat faces, a closed shape with a volume, roofs and floor that fill the
+footprint exactly once, and roof outlines that PyScoring can read. To check a file again:
+
+```bash
+python3 tools/lod2-benchmark/check.py lod2-results/periurban1.city.json --footprints lod2-benchmark/footprints/periurban1.gpkg
+```
+
+With `--truth` it also compares roof heights with the exact answer of a synthetic area. CI does
+all of this on 8 synthetic houses with the engine it has just built.
+
 The answer to the real areas is not public, and nothing here is tuned to them. `synthetic_area.py`
 writes an area made of the houses of [tests/roof-truth](../../tests/roof-truth/README.md), with the
 same files as a real one plus the exact answer, to compare with IGN's own scorer,
@@ -59,4 +71,5 @@ Then set `GT_PATH` to `/tmp/syn/truth/synthetic.city.json` and `P_PATH` to
 PyScoring takes the plane of a roof from the first three corners of its outline, and stops when
 they are in line. Outlines therefore start at a corner where that works.
 
-`python3 -m unittest discover tools/lod2-benchmark` tests `solid.py`.
+`python3 -m unittest discover tools/lod2-benchmark` tests `solid.py`, the written JSON, and that
+`check.py` reports files broken on purpose.
