@@ -6,6 +6,10 @@
   closed shape put back into the cleaned outlines are gone. The roof shape check now counts
   them as `jags`: 101 before on its 26 houses, 19 now, with the same scores. New house
   `eave-dormer`, and its pictures are drawn finer.
+- **CityJSON files for the IGN/EuroSDR LoD2 benchmark** ([tools/lod2-benchmark](tools/lod2-benchmark/README.md)):
+  runs the roof pipeline on every footprint of the four areas and writes closed LoD2 buildings
+  that fill the footprint exactly. It also makes areas of synthetic houses with their exact
+  answer, to try the benchmark's own scorer.
 - **Roofs with bare patches in the scan** (`v7-close-shape` v2): an empty spot between two roof
   outlines is filled when the laser saw nothing below it, instead of being walled off. Real
   gaps, where the ground was seen, stay open. The roof shape check has two houses for this, and

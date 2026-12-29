@@ -1,6 +1,6 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 195,
+  "total": 196,
   "categoryCounts": {
     "design": 16,
     "development": 76,
@@ -8,12 +8,12 @@
     "idea": 31,
     "review": 14,
     "bugfix": 17,
-    "benchmark": 8,
+    "benchmark": 9,
     "experiment": 8
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 156,
+    "concluded": 157,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 36,
+    "v7": 37,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -250,7 +250,7 @@
     "edges": 7,
     "surfaces": 1,
     "research": 14,
-    "benchmark": 11,
+    "benchmark": 12,
     "meta-analysis": 2,
     "plane-detection": 7,
     "ensemble": 3,
@@ -283,7 +283,7 @@
     "binary": 1,
     "storage": 1,
     "hull": 4,
-    "lod2": 2,
+    "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
     "synthetic": 7,
@@ -376,7 +376,7 @@
     "cylindrical": 1,
     "multi-pipeline": 1,
     "safety-net": 1,
-    "footprint": 3,
+    "footprint": 4,
     "merging": 1,
     "flat-l-shaped": 2,
     "high-roi": 1,
@@ -494,7 +494,10 @@
     "valley": 1,
     "sparse-points": 1,
     "outlines": 1,
-    "jags": 1
+    "jags": 1,
+    "cityjson": 1,
+    "export": 1,
+    "real-data": 1
   },
   "milestones": [
     {
@@ -583,6 +586,28 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-lod2-benchmark-files",
+      "date": "2026-12-29",
+      "title": "LoD2 benchmark files — the pipeline on 316 real footprints",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "lod2",
+        "cityjson",
+        "benchmark",
+        "footprint",
+        "export",
+        "real-data",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-28-roof-truth-synthetic-shape-check"
+      ],
+      "path": "2026/12/2026-12-29-lod2-benchmark-files.md"
+    },
     {
       "id": "2026-12-29-straight-roof-edges",
       "date": "2026-12-29",
