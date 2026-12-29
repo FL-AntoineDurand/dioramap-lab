@@ -338,7 +338,7 @@ static const step_write_t v7_hemisphere_segment_writes[] = {
 
 const step_def_t v7_hemisphere_segment_def = {
     .name = "v7-hemisphere-segment",
-    .version = 3, // v3: inner blob_push framing → 8-byte aligned (see <v3/blob.h>)
+    .version = 4, // v4: antipodal merge at 18°, not 32°; v3: inner blob_push framing → 8-byte aligned (see <v3/blob.h>)
     .reads = v7_hemisphere_segment_reads,
     .n_reads = sizeof(v7_hemisphere_segment_reads) / sizeof(v7_hemisphere_segment_reads[0]),
     .writes = v7_hemisphere_segment_writes,

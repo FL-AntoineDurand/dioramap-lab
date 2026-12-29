@@ -559,7 +559,7 @@ static const step_write_t v7_wall_detect_writes[] = {
 
 const step_def_t v7_wall_detect_def = {
     .name             = "v7-wall-detect",
-    .version          = 3,  // v3: walls built from the roof outlines
+    .version          = 4,  // v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
     .reads            = v7_wall_detect_reads,
     .n_reads          = sizeof(v7_wall_detect_reads) / sizeof(v7_wall_detect_reads[0]),
     .writes           = v7_wall_detect_writes,

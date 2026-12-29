@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 192,
+  "total": 193,
   "categoryCounts": {
     "design": 16,
     "development": 76,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 14,
+    "bugfix": 15,
     "benchmark": 8,
     "experiment": 8
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 153,
+    "concluded": 154,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 33,
+    "v7": 34,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -49,7 +49,7 @@
     "edge-misfit": 1,
     "idea": 26,
     "boundary-corners": 5,
-    "boundary-polygons": 5,
+    "boundary-polygons": 6,
     "plane_ids": 1,
     "coplanar-import": 1,
     "membership": 2,
@@ -63,7 +63,7 @@
     "D.2b": 2,
     "ridge-side": 2,
     "side_vec": 1,
-    "bugfix": 8,
+    "bugfix": 9,
     "wire-format": 1,
     "convergence": 2,
     "grow-refit-merge": 3,
@@ -79,7 +79,7 @@
     "density-compensation": 4,
     "dimensional-analysis": 1,
     "audit": 2,
-    "hemisphere-segment": 1,
+    "hemisphere-segment": 2,
     "rms": 1,
     "plane-fit": 1,
     "contour": 3,
@@ -94,7 +94,7 @@
     "boundary-chain": 1,
     "classify": 1,
     "phase-5": 2,
-    "wall-detect": 2,
+    "wall-detect": 3,
     "beam-geometry": 1,
     "plane-mutation": 1,
     "boundary-signals": 1,
@@ -286,7 +286,7 @@
     "lod2": 2,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 4,
+    "synthetic": 5,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -487,7 +487,9 @@
     "close-shape": 1,
     "watertight": 1,
     "overhang": 1,
-    "scoring": 1
+    "scoring": 1,
+    "mansard": 1,
+    "hip": 1
   },
   "milestones": [
     {
@@ -576,6 +578,30 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-28-missing-roof-sides",
+      "date": "2026-12-28",
+      "title": "Missing roof sides — three causes, mansard walls 29 to 100",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "hemisphere-segment",
+        "boundary-polygons",
+        "wall-detect",
+        "mansard",
+        "hip",
+        "synthetic",
+        "bugfix",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-03-16-lambert-antipodal-normal-merge",
+        "2026-12-28-walls-from-roof-outlines",
+        "2026-12-28-closed-building-shape"
+      ],
+      "path": "2026/12/2026-12-28-missing-roof-sides.md"
+    },
     {
       "id": "2026-12-28-closed-building-shape",
       "date": "2026-12-28",

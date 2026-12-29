@@ -402,7 +402,7 @@ int v7_hs_compute(const double* positions,
 
     // ════════════ STAGE 1b: antipodal merge ════════════
     {
-        const double merge_anti_threshold = -0.85;
+        const double merge_anti_threshold = -0.95;
         uint8_t* merged_flag = (uint8_t*)calloc(n_peaks ? n_peaks : 1, sizeof(uint8_t));
         if (n_peaks > 0 && !merged_flag) goto oom;
         for (size_t i = 0; i < n_peaks; i++) {

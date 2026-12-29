@@ -928,7 +928,7 @@ static const step_write_t v7_boundary_polygons_2_writes[] = {
 
 const step_def_t v7_boundary_polygons_2_def = {
     .name             = "v7-boundary-polygons-2",
-    .version          = 5,  // v5: arc-length contour ordering + windowed or-opt (2026-05-30, stripe-zigzag fix); v4: D.3 NMS dedup; v3: or-opt stale-v fix; v2: bp3 topology from RG_SECT_PLANE_CONTOURS
+    .version          = 6,  // v6: crossings undone instead of dropping the outline; v5: arc-length contour ordering + windowed or-opt (2026-05-30, stripe-zigzag fix); v4: D.3 NMS dedup; v3: or-opt stale-v fix; v2: bp3 topology from RG_SECT_PLANE_CONTOURS
     .reads            = v7_boundary_polygons_2_reads,
     .n_reads          = sizeof(v7_boundary_polygons_2_reads) / sizeof(v7_boundary_polygons_2_reads[0]),
     .writes           = v7_boundary_polygons_2_writes,

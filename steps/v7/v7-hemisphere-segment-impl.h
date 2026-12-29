@@ -7,7 +7,7 @@
 //   S1: Lambert hemisphere accumulation → normal-orientation groups
 //   S1b: Antipodal-merge (PCA normals are unoriented; near-horizontal
 //        normals can land on opposite Lambert hemisphere — merge groups
-//        with peak-normal dot < -0.85).
+//        with peak-normal dot < -0.95, i.e. within 18° of back to back).
 //   S2: Per-group weighted offset KDE → parallel-plane separation
 //   S3: Per-cluster radius-graph connected components → spatial split
 //
