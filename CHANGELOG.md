@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fewer lost roofs in the closed building shape** (`v7-close-shape` v5): the laser points now
+  decide which roof goes where, and the outlines only where an edge can run. On 80 new random
+  synthetic houses roofs go from 98.0 to 98.5 and walls from 94.9 to 95.6.
 - **Harder houses in the roof shape check**: four with wings at several heights or a round tower,
   and `--random N --wings` makes more. They show what the first 27 hid: round towers and the
   corners of small hipped wings are still wrong.
