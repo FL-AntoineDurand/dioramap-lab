@@ -73,6 +73,9 @@ const SUBSCRIBE_LIST = [
   'parcel-lines',
 ];
 
+// Data credits of the scene's country. Asked for only when the catalog has it.
+const SCENE_CREDITS = 'scene-credits';
+
 // Closed composer allow-list (§5.2). The SDK is the production embed —
 // terrain.viz + deshadowed-ortho.viz are intentionally excluded: the
 // oriented-disc point cloud already paints the ortho per-vertex onto
@@ -200,7 +203,7 @@ export async function mountViewer(cfg) {
   const run = {
     active: false, terminal: false, runId: null, everConnected: false,
     stepsTotal: 0, stepsCompleted: 0, lastStep: null,
-    legacyTimer: null, kindsReady: false,
+    legacyTimer: null, kindsReady: false, hasSceneCredits: false,
   };
   const errCtx = () => ({
     runId: run.runId, pipeline: PIPELINE, input: runInput,
@@ -212,7 +215,8 @@ export async function mountViewer(cfg) {
     run.active = true; run.terminal = false; run.runId = null;
     run.stepsTotal = 0; run.stepsCompleted = 0; run.lastStep = null;
     ws.lastMessageAt = Date.now();
-    ws.run(PIPELINE, runInput, SUBSCRIBE_LIST);
+    ws.run(PIPELINE, runInput,
+      run.hasSceneCredits ? [...SUBSCRIBE_LIST, SCENE_CREDITS] : SUBSCRIBE_LIST);
   };
   const retry = () => {
     if (ws.ws && ws.ws.readyState === WebSocket.OPEN && run.kindsReady) startRun();
@@ -257,9 +261,12 @@ export async function mountViewer(cfg) {
     if (detail.pipeline !== PIPELINE) return;
     orchestration.setKinds(detail.artifacts ?? []);
     run.kindsReady = true;
-    // D5a: refresh the bottom-right credit overlay from the pipeline's
-    // declared attributions[]. Idempotent — no DOM rewrite if unchanged.
-    attribution.update(detail);
+    // D5a: data credits. They depend on the scene's country, so a processor
+    // that knows it sends them with the scene; the pipeline's declared
+    // attributions[] are for older ones. Showing those first would credit the
+    // wrong country for a moment.
+    run.hasSceneCredits = (detail.artifacts ?? []).some((a) => a.name === SCENE_CREDITS);
+    if (!run.hasSceneCredits) attribution.update(detail);
     startRun();
   });
 
@@ -285,6 +292,13 @@ export async function mountViewer(cfg) {
         }
       } catch (err) {
         console.warn('[viewer-sdk] sun-direction parse failed', err);
+      }
+    }
+    if (detail?.header?.artifact === SCENE_CREDITS) {
+      try {
+        attribution.update(JSON.parse(new TextDecoder().decode(detail.bytes)));
+      } catch (err) {
+        console.warn('[viewer-sdk] scene-credits parse failed', err);
       }
     }
     // scene-origin is the canonical {x, y, z} origin computed by

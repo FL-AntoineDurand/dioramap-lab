@@ -9,5 +9,7 @@ int copc_steps_register(void) {
         return -1;
     if (step_register(&laz_extract_disc_def) != 0)
         return -1;
+    if (step_register(&laz_extract_attributes_def) != 0)
+        return -1;
     return 0;
 }

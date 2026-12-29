@@ -23,6 +23,7 @@
 //     init({ container: '#picker', … });
 //   </script>
 
+import { resolveCountries, startView } from './countries.js';
 import { createMap } from './map.js';
 import { createSearch } from './search.js';
 import { createCircleCursor } from './circle.js';
@@ -38,8 +39,10 @@ import './styles.css';
 /**
  * @param {Object} config
  * @param {string|HTMLElement} config.container      CSS selector or HTMLElement (required)
- * @param {[number,number]} [config.center]          [lon, lat], default France center
- * @param {number} [config.zoom]                     default 6
+ * @param {string[]} [config.countries]               default ['fr']; ids of countries.js, e.g.
+ *        ['fr', 'nl']. Decides the basemaps, the address search and the start view
+ * @param {[number,number]} [config.center]          [lon, lat], default from `countries`
+ * @param {number} [config.zoom]                     default from `countries`
  * @param {number} [config.radius]                   circle radius in meters, default 75 (not user-adjustable)
  * @param {'osm'|'ortho'|'both'} [config.basemap]    default 'both'
  * @param {number} [config.minConfirmZoom]            min zoom level to allow confirm, default 17
@@ -54,8 +57,7 @@ import './styles.css';
 async function init(config) {
   const {
     container,
-    center = [2.2, 46.6],
-    zoom = 6,
+    countries: countryIds = ['fr'],
     radius = 75,
     basemap = 'both',
     minConfirmZoom = 17,
@@ -64,15 +66,19 @@ async function init(config) {
     onReady,
     onError,
   } = config;
+  const countries = resolveCountries(countryIds);
+  const view = startView(countries);
+  const { center = view.center, zoom = view.zoom } = config;
 
   const el = typeof container === 'string' ? document.querySelector(container) : container;
   if (!el) throw new Error(`DioramapLocationPicker: container "${container}" not found`);
 
   // Mount map.
-  const { map, setBasemap } = createMap(el, { center, zoom, basemap });
+  const { map, setBasemap } = createMap(el, { center, zoom, basemap, countries });
 
   // Address search — mount immediately, no need to wait for tiles.
   const search = createSearch(el, {
+    countries,
     onError,
     onSelect: ({ lat, lon }) => {
       map.flyTo({ center: [lon, lat], zoom: 17, duration: 1200 });

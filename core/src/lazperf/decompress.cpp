@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // C-visible wrapper for extracting a disc-filtered point subset from a
-// COPC-LAZ tile held entirely in memory.
+// COPC-LAZ tile held in memory, whole or as a sparse container.
 
 #include "v3/lazperf.h"
 
 #include <cstring>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -14,6 +15,8 @@
 #include <copc-lib/hierarchy/node.hpp>
 #include <copc-lib/io/copc_reader.hpp>
 #include <copc-lib/las/point.hpp>
+
+#include "sparse_copc.hpp"
 
 // ---------------------------------------------------------------------------
 // Helper: view over a contiguous byte buffer as a std::istream. copc-lib's
@@ -54,15 +57,31 @@ protected:
     }
 };
 
-class MemIstream : public std::istream {
-public:
-    MemIstream(const char* data, size_t len) : std::istream(&buf_), buf_(data, len) {
-        rdbuf(&buf_);
-    }
+std::unique_ptr<std::streambuf> open_tile(const uint8_t* bytes, size_t len) {
+    if (dioramap::SparseStreambuf::matches(bytes, len))
+        return std::make_unique<dioramap::SparseStreambuf>(bytes, len);
+    return std::make_unique<MembufStreambuf>(reinterpret_cast<const char*>(bytes), len);
+}
 
-private:
-    MembufStreambuf buf_;
-};
+// Call fn(point) for every point of the tile inside the disc, in a fixed
+// order: callers that extract different columns in separate passes rely on it.
+template <typename Fn>
+void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[4], double cx,
+                            double cy, double radius, Fn fn) {
+    std::unique_ptr<std::streambuf> buf = open_tile(bytes, len);
+    std::istream stream(buf.get());
+    copc::Reader reader(&stream);
+    copc::Box query(bbox[0], bbox[1], bbox[2], bbox[3]);
+    auto points = reader.GetPointsWithinBox(query);
+    const double r2 = radius * radius;
+    for (const auto& pt : points.Get()) {
+        const double dx = pt->X() - cx;
+        const double dy = pt->Y() - cy;
+        if (dx * dx + dy * dy > r2)
+            continue;
+        fn(*pt);
+    }
+}
 
 } // namespace
 
@@ -121,40 +140,81 @@ extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                                           laz_pointbuf_t* out) {
     if (!bytes || !bbox_l93 || !out)
         return -1;
+    (void)max_depth; // copc-lib's GetPointsWithinBox walks the octree
+                     // at full depth by default; we can add a
+                     // resolution cutoff later if needed.
     try {
-        MemIstream stream(reinterpret_cast<const char*>(bytes), len);
-        copc::Reader reader(&stream);
-
-        copc::Box query(bbox_l93[0], bbox_l93[1], bbox_l93[2], bbox_l93[3]);
-        auto points = reader.GetPointsWithinBox(query);
-
-        const double r2 = disc_r * disc_r;
-        for (const auto& pt : points.Get()) {
-            double x = pt->X();
-            double y = pt->Y();
-            double dx = x - disc_cx;
-            double dy = y - disc_cy;
-            if (dx * dx + dy * dy > r2)
-                continue;
-
-            size_t i = out->n_points;
-            if (ensure_capacity(out, i + 1) != 0)
-                return -1;
-            out->xyz[i * 3 + 0] = x;
-            out->xyz[i * 3 + 1] = y;
-            out->xyz[i * 3 + 2] = pt->Z();
-            out->classifications[i] = pt->Classification();
-            out->intensities[i] = pt->Intensity();
-            out->num_returns[i] = pt->NumberOfReturns();
-            out->n_points = i + 1;
-
-            (void)max_depth; // copc-lib's GetPointsWithinBox walks the octree
-                             // at full depth by default; we can add a
-                             // resolution cutoff later if needed.
-        }
+        for_each_point_in_disc(bytes, len, bbox_l93, disc_cx, disc_cy, disc_r,
+                               [out](const auto& pt) {
+                                   size_t i = out->n_points;
+                                   if (ensure_capacity(out, i + 1) != 0)
+                                       throw std::bad_alloc();
+                                   out->xyz[i * 3 + 0] = pt.X();
+                                   out->xyz[i * 3 + 1] = pt.Y();
+                                   out->xyz[i * 3 + 2] = pt.Z();
+                                   out->classifications[i] = pt.Classification();
+                                   out->intensities[i] = pt.Intensity();
+                                   out->num_returns[i] = pt.NumberOfReturns();
+                                   out->n_points = i + 1;
+                               });
         return 0;
-    } catch (const std::exception& e) {
-        (void)e;
+    } catch (const std::exception&) {
+        return -1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Acquisition attributes
+// ---------------------------------------------------------------------------
+
+extern "C" void laz_attrbuf_free(laz_attrbuf_t* ab) {
+    if (!ab)
+        return;
+    std::free(ab->scan_angles_deg);
+    std::free(ab->point_source_ids);
+    std::free(ab->return_numbers);
+    std::free(ab->number_of_returns);
+    std::memset(ab, 0, sizeof(*ab));
+}
+
+static bool grow(laz_attrbuf_t* ab) {
+    const size_t nc = ab->cap_points ? ab->cap_points * 2 : 8192;
+    float* a = (float*)std::realloc(ab->scan_angles_deg, nc * sizeof(float));
+    if (a)
+        ab->scan_angles_deg = a;
+    uint16_t* s = (uint16_t*)std::realloc(ab->point_source_ids, nc * sizeof(uint16_t));
+    if (s)
+        ab->point_source_ids = s;
+    uint8_t* r = (uint8_t*)std::realloc(ab->return_numbers, nc);
+    if (r)
+        ab->return_numbers = r;
+    uint8_t* n = (uint8_t*)std::realloc(ab->number_of_returns, nc);
+    if (n)
+        ab->number_of_returns = n;
+    if (!a || !s || !r || !n)
+        return false;
+    ab->cap_points = nc;
+    return true;
+}
+
+extern "C" int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len,
+                                                const double bbox[4], double disc_cx,
+                                                double disc_cy, double disc_r,
+                                                laz_attrbuf_t* out) {
+    if (!bytes || !bbox || !out)
+        return -1;
+    try {
+        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, [out](const auto& pt) {
+            if (out->n_points == out->cap_points && !grow(out))
+                throw std::bad_alloc();
+            const size_t i = out->n_points++;
+            out->scan_angles_deg[i] = pt.ScanAngleDegrees();
+            out->point_source_ids[i] = pt.PointSourceId();
+            out->return_numbers[i] = pt.ReturnNumber();
+            out->number_of_returns[i] = pt.NumberOfReturns();
+        });
+        return 0;
+    } catch (const std::exception&) {
         return -1;
     }
 }

@@ -91,6 +91,12 @@
 .dioramap-picker-search-item:hover {
   background: var(--dioramap-picker-hover-bg);
 }
+.dioramap-picker-search-country {
+  float: right;
+  margin-left: 8px;
+  font-size: 11px;
+  opacity: 0.6;
+}
 .dioramap-picker-search-item.is-message,
 .dioramap-picker-search-item.is-message:hover {
   cursor: default;

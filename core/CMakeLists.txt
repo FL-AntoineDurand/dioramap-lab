@@ -272,6 +272,7 @@ pkg_check_modules(LWS REQUIRED IMPORTED_TARGET libwebsockets)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(PROJ REQUIRED IMPORTED_TARGET proj)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
+pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 
 # Run journal (L6.1) — SQLite-backed history of completed pipeline runs.
@@ -306,13 +307,14 @@ endforeach()
 
 add_library(dioramap_lazperf STATIC
     src/lazperf/decompress.cpp
+    src/lazperf/sparse_copc.cpp
 )
 target_include_directories(dioramap_lazperf PUBLIC include)
 target_include_directories(dioramap_lazperf PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/copc-lib/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/copc-lib/libs/laz-perf/cpp
 )
-target_link_libraries(dioramap_lazperf PUBLIC copc-lib-s)
+target_link_libraries(dioramap_lazperf PUBLIC copc-lib-s Threads::Threads)
 # Vendored copc-lib / laz-perf headers trip several of our strict warnings
 # when transitively included. We quiet them for this wrapper TU only.
 target_compile_options(dioramap_lazperf PRIVATE
@@ -369,10 +371,30 @@ endif()
 # -----------------------------------------------------------------------------
 # Step packages. Each package is a library of step_def_t's + a register() fn.
 # -----------------------------------------------------------------------------
+# Country providers (steps/providers/provider.h): who publishes the open data
+# of a place, and the protocol drivers to read it. Used by the acquisition
+# steps below; not a step package itself.
+add_library(dioramap_providers STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/registry.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/upstream.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/raster.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-raster.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-vector.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-tiles.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c
+)
+target_include_directories(dioramap_providers
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers
+    PRIVATE include
+)
+target_link_libraries(dioramap_providers PUBLIC
+    dioramap_runner dioramap_fetch jansson PkgConfig::TIFF m)
+
 set(FETCHERS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetchers.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/wms-ortho-fetch.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/wms-elevation-fetch.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/raster-fetch.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/vector-fetch.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetch-ortho-rgb.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetch-ortho-irc.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetch-elevation.c
@@ -387,12 +409,13 @@ target_include_directories(dioramap_steps_fetchers
     PRIVATE include
 )
 target_link_libraries(dioramap_steps_fetchers PUBLIC
-    dioramap_runner dioramap_fetch jansson)
+    dioramap_runner dioramap_providers jansson)
 
 set(COORDS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/coords/coord-steps.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/coords/canonicalize-location.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/coords/compute-scene-origin.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/coords/scene-credits.c
 )
 add_library(dioramap_steps_coords STATIC ${COORDS_SRCS})
 target_include_directories(dioramap_steps_coords
@@ -400,22 +423,22 @@ target_include_directories(dioramap_steps_coords
     PRIVATE include
 )
 target_link_libraries(dioramap_steps_coords PUBLIC
-    dioramap_runner dioramap_coords jansson m)
+    dioramap_runner dioramap_coords dioramap_providers jansson m)
 
 set(COPC_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/copc/copc-steps.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/copc/find-copc-tiles.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/copc/fetch-copc-tiles.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/copc/laz-extract-disc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/copc/laz-extract-attributes.c
 )
 add_library(dioramap_steps_copc STATIC ${COPC_SRCS})
 target_include_directories(dioramap_steps_copc
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../steps/copc
     PRIVATE include
-           ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers   # for fetchers_shared_client
 )
 target_link_libraries(dioramap_steps_copc PUBLIC
-    dioramap_runner dioramap_fetch dioramap_lazperf dioramap_steps_fetchers jansson)
+    dioramap_runner dioramap_fetch dioramap_lazperf dioramap_providers jansson)
 
 set(NORMALS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/normals/normals-steps.c

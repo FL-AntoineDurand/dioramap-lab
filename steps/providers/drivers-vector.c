@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+// Vector protocol drivers: WFS and OGC API Features, both to GeoJSON.
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <jansson.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "v3/fetch.h"
+
+#include "drivers.h"
+#include "upstream.h"
+
+static int get_geojson(step_context_t* ctx, const char* url, const char* label,
+                       const char* protocol, const char* layer, fetch_response_t* resp) {
+    fetch_client_t* client = upstream_client();
+    if (!client)
+        return step_fail(ctx, V3_ERR_INTERNAL, "HTTP client not initialised");
+    if (fetch_get(client, url, resp) != 0) {
+        // fetch_get logs fetch_failed and records URL/status/body excerpt
+        // as upstream evidence for the failure report (docs/ERRORS.md).
+        free(resp->body);
+        return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s query (%s%s%s) failed", label, protocol,
+                         layer ? " " : "", layer ? layer : "");
+    }
+    if (!upstream_is_json_object(resp->body, resp->body_len)) {
+        char what[192];
+        snprintf(what, sizeof(what), "%s %s", label, protocol);
+        int rc = upstream_fail_bad_body(ctx, what, url, resp->body, resp->body_len, "GeoJSON");
+        free(resp->body);
+        return rc;
+    }
+    return 0;
+}
+
+int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                       const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
+    char url[2048];
+    int n = snprintf(url, sizeof(url),
+                     "%s?SERVICE=WFS&VERSION=2.0.0"
+                     "&REQUEST=GetFeature&TYPENAMES=%s"
+                     "&COUNT=%d&BBOX=%.3f,%.3f,%.3f,%.3f,EPSG:%d"
+                     "&SRSNAME=EPSG:%d&OUTPUTFORMAT=application/json",
+                     src->url, src->layer, max_count, bbox[0], bbox[1], bbox[2], bbox[3], p->epsg,
+                     p->epsg);
+    if (n < 0 || (size_t)n >= sizeof(url))
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                         sizeof(url));
+    fetch_response_t resp;
+    if (get_geojson(ctx, url, src->label, "WFS", src->layer, &resp) != 0)
+        return -1;
+    *out = resp.body;
+    *out_len = resp.body_len;
+    return 0;
+}
+
+static bool dropped_by_status(const provider_vector_t* src, json_t* feature) {
+    if (!src->status_property || !src->drop_status)
+        return false;
+    const char* status = json_string_value(
+        json_object_get(json_object_get(feature, "properties"), src->status_property));
+    if (!status)
+        return false;
+    for (const char* const* d = src->drop_status; *d; d++)
+        if (strcmp(*d, status) == 0)
+            return true;
+    return false;
+}
+
+static const char* next_link(json_t* page) {
+    size_t i;
+    json_t* link;
+    json_array_foreach(json_object_get(page, "links"), i, link) {
+        const char* rel = json_string_value(json_object_get(link, "rel"));
+        if (rel && strcmp(rel, "next") == 0)
+            return json_string_value(json_object_get(link, "href"));
+    }
+    return NULL;
+}
+
+int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                        const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
+    const int page = src->page_size > 0 && src->page_size < max_count ? src->page_size : max_count;
+    char first[2048];
+    int n = snprintf(first, sizeof(first),
+                     "%s?f=json&limit=%d&bbox=%.3f,%.3f,%.3f,%.3f"
+                     "&bbox-crs=http://www.opengis.net/def/crs/EPSG/0/%d"
+                     "&crs=http://www.opengis.net/def/crs/EPSG/0/%d",
+                     src->url, page, bbox[0], bbox[1], bbox[2], bbox[3], p->epsg, p->epsg);
+    if (n < 0 || (size_t)n >= sizeof(first))
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                         sizeof(first));
+
+    // Rebuilt from the features only: the pages' own envelope carries links
+    // and a timestamp, which would give every run a different content hash.
+    json_t* features = json_array();
+    char* url = strdup(first);
+    int rc = features && url ? 0 : step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+    // The page bound stops a service whose "next" links loop.
+    for (int k = 0; rc == 0 && url && k < 200 && (int)json_array_size(features) < max_count; k++) {
+        fetch_response_t resp;
+        if (get_geojson(ctx, url, src->label, "OGC API Features", src->layer, &resp) != 0) {
+            rc = -1;
+            break;
+        }
+        json_error_t je;
+        json_t* doc = json_loadb((const char*)resp.body, resp.body_len, 0, &je);
+        json_t* items = json_object_get(doc, "features");
+        if (!json_is_array(items)) {
+            rc = upstream_fail_bad_body(ctx, src->label, url, resp.body, resp.body_len,
+                                        "a GeoJSON FeatureCollection");
+        } else {
+            size_t i;
+            json_t* f;
+            json_array_foreach(items, i, f) {
+                if ((int)json_array_size(features) >= max_count)
+                    break;
+                if (!dropped_by_status(src, f))
+                    json_array_append(features, f);
+            }
+        }
+        const char* next = rc == 0 ? next_link(doc) : NULL;
+        // Only follow links back to the service we were configured with.
+        if (next && strncmp(next, src->url, strlen(src->url)) != 0)
+            rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
+                           "%s: next page is on another service: %.200s", src->label, next);
+        char* next_url = rc == 0 && next ? strdup(next) : NULL;
+        free(url);
+        url = next_url;
+        json_decref(doc);
+        free(resp.body);
+    }
+    free(url);
+    if (rc == 0) {
+        json_t* fc = json_pack("{s:s, s:O}", "type", "FeatureCollection", "features", features);
+        // 12 significant digits: tenths of a millimetre on projected metres.
+        char* txt = fc ? json_dumps(fc, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
+        json_decref(fc);
+        if (!txt) {
+            rc = step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+        } else {
+            *out = (uint8_t*)txt;
+            *out_len = strlen(txt);
+        }
+    }
+    json_decref(features);
+    return rc;
+}

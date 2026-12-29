@@ -5,10 +5,11 @@
 // Renders two halves separated by `·`:
 //   1. Hardcoded "Powered by [dioramap.com](https://dioramap.com)" — never
 //      changes. The SDK's own credit, present on every embedder.
-//   2. Pipeline-declared "Data: <label>, <label>, …" — populated from
-//      CATALOG_RESPONSE.attributions[] (D0). Each label is rendered as a
-//      link when its url is non-null, plain text otherwise. The whole
-//      "Data:" half is omitted when the pipeline declares no attributions.
+//   2. "Data: <label>, <label>, …" — the open data behind the scene, from
+//      the scene-credits artifact (it depends on the country), or from
+//      CATALOG_RESPONSE.attributions[] (D0) with a processor that has no such
+//      artifact. Each label is rendered as a link when its url is non-null,
+//      plain text otherwise. Omitted while nothing is known.
 //
 // Cannot be disabled via SDK options. See PLAN-DIORAMAP-DEPLOY.md §3 D5a:
 // the "Powered by Dioramap" + the pipeline data attribution are contractual,
@@ -117,7 +118,7 @@ export function mountAttribution(container) {
 
   return {
     /**
-     * Update the data half from a CATALOG_RESPONSE payload.
+     * Update the data half from a CATALOG_RESPONSE or scene-credits payload.
      * Idempotent: a no-change call is cheap (no DOM rewrite).
      */
     update(catalog) {

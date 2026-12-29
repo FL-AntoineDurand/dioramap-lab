@@ -8,6 +8,7 @@
   ],
   "steps": [
     { "step": "canonicalize-location" },
+    { "step": "scene-credits" },
     { "step": "compute-scene-origin" },
 
     { "step": "find-copc-tiles" },

@@ -8,6 +8,7 @@
 extern const step_def_t find_copc_tiles_def;
 extern const step_def_t fetch_copc_tiles_def;
 extern const step_def_t laz_extract_disc_def;
+extern const step_def_t laz_extract_attributes_def;
 
 int copc_steps_register(void);
 

@@ -39,8 +39,7 @@
         container: '#picker',
         radius: 75,
         basemap: 'both',
-        center: [2.2, 46.6],
-        zoom: 6,
+        countries: ['fr', 'nl'],
         onPick: ({ lat, lon, radius }) => {
           readout.textContent = `pick: ${lat.toFixed(5)}, ${lon.toFixed(5)} · r=${radius}m`;
         },

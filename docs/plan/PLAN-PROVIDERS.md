@@ -1,0 +1,261 @@
+# PLAN-PROVIDERS.md: LiDAR coverage beyond France
+
+**Status:** France and the Netherlands implemented (2026-12-28). Milestones in §9.
+
+**Goal:** one engine that builds a scene from the national open data of many
+countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
+Netherlands (AHN) is the second.
+
+**Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
+acquisition steps, so a country added here is available to both.
+
+## 1. Decisions
+
+1. **A provider is a constant C descriptor, almost entirely data.** It is not a runtime
+   plugin and not a separate pipeline per country.
+2. **Protocols are separate from countries.** The code that talks to a WMS, WCS, WFS or
+   OGC API lives in shared *drivers*. A country is a list of sources, each naming a
+   driver.
+3. **`canonicalize-location` picks the provider.** Every later step reads the choice
+   from `canonical-location`. Steps never name a country.
+4. **French artifacts stay byte-identical,** so every cached French scene stays valid.
+5. **Each scene is computed in the provider's native projected CRS, in metres.** Points
+   are never reprojected. Only the scene centre goes through PROJ.
+6. **A provider may lack buildings or parcels.** The layer is then an empty collection
+   and the run succeeds. An optional infrared photo is not supported yet.
+7. **Credits follow the provider of the scene,** not the pipeline file.
+
+## 2. Layout
+
+| Where | What |
+|---|---|
+| `steps/providers/provider.h` | the descriptor, and what each source must return |
+| `steps/providers/fr-ign.c`, `nl-ahn.c` | one descriptor per country |
+| `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
+| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
+| `steps/providers/drivers-vector.c` | WFS GeoJSON, OGC API Features |
+| `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, or whole GeoJSON files |
+| `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
+| `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
+| `core/src/coords/` | WGS84 to and from any EPSG code |
+| `core/src/lazperf/sparse_copc.cpp` | partial COPC reads (§6) |
+| `apps/location-picker/src/countries.js` | basemaps and address search per country |
+
+The steps kept their names, parameters and outputs.
+
+### Adding a country
+
+1. Check that the point cloud is COPC and that terrain, RGB and colour-infrared photos
+   are available in one projected CRS in metres. Buildings and parcels are optional.
+   Zipped LAS and plain LAZ need a reader first (P6).
+2. Write `steps/providers/<cc>-<survey>.c`: EPSG code, outline, sources, class map,
+   credits. Add it to `registry.c` and `core/CMakeLists.txt`.
+3. If a service speaks a protocol no driver covers, add a driver, not a special case.
+4. Extend `core/tests/providers_test.c` (selection inside, outside and at the border).
+5. Add the country to the picker's `countries.js` and to `DATA-LICENSE.md`.
+6. Look at a city centre, a suburb, a farm, a coast and a high-rise in a browser, and run
+   `v7-from-address.json` on a few buildings.
+
+## 3. Selection and scene location
+
+1. An explicit `"provider"` in the run input wins.
+2. Otherwise the provider whose outline contains the point. France is a rectangle that
+   overlaps its neighbours, so it is tried last.
+3. Otherwise the run fails with `NO_DATA`, naming the available countries.
+
+`serve` and `batch` take `--providers fr-ign,nl-ahn` (or `DIORAMAP_PROVIDERS`). The
+default is all of them. The choice never depends on that list: a place in a disabled
+country fails with `NO_DATA` and is not handed to another country. A scene uses one
+provider even when its disc crosses a border.
+
+For IGN the bytes of `canonical-location` do not change. For any other provider:
+
+```json
+{"lat":52.37,"lon":4.89,"radius_m":75,
+ "center_l93_x":121690.0,"center_l93_y":487510.0,
+ "bbox_l93":[121615.0,487435.0,121765.0,487585.0],"cell_size_m":20,
+ "provider":"nl-ahn","provider_rev":1,"epsg":28992,
+ "center":[121690.0,487510.0],"bbox":[121615.0,487435.0,121765.0,487585.0]}
+```
+
+(Values are illustrative.) The `_l93` suffix dates from the France-only engine and now
+means "scene CRS". Existing readers therefore work unchanged. Renaming the fields can
+wait for a major version.
+
+### Cache effects
+
+A step's identity covers its version, parameters and input hashes
+([HASH-MODEL.md](../HASH-MODEL.md)). Provider id and revision are inside
+`canonical-location`, so they reach every step that reads it. Changing a Dutch source means
+bumping `rev` in its descriptor, which recomputes Dutch scenes and nothing else. Bumping
+a shared step's version would recompute France too.
+
+## 4. Credits
+
+AHN5, AHN6 and the Dutch aerial photos are CC BY 4.0, so correct credit is a licence
+condition. The public artifact `scene-credits` lists the credits of the scene's provider,
+and the viewer SDK shows it. Without that artifact the SDK falls back to the catalog's
+`attributions`.
+
+**An SDK version released before `scene-credits` shows IGN credits on a Dutch scene.**
+An operator whose pages embed older SDK versions should run with
+`--providers fr-ign` until they are upgraded.
+
+## 5. Behaviour that breaks silently abroad
+
+These produce, or would produce, a plausible but wrong scene, with no error.
+
+- **Shadow removal in the Americas and Asia (open).** The sun search covers 09:00–17:30 UTC.
+  In California that is roughly 01:00–10:00 local time, so the true photo time is
+  usually outside the window. The search must be centred on solar noon,
+  `12 h − lon / 15`. The March–October range also excludes the southern summer.
+  The Netherlands is fine as is. The existing window stays for IGN so results do not move.
+- **No-data in elevation (done).** `compute-scene-origin` ignores only `-99999`, so drivers
+  normalise to it. The Dutch
+  service marks no-data with the float maximum (3.4e38), which would have put the
+  scene origin at an absurd height.
+- **Terrain holes (done).** The Dutch terrain model is empty under buildings and water: 57% of
+  the cells in a 150 m square in the centre of Delft, 25% in a 1.2 km square. A source
+  with `fill_holes` gets them interpolated from the surrounding ground.
+- **Class codes (done).** Ground is class 2 everywhere we looked, but the rest varies: the
+  Netherlands uses 26 for bridges and similar structures, and Wallonia uses 1 for
+  above-ground points. Each descriptor has a class map to ASPRS, applied on
+  extraction.
+- **Units and heights.** US state data can be in feet. A provider must deliver metres.
+  Heights stay in the national vertical datum and are never compared across countries.
+
+## 6. Reading tiles by range
+
+`fetch-copc-tiles` downloads each tile whole. IGN tiles are about 100 MB. Dutch COPC
+sheets sampled were 117 to 361 MB for 1 km², and a disc on a sheet corner touches
+four of them. COPC is designed for reading only the needed octree nodes over HTTP
+range requests. Measured on three Dutch sheets of 170 to 361 MB, a 75 m disc needs 28 to
+30 MB in 33 to 45 requests, about 10 s without any parallelism.
+
+A tile item marked `"range": true` is read that way: header, hierarchy, then only the
+nodes that touch the disc, over parallel requests. They are stored as a "sparse COPC", a
+small container that the decoder reads as if it were the whole file. Sparse and whole
+reads gave identical points on a synthetic file, an IGN tile and an AHN5 tile.
+
+All 40 AHN5 sheets sampled have leftover bytes after the terminator of a record id in the
+COPC hierarchy record, and `copc-lib` then rejects the file. The sparse reader clears
+those bytes. AHN4 and AHN6 sheets (40 sampled each) are clean.
+
+IGN keeps whole-tile download. Moving it over is a separate decision.
+
+## 7. Apps
+
+- **Location picker:** `countries: ['fr', 'nl']` enables basemaps and address search per
+  country. The default remains France.
+- **Viewer SDK:** neutral error texts, credits from `scene-credits`.
+- **Lab UI:** its map covers both countries.
+
+## 8. Countries compared
+
+Checked on 2026-12-28 from public pages. The Dutch services were also tested with live
+requests (§10).
+
+| | Point cloud | Photos | Buildings and parcels | Licence | Fit |
+|---|---|---|---|---|---|
+| **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
+| **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Not verified | Open, credit required [10] | Second; needs a LAS reader |
+| **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | Not verified | No national parcel map known; not verified | 3DEP on AWS: US public domain [12] | Large audience, most work |
+| **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
+| **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
+
+Spain (about 0.5–5 pts/m²), Sweden (0.5–2), England (1–16) and Latvia (4) [13] are open
+or partly open but thinner than LiDAR HD. Test the scene quality on one place
+before planning any of them.
+
+### Why the Netherlands first
+
+It is the only candidate where we found a national, open source for every layer that
+`viewer-full` uses. It offers COPC, which the engine already decodes, and its density matches
+LiDAR HD. The shadow search works unchanged. So the first new country tests the
+provider layer itself, not a new file format, a missing layer or a patchwork
+of projects at the same time.
+
+Switzerland then adds zipped LAS and optional layers, which also opens Luxembourg and
+Denmark. The USA adds projects, UTM zones, mixed density and the solar-time fix. If
+reaching the US audience matters more than speed, it can move up, at a higher cost.
+
+## 9. Milestones
+
+| # | Content | Status |
+|---|---|---|
+| P0 | Baseline of five varied French places, hash of every `viewer-full` artifact | done by hand; not yet an automated offline replay |
+| P1 | Provider seam, IGN behind it | done: 28 of 30 artifacts identical, the two cadastre files differ only by the server's timestamp |
+| P2 | `scene-credits`, neutral SDK texts, picker country table | done |
+| P3 | `nl-ahn` | done: canal houses, suburb, farm, dunes and high-rise viewed in a browser |
+| P4 | Range reads, used by `nl-ahn` | done |
+| P5 | Roof chain from an address (`v7-from-address.json`) | done: nine Dutch buildings run through, see below |
+| P6 | Next country, with plain LAZ and zipped LAS support | open, needs its own plan |
+
+`v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
+numbers read from the tiles. The bundled Dahouet test case was found point for point in
+the live IGN tiles this way. Use a small radius (15 m): a 50 m disc in a dense old town
+did not finish within five minutes.
+
+## 10. Live checks
+
+Run on 2026-12-28, mostly on the centre of Delft.
+
+**Confirmed for the Netherlands**
+
+- **Tile index.** The download portal's JSON files (`AHN6_KM_PC_COPC.json`,
+  `AHN5_KM_PC.json`, `AHN4_KM_PC.json`) list every 1 km sheet with its outline in
+  EPSG:28992, URL, size, date and SHA-256. File names are irregular
+  (`AHN6_2026_C_84000_…` but `AHN5_C_084000_…`), so URLs must come from the index and
+  never be built.
+- **Coverage.** The AHN6 index has 27,030 COPC sheets and AHN5 has 25,071. AHN4 has 37,883.
+  AHN6 already covers four of five sampled places (Delft, Amsterdam, Groningen, Texel);
+  Maastricht is on AHN5.
+- **Range requests** work (HTTP 206), and an independent COPC reader decoded the points.
+- **Classes** seen in three discs: 1, 2, 6, 9 and 26. Trees are in class 1, which suits
+  the engine because it finds vegetation from NDVI and geometry.
+- **Photos.** RGB and infrared return JPEG in EPSG:28992, up to 2500 px. Near infrared is
+  the red channel and red is the green channel, as at IGN.
+- **Elevation.** WCS `dtm_05m` returns deflate-compressed float32 GeoTIFF at the requested
+  size, so a TIFF decoder is needed. Licence CC0.
+- **Buildings and parcels.** The OGC APIs return GeoJSON in EPSG:28992 (102 buildings and
+  121 parcels in a 150 m square).
+- **Geocoder.** The PDOK Locatieserver answers without a key.
+
+**Consequences, as implemented**
+
+- The index is about 12 MB and changes as AHN6 grows, while the URL cache never
+  expires. It is cached for one day.
+- Use the photo set named `Actueel_orthoHR` with `Actueel_orthoHRIR`. In Delft the two match
+  pixel for pixel, while the 25 cm infrared is from another flight.
+- Use the newest edition available at the place, one edition per scene. Density can go
+  down with a newer edition: 19 pts/m² in AHN6 against 36 in AHN5 in Delft.
+  Preferring density over freshness is worth a comparison for roof modelling.
+
+**Still open**
+
+- The portal says it has no formal API and that file locations may change [14]. A missing
+  file fails the run with the service's answer. Nothing monitors it yet.
+- Rate limits.
+- PROJ reports 1 m accuracy for the scene centre without the Dutch grid file. That only
+  shifts the disc, because all layers share the native CRS.
+
+**Switzerland.** The STAC API works. All sheets listed in Bern, and the 2017 and 2018 sheets
+in St. Gallen, are zipped LAS. The 2024 sheets in St. Gallen are COPC.
+
+## 11. Sources
+
+1. [AHN Streamer for QGIS](https://www.qwast-gis.com/l/ahn-streamer-plugin-for-qgis/) (third party): COPC editions, tile sizes
+2. [When will my home be measured?](https://schaduwplan.nl/en/blog/wat-is-ahn-wanneer-wordt-mijn-woning-ingemeten/) (third party, quoting the tender)
+3. [PDOK aerial photo, RGB](https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-)
+4. [PDOK aerial photo, infrared](https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-infrarood-open-)
+5. [BAG OGC API](https://api.pdok.nl/kadaster/bag/ogc/v2/)
+6. [Cadastral map OGC API](https://api.pdok.nl/kadaster/brk-kadastrale-kaart/ogc/v1)
+7. [AHN sheet index page](https://basisdata.nl/hwh-ahn/AUX/bladwijzer/index.html): licence per edition
+8. [swissSURFACE3D](https://www.swisstopo.admin.ch/en/height-model-swisssurface3d)
+9. [SWISSIMAGE RS](https://www.swisstopo.admin.ch/en/orthoimage-swissimage-rs)
+10. [swissSURFACE3D metadata](https://www.geocat.ch/geonetwork/srv/api/records/5cb73a88-887c-432d-b3a4-f4ea2b508a51?language=eng)
+11. [3DEP COPC collection](https://planetarycomputer.microsoft.com/api/stac/v1/collections/3dep-lidar-copc)
+12. [USGS LiDAR on AWS](https://registry.opendata.aws/usgs-lidar/)
+13. [EuroSDR publication 78, February 2026](https://www.eurosdr.net/sites/default/files/uploaded_files/pub78_pointclouddialects_2026-02.pdf): survey of national point clouds
+14. [AHN and Beeldmateriaal download portal](https://basisdata.nl/hwh-portal/download/index.html)
+15. [First part of AHN6 available](https://www.ahn.nl/eerste-deel-ahn-6-beschikbaar)

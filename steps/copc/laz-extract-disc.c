@@ -2,13 +2,14 @@
 // Copyright 2026 Antoine Durand
 // laz-extract-disc
 // Reads:  copc-raw-tiles (ARRAY_BY_HASH of LAZ blobs)
-//         canonical-location (JSON with center_l93_{x,y}, radius_m, bbox_l93)
-// Writes: lidar-positions       — F64, interleaved (x,y,z) in L93 metres
+//         canonical-location
+// Writes: lidar-positions       — F64, interleaved (x,y,z) in scene CRS metres
 //                                 (STREAMING — emitted in CHUNK_POINTS-sized
 //                                 chunks via step_write_output_stream so the
 //                                 viewer can render a first preview within
 //                                 ~500ms — PLAN-VIEWER-PORT §7)
-//         lidar-classifications — U8 per point
+//         lidar-classifications — U8 per point, ASPRS codes (the provider's
+//                                 own codes are mapped)
 //         lidar-intensities     — U16 per point
 //         lidar-num-returns     — U8 per point
 //
@@ -25,7 +26,6 @@
 // at end of exec) — multiplexing four parallel streams over WS would add
 // complexity without helping first-pixel latency.
 
-#include <jansson.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,34 +35,20 @@
 #include "v3/store.h"
 
 #include "copc-steps.h"
+#include "provider.h"
 
 static int exec_fn(step_context_t* ctx) {
     // --- canonical-location → disc center + radius + bbox ---
-    size_t loc_len = 0;
-    const char* loc_bytes = (const char*)step_read(ctx, "canonical-location", &loc_len);
-    if (!loc_bytes)
+    provider_location_t loc;
+    if (provider_read_location(ctx, &loc) != 0)
         return -1;
-    json_error_t je;
-    json_t* loc = json_loadb(loc_bytes, loc_len, 0, &je);
-    if (!loc)
-        return -1;
-    double disc_cx = json_number_value(json_object_get(loc, "center_l93_x"));
-    double disc_cy = json_number_value(json_object_get(loc, "center_l93_y"));
-    double radius = json_number_value(json_object_get(loc, "radius_m"));
-    json_t* j_bbox = json_object_get(loc, "bbox_l93");
-    if (!json_is_array(j_bbox) || json_array_size(j_bbox) != 4) {
-        json_decref(loc);
-        return -1;
-    }
-    double bbox[4];
-    for (size_t i = 0; i < 4; i++)
-        bbox[i] = json_number_value(json_array_get(j_bbox, i));
-    json_decref(loc);
+    const double* bbox = loc.bbox;
 
     // --- loop over the by-hash array; each element is a full LAZ tile ---
     size_t n_tiles = step_array_len(ctx, "copc-raw-tiles");
     if (n_tiles == 0)
-        return step_fail(ctx, V3_ERR_NO_DATA, "no IGN LiDAR HD tile covers this place");
+        return step_fail(ctx, V3_ERR_NO_DATA, "no %s tile covers this place",
+                         loc.provider->tiles.label);
 
     store_t* store = step_runner_store(ctx);
     laz_pointbuf_t pb;
@@ -82,8 +68,8 @@ static int exec_fn(step_context_t* ctx) {
             rc = step_fail(ctx, V3_ERR_INTERNAL, "cannot open copc-raw-tiles[%zu] from the store", i);
             break;
         }
-        int one = laz_extract_disc_from_tile(h.bytes, h.len, bbox, disc_cx, disc_cy,
-                                             radius, /*max_depth=*/8, &pb);
+        int one = laz_extract_disc_from_tile(h.bytes, h.len, bbox, loc.center[0],
+                                             loc.center[1], loc.radius_m, /*max_depth=*/8, &pb);
         size_t tile_len = h.len;
         store_release(store, &h);
         if (one != 0) {
@@ -115,6 +101,7 @@ static int exec_fn(step_context_t* ctx) {
     }
 
     if (rc == 0) {
+        provider_map_classes(loc.provider, pb.classifications, pb.n_points);
         size_t bytes = pb.n_points * sizeof(uint8_t);
         rc = step_write_output_owned(ctx, "lidar-classifications", pb.classifications, bytes);
         if (rc == 0) {

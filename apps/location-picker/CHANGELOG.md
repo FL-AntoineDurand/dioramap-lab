@@ -3,6 +3,14 @@
 Versioning: SDK semver, in lockstep with `@dioramap/viewer-sdk` for
 embedder-visible breaking changes.
 
+## Unreleased
+
+- **`countries` option** (default `['fr']`, unchanged behaviour). With
+  `['fr', 'nl']` the picker shows the Dutch basemaps (PDOK) as well, searches
+  Dutch addresses (PDOK Locatieserver), marks each result with its country and
+  starts on a view of both. Pages with a strict CSP must allow
+  `service.pdok.nl` and `api.pdok.nl`. Countries live in `src/countries.js`.
+
 ## 0.10.0 — 2026-11-25
 
 Version aligned with `@dioramap/viewer-sdk` (both bundles are published

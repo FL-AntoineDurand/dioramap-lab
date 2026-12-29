@@ -9,10 +9,10 @@
 
 const TEXT = {
   en: {
-    NO_DATA: ['No data for this place yet', 'IGN’s open LiDAR HD coverage does not include this spot yet. Try a nearby place.'],
-    INVALID_INPUT: ['This place can’t be shown', 'The requested location is outside the area the engine covers (metropolitan France).'],
-    UPSTREAM: ['The IGN data service did not answer properly', 'This is usually temporary. Try again in a few minutes.'],
-    TIMEOUT: ['The IGN data service is too slow right now', 'Try again in a few minutes.'],
+    NO_DATA: ['No data for this place yet', 'Open LiDAR coverage does not include this spot yet. Try a nearby place.'],
+    INVALID_INPUT: ['This place can’t be shown', 'The requested location is not valid, or outside the countries this server covers.'],
+    UPSTREAM: ['The public data service did not answer properly', 'This is usually temporary. Try again in a few minutes.'],
+    TIMEOUT: ['The public data service is too slow right now', 'Try again in a few minutes.'],
     CANCELLED: ['Computation cancelled', ''],
     CONNECTION_FAILED: ['Can’t reach the 3D server', 'Check your connection, or try again later.'],
     CONNECTION_LOST: ['Connection to the 3D server was lost', 'Try again.'],
@@ -24,10 +24,10 @@ const TEXT = {
     copy: 'Copy', copied: 'Copied', report: 'Report on GitHub', retry: 'Try again',
   },
   fr: {
-    NO_DATA: ['Pas encore de données pour ce lieu', 'La couverture LiDAR HD ouverte de l’IGN n’inclut pas encore cet endroit. Essayez un lieu voisin.'],
-    INVALID_INPUT: ['Ce lieu ne peut pas être affiché', 'L’emplacement demandé est hors de la zone couverte (France métropolitaine).'],
-    UPSTREAM: ['Le service de données de l’IGN n’a pas répondu correctement', 'C’est généralement temporaire. Réessayez dans quelques minutes.'],
-    TIMEOUT: ['Le service de données de l’IGN est trop lent en ce moment', 'Réessayez dans quelques minutes.'],
+    NO_DATA: ['Pas encore de données pour ce lieu', 'La couverture LiDAR ouverte n’inclut pas encore cet endroit. Essayez un lieu voisin.'],
+    INVALID_INPUT: ['Ce lieu ne peut pas être affiché', 'L’emplacement demandé n’est pas valide, ou se trouve hors des pays couverts par ce serveur.'],
+    UPSTREAM: ['Le service de données publiques n’a pas répondu correctement', 'C’est généralement temporaire. Réessayez dans quelques minutes.'],
+    TIMEOUT: ['Le service de données publiques est trop lent en ce moment', 'Réessayez dans quelques minutes.'],
     CANCELLED: ['Calcul annulé', ''],
     CONNECTION_FAILED: ['Impossible de joindre le serveur 3D', 'Vérifiez votre connexion ou réessayez plus tard.'],
     CONNECTION_LOST: ['Connexion au serveur 3D perdue', 'Réessayez.'],

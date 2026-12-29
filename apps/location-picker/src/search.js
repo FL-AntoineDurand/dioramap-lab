@@ -1,14 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// Address search bar — French BAN API geocoding.
+// Address search bar, over the geocoder of each enabled country (countries.js).
 
-const BAN_URL = 'https://api-adresse.data.gouv.fr/search/';
+import { COUNTRIES } from './countries.js';
+
+const MAX_RESULTS = 6;
+
+// First results of each country in turn: scores of different services do not
+// compare, and a street name often exists in several countries.
+export function interleave(lists, max) {
+  const out = [];
+  for (let i = 0; out.length < max && lists.some((l) => i < l.length); i++) {
+    for (const l of lists) if (i < l.length && out.length < max) out.push(l[i]);
+  }
+  return out;
+}
+
+async function geocode(country, query, limit) {
+  const { url, parse } = COUNTRIES[country].geocode(query, limit);
+  const host = new URL(url).host;
+  const fail = (why) => Object.assign(new Error(why), { url });
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    throw fail(`${host} unreachable: ${e?.message ?? e}`);
+  }
+  if (!res.ok) {
+    let body = '';
+    try { body = (await res.text()).slice(0, 300); } catch { /* ignore */ }
+    throw fail(`HTTP ${res.status} from ${host}${body ? `: ${body}` : ''}`);
+  }
+  try {
+    return parse(await res.json()).map((r) => ({ ...r, country }));
+  } catch (e) {
+    throw fail(`${host} answered with an unexpected format: ${e?.message ?? e}`);
+  }
+}
 
 /**
  * Create a search bar overlay inside containerEl.
  * On result select, calls onSelect({ lat, lon, label }).
  */
-export function createSearch(containerEl, { onSelect, onError }) {
+export function createSearch(containerEl, { countries, onSelect, onError }) {
   const fr = /^fr\b/i.test((typeof document !== 'undefined' && document.documentElement?.lang) ||
                            (typeof navigator !== 'undefined' && navigator.language) || '');
   const wrapper = document.createElement('div');
@@ -45,32 +79,28 @@ export function createSearch(containerEl, { onSelect, onError }) {
   let seq = 0;
   async function fetchResults(query) {
     const mine = ++seq;
-    const url = `${BAN_URL}?q=${encodeURIComponent(query)}&limit=5`;
-    let why;
-    try {
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        if (mine === seq) renderResults(data.features || []);
-        return;
-      }
-      let body = '';
-      try { body = (await res.text()).slice(0, 300); } catch { /* ignore */ }
-      why = `HTTP ${res.status} from api-adresse.data.gouv.fr${body ? `: ${body}` : ''}`;
-    } catch (e) {
-      why = `api-adresse.data.gouv.fr unreachable: ${e?.message ?? e}`;
-    }
+    const limit = countries.length > 1 ? 4 : 5;
+    const settled = await Promise.allSettled(countries.map((c) => geocode(c, query, limit)));
     if (mine !== seq) return;
-    // Visible, not silent: the user otherwise just sees "nothing happens".
-    console.warn('[location-picker] address search failed:', why);
-    renderMessage(fr ? 'Recherche d’adresse indisponible pour le moment — cliquez sur la carte.'
-                     : 'Address search is unavailable right now — click on the map instead.', why);
-    if (onError) {
-      const err = new Error(why);
+    const ok = settled.filter((s) => s.status === 'fulfilled').map((s) => s.value);
+    const failed = settled.filter((s) => s.status === 'rejected').map((s) => s.reason);
+    for (const e of failed) {
+      console.warn('[location-picker] address search failed:', e.message);
+      if (!onError) continue;
+      const err = new Error(e.message);
       err.code = 'GEOCODER_FAILED';
-      err.detail = { url, query };
+      err.detail = { url: e.url, query };
       try { onError(err); } catch { /* embedder handler */ }
     }
+    const results = interleave(ok, MAX_RESULTS);
+    // Visible, not silent: the user otherwise just sees "nothing happens".
+    if (failed.length > 0 && results.length === 0) {
+      renderMessage(fr ? 'Recherche d’adresse indisponible pour le moment — cliquez sur la carte.'
+                       : 'Address search is unavailable right now — click on the map instead.',
+                    failed.map((e) => e.message).join('\n'));
+      return;
+    }
+    renderResults(results);
   }
 
   function renderMessage(text, title) {
@@ -83,25 +113,30 @@ export function createSearch(containerEl, { onSelect, onError }) {
     dropdown.classList.add('is-active');
   }
 
-  function renderResults(features) {
-    if (features.length === 0) {
+  function renderResults(results) {
+    if (results.length === 0) {
       renderMessage(fr ? 'Aucune adresse trouvée' : 'No address found');
       return;
     }
     dropdown.innerHTML = '';
     dropdown.classList.add('is-active');
 
-    for (const f of features) {
+    for (const r of results) {
       const item = document.createElement('div');
-      item.textContent = f.properties.label;
+      item.textContent = r.label;
       item.className = 'dioramap-picker-search-item';
+      if (countries.length > 1) {
+        const tag = document.createElement('span');
+        tag.className = 'dioramap-picker-search-country';
+        tag.textContent = r.country.toUpperCase();
+        item.appendChild(tag);
+      }
       // Hover background is in CSS (.dioramap-picker-search-item:hover)
       // so embedders can theme via --dioramap-picker-hover-bg.
       item.addEventListener('click', () => {
-        const [lon, lat] = f.geometry.coordinates;
-        input.value = f.properties.label;
+        input.value = r.label;
         dropdown.classList.remove('is-active');
-        onSelect({ lat, lon, label: f.properties.label });
+        onSelect({ lat: r.lat, lon: r.lon, label: r.label });
       });
       dropdown.appendChild(item);
     }

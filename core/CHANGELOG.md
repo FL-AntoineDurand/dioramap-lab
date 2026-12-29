@@ -10,6 +10,11 @@ Deploy mechanics live in `v3/deploy/README.md`.
 
 ## Unreleased
 
+- `--providers IDS` on `batch` and `serve`, and `DIORAMAP_PROVIDERS`.
+- `v3/coords.h`: WGS84 to and from any EPSG code. `v3/fetch.h`: byte-range reads.
+- COPC tiles can be read partially (`laz_build_sparse`), used for the Netherlands.
+- New dependency: libtiff.
+
 ## 0.3.0 — 2026-11-25 (failure reports end to end; extension seams)
 
 **Extension seams for hosted deployments** (docs/EXTENSIONS.md). A static

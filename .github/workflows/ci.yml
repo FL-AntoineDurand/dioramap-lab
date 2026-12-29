@@ -31,7 +31,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config \
-            libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev \
+            libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev \
             libjansson-dev libsqlite3-dev libssl-dev libxxhash-dev libwebp-dev \
             python3-websockets
       - name: Fetch third-party (copc-lib, laz-perf)
