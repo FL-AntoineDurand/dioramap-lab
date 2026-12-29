@@ -143,6 +143,13 @@ int v7_bp2_outline_from_contour(const v7_bp2_contour_t* contour,
 // outline has to come from the contour itself.
 bool v7_bp2_outline_too_small(double outline_area, double contour_area);
 
+// True when the plane has points nearly everywhere inside the contour. The
+// contour also takes in places without points that the plane may run across,
+// and those can reach far past the roof.
+bool v7_bp2_contour_has_points(const v7_bp2_contour_t* contour,
+                               const double* pts, size_t n_pts,
+                               const v7_bp2_basis_t* basis);
+
 void v7_bp2_output_init(v7_bp2_output_t* out);
 void v7_bp2_output_free(v7_bp2_output_t* out);
 

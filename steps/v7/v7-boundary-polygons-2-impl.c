@@ -850,11 +850,42 @@ void v7_bp2_output_free(v7_bp2_output_t* out) {
 #define OUTLINE_MIN_COVER     0.5   // of the contour, below which the corners are not enough
 #define OUTLINE_MIN_AREA_M2   10.0  // smaller patches are mostly points of a wall or an edge
 #define OUTLINE_SIMPLIFY_M    0.5   // about one cell of the contour grid
+#define OUTLINE_MIN_POINTED   0.8   // of the 1 m cells in the contour that must hold a point
 #define OUTLINE_SNAP_M        0.75  // a known corner this near is the same corner
 
 bool v7_bp2_outline_too_small(double outline_area, double contour_area) {
     return contour_area >= OUTLINE_MIN_AREA_M2 &&
            outline_area < OUTLINE_MIN_COVER * contour_area;
+}
+
+bool v7_bp2_contour_has_points(const v7_bp2_contour_t* c, const double* pts, size_t n_pts,
+                               const v7_bp2_basis_t* basis) {
+    if (c->n_pts < 3) return false;
+    double u0 = c->polyU[0], v0 = c->polyV[0], u1 = u0, v1 = v0;
+    for (int k = 1; k < c->n_pts; k++) {
+        u0 = fmin(u0, c->polyU[k]); u1 = fmax(u1, c->polyU[k]);
+        v0 = fmin(v0, c->polyV[k]); v1 = fmax(v1, c->polyV[k]);
+    }
+    if (!(u1 - u0 < 1e3 && v1 - v0 < 1e3)) return false;   // no roof is 1 km wide
+    const int nu = (int)ceil(u1 - u0) + 1, nv = (int)ceil(v1 - v0) + 1;
+    bool* hit = (bool*)calloc((size_t)nu * (size_t)nv, sizeof(bool));
+    if (!hit) return false;
+    for (size_t i = 0; i < n_pts; i++) {
+        double u, v;
+        v7_bp2_project_uv(pts + 3 * i, basis, &u, &v);
+        if (u >= u0 && u <= u1 && v >= v0 && v <= v1)
+            hit[(size_t)(v - v0) * (size_t)nu + (size_t)(u - u0)] = true;
+    }
+    int cells = 0, pointed = 0;
+    for (int j = 0; j < nv; j++) {
+        for (int i = 0; i < nu; i++) {
+            if (!v7_bp2_pt_in_poly(u0 + i + 0.5, v0 + j + 0.5, c->polyU, c->polyV, c->n_pts)) continue;
+            cells++;
+            pointed += hit[(size_t)j * (size_t)nu + (size_t)i];
+        }
+    }
+    free(hit);
+    return cells > 0 && pointed >= OUTLINE_MIN_POINTED * cells;
 }
 
 // Douglas-Peucker between two kept points i < j of a ring (j may be n, which

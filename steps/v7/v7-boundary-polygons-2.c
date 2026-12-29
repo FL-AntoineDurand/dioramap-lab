@@ -464,7 +464,8 @@ static int mint_corner(upstream_t* u, const v7_bp_input_plane_t* P,
 static int complete_outline(const v7_bp_input_plane_t* P, upstream_t* u,
                             const v7_bp2_anchor_t* anchors, size_t n_anchors,
                             const v7_bp2_basis_t* basis,
-                            const v7_bp2_contour_t* outer, out_poly_t* out) {
+                            const v7_bp2_contour_t* outer,
+                            const double* pts, size_t n_pts, out_poly_t* out) {
     double area = 0.0;
     if (out->n_corners >= 3) {
         double* U = (double*)malloc(out->n_corners * 2 * sizeof(double));
@@ -482,6 +483,7 @@ static int complete_outline(const v7_bp_input_plane_t* P, upstream_t* u,
     }
     double full = fabs(v7_bp2_polygon_area_uv(outer->polyU, outer->polyV, outer->n_pts));
     if (!v7_bp2_outline_too_small(area, full)) return 0;
+    if (!v7_bp2_contour_has_points(outer, pts, n_pts, basis)) return 0;
 
     size_t n = (size_t)outer->n_pts;
     double* uv = (double*)malloc(n * 2 * sizeof(double));
@@ -699,7 +701,8 @@ static int process_plane(const v7_bp_input_plane_t* P,
     v7_bp2_output_free(&out_struct);
     if (rc >= 0 && !is_wall && P->plane_type != RG_PLANE_TYPE_GROUND &&
         n_contour_arr > 0 && !contour_arr[0].is_hole)
-        rc = complete_outline(P, up, anchors, n_anchors, &in.basis, &contour_arr[0], out);
+        rc = complete_outline(P, up, anchors, n_anchors, &in.basis, &contour_arr[0],
+                              group_pts, n_group, out);
     free(contour_arr);
     free(anchors); free(group_pts); free(nearby_pts);
     return rc < 0 ? -1 : 0;

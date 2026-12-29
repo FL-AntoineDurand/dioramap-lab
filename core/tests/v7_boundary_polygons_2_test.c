@@ -137,11 +137,27 @@ static void test_outline_from_contour(void) {
     CHECK(has_corner(m, 12.3, -0.2) && has_corner(m, 0, 10));
 
     // When to use it: a large roof with a sliver for an outline, or none. Not
-    // when the corners cover half of it, and not for a small patch.
+    // when the corners cover part of it, and not for a small patch.
     CHECK(v7_bp2_outline_too_small(3.4, 214.0));
     CHECK(v7_bp2_outline_too_small(0.0, 60.0));
     CHECK(!v7_bp2_outline_too_small(31.0, 60.0));
     CHECK(!v7_bp2_outline_too_small(0.0, 6.0));
+
+    // The contour counts only where the roof has points nearly everywhere. Points
+    // on all of the L pass, points on its left third alone do not.
+    static double pts[3 * 1000];
+    size_t all = 0, part = 0;
+    for (int pass = 0; pass < 2; pass++)     // left third first
+        for (double x = 0.25; x < 12; x += 0.5)
+            for (double y = 0.25; y < (x < 6 ? 10 : 6); y += 0.5) {
+                if ((x < 4) != (pass == 0)) continue;
+                pts[3 * all] = x; pts[3 * all + 1] = y; pts[3 * all + 2] = 3;
+                all++;
+                part += pass == 0;
+            }
+    CHECK(v7_bp2_contour_has_points(&c, pts, all, &flat));
+    CHECK(!v7_bp2_contour_has_points(&c, pts, part, &flat));
+    CHECK(!v7_bp2_contour_has_points(&c, NULL, 0, &flat));
 
     // Not enough to make an outline from.
     const double two[] = {0, 1}, same[] = {2, 2, 2, 2};
