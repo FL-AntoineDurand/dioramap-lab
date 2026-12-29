@@ -258,6 +258,31 @@ static void test_points_choose_the_roof(void) {
     n_laser = 0;
 }
 
+// Walls that cost more than the roof on them never take the roof away: a small
+// tall block alone, on a larger roof, and beside one of the same height.
+static void test_tall_and_small(void) {
+    reset();
+    flat_roof(0, 0, 5, 5, 12);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(area(V7_CS_ROOF), 25, 0.1);
+
+    reset();
+    flat_roof(0, 0, 12, 10, 5);
+    flat_roof(4, 3, 8, 7, 12);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(area(V7_CS_ROOF), 120, 0.1);
+    CHECK_CLOSE(out.n_points, 16, 0.1);
+
+    reset();
+    const double annex[] = {0, 0, 10, 0, 10, 3, 14, 3, 14, 6, 10, 6, 10, 10, 0, 10};
+    roof(0, 0, 9, annex, 8);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(area(V7_CS_ROOF), 112, 0.1);
+}
+
 // Short jogs along an eave go, a wing that is really there stays.
 static void test_jogs(void) {
     const double notch[] = {0, 0, 4, 0, 4, 0.65, 4.65, 0.65, 4.65, 0, 12, 0, 12, 8, 0, 8};
@@ -420,6 +445,7 @@ int main(void) {
     test_gap_and_overlap();
     test_unseen_gap();
     test_points_choose_the_roof();
+    test_tall_and_small();
     test_jogs();
     test_overhang_corner();
     test_small_dormer();

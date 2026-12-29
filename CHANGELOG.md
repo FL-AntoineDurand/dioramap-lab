@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Small tall buildings no longer vanish** (`v7-close-shape` v6): a flat roof on tall walls could
+  be dropped from the closed building shape, alone or as part of a larger house. The roof shape
+  check has two houses for this.
 - **Fewer lost roofs in the closed building shape** (`v7-close-shape` v5): the laser points now
   decide which roof goes where, and the outlines only where an edge can run. On 80 new random
   synthetic houses roofs go from 98.0 to 98.5 and walls from 94.9 to 95.6.
