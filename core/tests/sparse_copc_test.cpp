@@ -107,8 +107,12 @@ int main(int argc, char** argv) {
     laz_pointbuf_t a, b;
     laz_pointbuf_init(&a);
     laz_pointbuf_init(&b);
-    check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, &a) == 0, "whole");
-    check(laz_extract_disc_from_tile(sparse, sparse_len, bbox, cx, cy, r, 8, &b) == 0, "sparse");
+    check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, LAZ_DROP_NONE, &a) ==
+              0,
+          "whole");
+    check(laz_extract_disc_from_tile(sparse, sparse_len, bbox, cx, cy, r, 8, LAZ_DROP_NONE, &b) ==
+              0,
+          "sparse");
     std::printf("%zu points\n", a.n_points);
     check(a.n_points > 100 && a.n_points == b.n_points, "same number of points");
     check(std::memcmp(a.xyz, b.xyz, a.n_points * 24) == 0, "same positions");
@@ -117,9 +121,11 @@ int main(int argc, char** argv) {
     check(std::memcmp(a.num_returns, b.num_returns, a.n_points) == 0, "same returns");
 
     laz_attrbuf_t ta = {}, tb = {};
-    check(laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, &ta) == 0,
+    check(laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, LAZ_DROP_NONE,
+                                           &ta) == 0,
           "attributes, whole");
-    check(laz_extract_attributes_from_tile(sparse, sparse_len, bbox, cx, cy, r, &tb) == 0,
+    check(laz_extract_attributes_from_tile(sparse, sparse_len, bbox, cx, cy, r, LAZ_DROP_NONE,
+                                           &tb) == 0,
           "attributes, sparse");
     check(ta.n_points == a.n_points && tb.n_points == a.n_points, "one attribute per point");
     check(std::memcmp(ta.number_of_returns, a.num_returns, a.n_points) == 0,
@@ -127,6 +133,30 @@ int main(int argc, char** argv) {
     check(std::memcmp(ta.scan_angles_deg, tb.scan_angles_deg, a.n_points * 4) == 0, "scan angles");
     check(std::memcmp(ta.point_source_ids, tb.point_source_ids, a.n_points * 2) == 0, "lines");
     check(std::memcmp(ta.return_numbers, tb.return_numbers, a.n_points) == 0, "return numbers");
+
+    // Leaving a class out removes the same points from both extractions.
+    {
+        const int cls = a.classifications[0];
+        laz_pointbuf_t d;
+        laz_pointbuf_init(&d);
+        laz_attrbuf_t td = {};
+        check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, cls, &d) == 0 &&
+                  laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, cls, &td) ==
+                      0,
+              "without one class");
+        size_t kept = 0;
+        for (size_t i = 0; i < a.n_points; i++) {
+            if (a.classifications[i] == cls)
+                continue;
+            check(kept < d.n_points && std::memcmp(&a.xyz[i * 3], &d.xyz[kept * 3], 24) == 0 &&
+                      ta.point_source_ids[i] == td.point_source_ids[kept],
+                  "other points stay, in order");
+            kept++;
+        }
+        check(kept < a.n_points && d.n_points == kept && td.n_points == kept, "class left out");
+        laz_pointbuf_free(&d);
+        laz_attrbuf_free(&td);
+    }
 
     // Garbage after the NUL of a record id, as in AHN5 tiles.
     {
@@ -172,7 +202,8 @@ int main(int argc, char** argv) {
           "not a COPC file");
     laz_pointbuf_t c;
     laz_pointbuf_init(&c);
-    check(laz_extract_disc_from_tile(sparse, sparse_len / 2, bbox, cx, cy, r, 8, &c) != 0,
+    check(laz_extract_disc_from_tile(sparse, sparse_len / 2, bbox, cx, cy, r, 8, LAZ_DROP_NONE,
+                                     &c) != 0,
           "truncated container");
 
     laz_pointbuf_free(&a);

@@ -35,4 +35,14 @@ credits of a scene, and the viewer displays them.
 | **Kadastrale kaart** (parcels) | Kadaster | CC BY 4.0 |
 | **BAG** (building outlines) | Kadaster | public domain |
 
+**Berlin** (`gdi.berlin.de`, `open-lidar-data.s3.amazonaws.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning 2025** (point cloud) | Geoportal Berlin, COPC copy by Flai in Open LiDAR Data | dl-de/zero-2-0 |
+| **TrueDOP 2025** (orthophotos), **DGM1** (terrain), **ALKIS** (buildings, parcels) | Geoportal Berlin | dl-de/zero-2-0 |
+
+[dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0) sets no conditions; the credit is
+shown anyway.
+
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).

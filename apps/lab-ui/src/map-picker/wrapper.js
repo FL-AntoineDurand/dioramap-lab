@@ -66,7 +66,7 @@ export class MapPicker {
 
     initPicker({
       container: host,
-      countries: ['fr', 'nl'],
+      countries: ['fr', 'nl', 'de'],
       ...(seeded ? { center: [lon, lat], zoom: 17 } : {}),
       radius: seedRadius,
       basemap: 'both',

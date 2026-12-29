@@ -21,6 +21,9 @@ extern "C" {
 // collect a union). We own the typed-array memory; caller frees via
 // laz_pointbuf_free.
 
+// Class codes, for the drop_class argument of the functions below.
+enum { LAZ_DROP_NONE = -1 };
+
 typedef struct laz_pointbuf {
     // Positions in the tile's CRS, metres, interleaved (x, y, z, x, y, z, ...).
     double* xyz;
@@ -40,10 +43,11 @@ void laz_pointbuf_free(laz_pointbuf_t* pb);
 // inside the disc centred at (disc_cx, disc_cy) with radius disc_r.
 // Appends to `out` — repeat calls across multiple tiles accumulate.
 // max_depth bounds the octree descent (deeper = more points; typical 8).
+// Points of class drop_class are left out (LAZ_DROP_NONE keeps them all).
 // Returns 0 on success, -1 on parse / decompress error.
 int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len, const double bbox_l93[4],
                                double disc_cx, double disc_cy, double disc_r, int max_depth,
-                               laz_pointbuf_t* out);
+                               int drop_class, laz_pointbuf_t* out);
 
 // How each point was acquired, for the roof modelling steps. Zero-initialise.
 typedef struct laz_attrbuf {
@@ -58,10 +62,10 @@ typedef struct laz_attrbuf {
 void laz_attrbuf_free(laz_attrbuf_t* ab);
 
 // Same points, in the same order, as laz_extract_disc_from_tile given the
-// same tile, bbox and disc. Appends to `out`.
+// same tile, bbox, disc and drop_class. Appends to `out`.
 int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len, const double bbox[4],
                                      double disc_cx, double disc_cy, double disc_r,
-                                     laz_attrbuf_t* out);
+                                     int drop_class, laz_attrbuf_t* out);
 
 // Read exactly `len` bytes at `offset` of a remote file into `dst`. Returns 0
 // on success. Called from several threads at once.

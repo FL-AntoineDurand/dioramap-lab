@@ -69,7 +69,8 @@ static int exec_fn(step_context_t* ctx) {
             break;
         }
         int one = laz_extract_disc_from_tile(h.bytes, h.len, bbox, loc.center[0],
-                                             loc.center[1], loc.radius_m, /*max_depth=*/8, &pb);
+                                             loc.center[1], loc.radius_m, /*max_depth=*/8,
+                                             provider_drop_class(loc.provider), &pb);
         size_t tile_len = h.len;
         store_release(store, &h);
         if (one != 0) {

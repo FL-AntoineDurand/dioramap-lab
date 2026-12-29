@@ -16,6 +16,17 @@ export function interleave(lists, max) {
   return out;
 }
 
+const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/ß/g, 'ss').replace(/strasse/g, 'str').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Fuzzy geocoders always find something. With several countries, a result that
+// holds the longest word of the query goes before one that does not.
+export function matchesFirst(results, query) {
+  const word = plain(query).split(' ').reduce((a, b) => (b.length > a.length ? b : a), '');
+  const hit = (r) => plain(r.label).includes(word);
+  return [...results.filter(hit), ...results.filter((r) => !hit(r))];
+}
+
 async function geocode(country, query, limit) {
   const { url, parse } = COUNTRIES[country].geocode(query, limit);
   const host = new URL(url).host;
@@ -92,7 +103,9 @@ export function createSearch(containerEl, { countries, onSelect, onError }) {
       err.detail = { url: e.url, query };
       try { onError(err); } catch { /* embedder handler */ }
     }
-    const results = interleave(ok, MAX_RESULTS);
+    const results = countries.length > 1
+      ? matchesFirst(interleave(ok, Infinity), query).slice(0, MAX_RESULTS)
+      : interleave(ok, MAX_RESULTS);
     // Visible, not silent: the user otherwise just sees "nothing happens".
     if (failed.length > 0 && results.length === 0) {
       renderMessage(fr ? 'Recherche d’adresse indisponible pour le moment — cliquez sur la carte.'

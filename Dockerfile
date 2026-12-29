@@ -28,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libproj-dev \
         libjpeg-dev \
         libtiff-dev \
+        zlib1g-dev \
         libjansson-dev \
         libsqlite3-dev \
         libssl-dev \

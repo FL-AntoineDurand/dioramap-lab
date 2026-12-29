@@ -142,7 +142,7 @@ dropdown and call `init({ onError })` with `code: 'GEOCODER_FAILED'`.
 
 ```bash
 # NO_DATA: a place outside every country is refused at once, for example
-# {"lat":52.52,"lon":13.40}. Below, a place IGN has not published yet (temp cache, never the real one)
+# {"lat":40.4168,"lon":-3.7038} (Madrid). Below, a place IGN has not published yet (temp cache, never the real one)
 dioramap-processor batch --pipeline pipelines/smoke/viewer-full.json \
   --input-json '{"lat":47.6582,"lon":-2.7603}' --produce copc-tile-urls \
   --output-dir /tmp/out --cache-dir "$(mktemp -d)"

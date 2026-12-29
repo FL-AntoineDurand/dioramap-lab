@@ -59,7 +59,17 @@ typedef struct provider_elevation {
     const char* url;
     const char* layer; // WMS layer or WCS coverage id
     bool fill_holes;   // the model has holes (under buildings, water): fill them
+    // Files on a regular grid (driver_xyz_tiles). `url` then holds {x} and {y},
+    // the kilometres of the tile's south-west corner.
+    double tile_m; // side of a tile
+    double cell_m; // side of a cell
 } provider_elevation_t;
+
+// Leave out the features whose `property` is `value`.
+typedef struct provider_drop_rule {
+    const char* property;
+    const char* value;
+} provider_drop_rule_t;
 
 // Polygons (buildings, parcels) as a GeoJSON FeatureCollection in the scene CRS.
 typedef struct provider_vector {
@@ -67,16 +77,15 @@ typedef struct provider_vector {
                  const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
     const char* label;
     const char* url;
-    const char* layer;              // WFS type name; NULL when the URL names the collection
-    int page_size;                  // OGC API Features: items per request
-    const char* status_property;    // drop features whose property...
-    const char* const* drop_status; // ...is in this NULL-terminated list
+    const char* layer;                // WFS type name; NULL when the URL names the collection
+    int page_size;                    // OGC API Features: items per request
+    const provider_drop_rule_t* drop; // ends with an empty rule; NULL = keep everything
 } provider_vector_t;
 
 // One survey generation of LiDAR tiles, for drivers that read a static index.
 typedef struct provider_tile_index {
     const char* edition; // "AHN6"
-    const char* url;     // GeoJSON FeatureCollection, tile outlines in the scene CRS
+    const char* url;     // GeoJSON or shapefile, tile outlines in the scene CRS
 } provider_tile_index_t;
 
 // COPC tiles covering a bbox. The driver returns `n` JSON objects (malloc'ed
@@ -132,6 +141,9 @@ struct provider {
 
     const provider_class_map_t* class_map;
     size_t n_class_map;
+    // Class of points to leave out of the scene, before the class map: birds,
+    // echoes from below the ground. 0 keeps every point.
+    uint8_t noise_class;
 
     const provider_credit_t* credits;
     size_t n_credits;
@@ -181,9 +193,11 @@ int provider_parse_location(const char* json, size_t len, provider_location_t* o
                             size_t err_len);
 
 // Recode `n` LiDAR classes in place according to the provider's class map.
+int provider_drop_class(const provider_t* p);
 void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n);
 
 extern const provider_t provider_fr_ign;
 extern const provider_t provider_nl_ahn;
+extern const provider_t provider_de_be;
 
 #endif
