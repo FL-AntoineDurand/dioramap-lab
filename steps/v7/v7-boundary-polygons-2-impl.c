@@ -845,6 +845,103 @@ void v7_bp2_output_free(v7_bp2_output_t* out) {
     out->n_polygons = 0;
 }
 
+// ── Outline taken from the contour ──────────────────────────────────
+
+#define OUTLINE_MIN_COVER     0.5   // of the contour, below which the corners are not enough
+#define OUTLINE_MIN_AREA_M2   10.0  // smaller patches are mostly points of a wall or an edge
+#define OUTLINE_SIMPLIFY_M    0.5   // about one cell of the contour grid
+#define OUTLINE_SNAP_M        0.75  // a known corner this near is the same corner
+
+bool v7_bp2_outline_too_small(double outline_area, double contour_area) {
+    return contour_area >= OUTLINE_MIN_AREA_M2 &&
+           outline_area < OUTLINE_MIN_COVER * contour_area;
+}
+
+// Douglas-Peucker between two kept points i < j of a ring (j may be n, which
+// is point 0 again).
+static void simplify_span(const double* U, const double* V, int n, int i, int j, bool* keep) {
+    if (j - i < 2) return;
+    double au = U[i], av = V[i], bu = U[j % n], bv = V[j % n];
+    double du = bu - au, dv = bv - av, len2 = du * du + dv * dv, worst = -1.0;
+    int at = -1;
+    for (int k = i + 1; k < j; k++) {
+        double t = len2 > 0.0 ? ((U[k] - au) * du + (V[k] - av) * dv) / len2 : 0.0;
+        t = fmin(1.0, fmax(0.0, t));
+        double d = hypot(U[k] - au - t * du, V[k] - av - t * dv);
+        if (d > worst) { worst = d; at = k; }
+    }
+    if (worst <= OUTLINE_SIMPLIFY_M) return;
+    keep[at] = true;
+    simplify_span(U, V, n, i, at, keep);
+    simplify_span(U, V, n, at, j, keep);
+}
+
+int v7_bp2_outline_from_contour(const v7_bp2_contour_t* c,
+                                const v7_bp2_anchor_t* anchors, size_t n_anchors,
+                                const v7_bp2_basis_t* basis,
+                                double* outU, double* outV, int* out_anchor) {
+    int n = c->n_pts;
+    if (n < 3) return 0;
+    // Start from two points that are corners for sure: the point farthest
+    // from the first one, and the point farthest from that.
+    int a = 0, b = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        double far = -1.0;
+        a = b;
+        for (int k = 0; k < n; k++) {
+            double d = hypot(c->polyU[k] - c->polyU[a], c->polyV[k] - c->polyV[a]);
+            if (d > far) { far = d; b = k; }
+        }
+    }
+    if (a == b) return 0;
+    if (a > b) { int t = a; a = b; b = t; }
+
+    double* U = (double*)malloc((size_t)n * sizeof(double));
+    double* V = (double*)malloc((size_t)n * sizeof(double));
+    bool* keep = (bool*)calloc((size_t)n, sizeof(bool));
+    if (!U || !V || !keep) { free(U); free(V); free(keep); return -1; }
+    for (int k = 0; k < n; k++) {   // the ring, from `a` on
+        U[k] = c->polyU[(a + k) % n];
+        V[k] = c->polyV[(a + k) % n];
+    }
+    b -= a;
+    keep[0] = keep[b] = true;
+    simplify_span(U, V, n, 0, b, keep);
+    simplify_span(U, V, n, b, n, keep);
+
+    int m = 0;
+    for (int k = 0; k < n; k++) {
+        if (!keep[k]) continue;
+        outU[m] = U[k];
+        outV[m] = V[k];
+        out_anchor[m++] = -1;
+    }
+    free(U); free(V); free(keep);
+    if (m < 3 || v7_bp2_polygon_self_intersects_uv(outU, outV, m)) return 0;
+
+    // Known corners first, each used once. A corner that would make the
+    // outline cross itself is left where the contour has it.
+    for (int i = 0; i < m; i++) {
+        double best = OUTLINE_SNAP_M, bu = 0.0, bv = 0.0;
+        int hit = -1;
+        for (size_t k = 0; k < n_anchors; k++) {
+            bool used = false;
+            for (int j = 0; j < m; j++) used = used || out_anchor[j] == (int)k;
+            if (used) continue;
+            double u, v;
+            v7_bp2_project_uv(anchors[k].point, basis, &u, &v);
+            double d = hypot(u - outU[i], v - outV[i]);
+            if (d < best) { best = d; hit = (int)k; bu = u; bv = v; }
+        }
+        if (hit < 0) continue;
+        double u0 = outU[i], v0 = outV[i];
+        outU[i] = bu; outV[i] = bv;
+        if (v7_bp2_polygon_self_intersects_uv(outU, outV, m)) { outU[i] = u0; outV[i] = v0; }
+        else out_anchor[i] = hit;
+    }
+    return m;
+}
+
 // ── Top-level compute (bp3) ─────────────────────────────────────────
 //
 // One polygon per contour. Each contour's anchor subset is collected by

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Large roofs with too few known corners keep their outline** (`v7-boundary-polygons-2` v7): when
+  the outline covers less than half of a roof's points, it is taken from the contour of the points.
+  The middle house of a terraced row in Berlin gets its roof. Synthetic houses keep their scores.
 - **Buildings in Berlin get their roofs** (`de-be`, revision 2): the survey marks buildings as high
   vegetation, which the roof pipeline drops. These points are now unclassified.
 - **Round towers and domes** (new step `v7-round-parts`): cones and domes are found before the

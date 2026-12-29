@@ -76,9 +76,84 @@ static void test_scattered_corners_keep_an_outline(void) {
     }
 }
 
+// An outline taken from the contour, for a roof whose known corners are too
+// few. The contour is a 0.5 m staircase, as v7-boundary-signals makes them.
+#define MAX 256
+static double cu[MAX], cv[MAX], ou[MAX], ov[MAX];
+static int cn, at[MAX];
+static const v7_bp2_basis_t flat = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+
+// Walks from the last contour point to (u, v) in 0.5 m steps. Every other
+// point lies `bump` to the left of the line, like cells on and off an edge.
+static void walk(double u, double v, double bump) {
+    double u0 = cu[cn - 1], v0 = cv[cn - 1], len = hypot(u - u0, v - v0);
+    int n = (int)lround(len / 0.5);
+    for (int i = 1; i <= n; i++) {
+        double t = (double)i / n, b = (i % 2) && i < n ? bump : 0.0;
+        cu[cn] = u0 + t * (u - u0) - b * (v - v0) / len;
+        cv[cn++] = v0 + t * (v - v0) + b * (u - u0) / len;
+    }
+}
+
+// An L: 12 x 10 with the 6 x 4 upper right part missing. 96 m2.
+static v7_bp2_contour_t l_shape(void) {
+    cu[0] = 0; cv[0] = 0; cn = 1;
+    walk(12, 0, 0.2); walk(12, 6, 0.2); walk(6, 6, 0.2); walk(6, 10, 0.2); walk(0, 10, 0.2);
+    walk(0, 0, 0.2);
+    cn--;   // the first point again
+    v7_bp2_contour_t c = {cu, cv, cn, false};
+    return c;
+}
+
+static bool has_corner(int m, double u, double v) {
+    for (int i = 0; i < m; i++) if (hypot(ou[i] - u, ov[i] - v) < 1e-9) return true;
+    return false;
+}
+
+static void test_outline_from_contour(void) {
+    v7_bp2_contour_t c = l_shape();
+
+    // No known corner at all: the corners of the L, all new. The staircase may
+    // cut the inward corner by one grid step, which gives a seventh.
+    int m = v7_bp2_outline_from_contour(&c, NULL, 0, &flat, ou, ov, at);
+    CHECK(m == 6 || m == 7);
+    CHECK(has_corner(m, 0, 0) && has_corner(m, 12, 0) && has_corner(m, 12, 6));
+    CHECK(has_corner(m, 6, 10) && has_corner(m, 0, 10));
+    for (int i = 0; i < m; i++) CHECK(at[i] == -1);
+    CHECK(fabs(fabs(v7_bp2_polygon_area_uv(ou, ov, m)) - 96.0) < 1.5);
+
+    // A known corner takes the place of the contour's own, once, and the
+    // nearest one wins. One that is too far away is not used.
+    const v7_bp2_anchor_t known[] = {
+        {.id = 40, .point = {12.6, 0.0, 3.0}, .source = 5},
+        {.id = 41, .point = {12.3, -0.2, 3.0}, .source = 5},
+        {.id = 42, .point = {0.0, 11.0, 3.0}, .source = 5},
+    };
+    m = v7_bp2_outline_from_contour(&c, known, 3, &flat, ou, ov, at);
+    CHECK(m == 6 || m == 7);
+    int used[3] = {0, 0, 0};
+    for (int i = 0; i < m; i++) if (at[i] >= 0) used[at[i]]++;
+    CHECK(used[0] == 0 && used[1] == 1 && used[2] == 0);
+    CHECK(has_corner(m, 12.3, -0.2) && has_corner(m, 0, 10));
+
+    // When to use it: a large roof with a sliver for an outline, or none. Not
+    // when the corners cover half of it, and not for a small patch.
+    CHECK(v7_bp2_outline_too_small(3.4, 214.0));
+    CHECK(v7_bp2_outline_too_small(0.0, 60.0));
+    CHECK(!v7_bp2_outline_too_small(31.0, 60.0));
+    CHECK(!v7_bp2_outline_too_small(0.0, 6.0));
+
+    // Not enough to make an outline from.
+    const double two[] = {0, 1}, same[] = {2, 2, 2, 2};
+    const v7_bp2_contour_t line = {two, two, 2, false}, dot = {same, same, 4, false};
+    CHECK(v7_bp2_outline_from_contour(&line, NULL, 0, &flat, ou, ov, at) == 0);
+    CHECK(v7_bp2_outline_from_contour(&dot, NULL, 0, &flat, ou, ov, at) == 0);
+}
+
 int main(void) {
     test_uncross();
     test_scattered_corners_keep_an_outline();
+    test_outline_from_contour();
     printf("v7_boundary_polygons_2_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

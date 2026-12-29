@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 206,
+  "total": 207,
   "categoryCounts": {
     "design": 16,
     "development": 79,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 21,
+    "bugfix": 22,
     "benchmark": 10,
     "experiment": 10
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 167,
+    "concluded": 168,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -24,11 +24,11 @@
     "plane-type": 2,
     "wall": 2,
     "ground": 2,
-    "roof": 1,
+    "roof": 2,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 49,
+    "v7": 50,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -505,10 +505,12 @@
     "round-parts": 1,
     "dome": 1,
     "planes": 1,
-    "corners": 1,
+    "corners": 2,
     "skip-wall-planes": 1,
     "providers": 1,
-    "berlin": 1
+    "berlin": 1,
+    "outline": 1,
+    "terraced-houses": 1
   },
   "milestones": [
     {
@@ -597,6 +599,25 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-outline-from-the-contour",
+      "date": "2026-12-29",
+      "title": "A large roof with too few corners takes its outline from the points",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "roof",
+        "outline",
+        "corners",
+        "terraced-houses",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-berlin-buildings-marked-as-trees"
+      ],
+      "path": "2026/12/2026-12-29-outline-from-the-contour.md"
+    },
     {
       "id": "2026-12-29-berlin-buildings-marked-as-trees",
       "date": "2026-12-29",

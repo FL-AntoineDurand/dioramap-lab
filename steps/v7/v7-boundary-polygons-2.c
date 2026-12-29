@@ -411,6 +411,7 @@ static int parse_upstream(const uint8_t* tlv_bytes, size_t tlv_len,
                 u->planes[i].normal[1] = P->normal[1];
                 u->planes[i].normal[2] = P->normal[2];
                 u->planes[i].d = P->d + (P->normal[0] * cx + P->normal[1] * cy + P->normal[2] * cz);
+                u->planes[i].plane_type = P->plane_type;
                 memcpy(u->planes[i].basis_e1, P->basis_e1, 24);
                 memcpy(u->planes[i].basis_e2, P->basis_e2, 24);
             }
@@ -432,7 +433,82 @@ typedef struct out_poly {
     uint32_t n_corners;
 } out_poly_t;
 
+// Adds a corner that only this plane has. Returns its id through `id`.
+static int mint_corner(upstream_t* u, const v7_bp_input_plane_t* P,
+                       double pu, double pv, uint32_t* id) {
+    v7_bp_input_corner_t* nb = (v7_bp_input_corner_t*)realloc(
+        u->corners, (u->n_corners + 1) * sizeof(*nb));
+    if (!nb) return -1;
+    u->corners = nb;
+    uint32_t next = 0;
+    for (size_t i = 0; i < u->n_corners; i++) if (nb[i].id >= next) next = nb[i].id + 1;
+    v7_bp_input_corner_t* C = &nb[u->n_corners];
+    memset(C, 0, sizeof(*C));
+    C->plane_ids = (uint32_t*)malloc(sizeof(uint32_t));
+    if (!C->plane_ids) return -1;
+    C->plane_ids[0] = P->id;
+    C->n_plane_ids = 1;
+    C->id = next;
+    C->source = V7P_SRC_CONVEX;
+    for (int k = 0; k < 3; k++)
+        C->point[k] = pu * P->basis_e1[k] + pv * P->basis_e2[k] - P->d * P->normal[k];
+    u->n_corners++;
+    *id = next;
+    return 0;
+}
+
+// The known corners of a roof can be too few, or all on one side: a flat roof
+// that runs on into the houses next to it has no edge there to find a corner
+// on. Its outline then covers a sliver of the points, or does not exist, and
+// the roof is lost. Take the outline from the contour of the points instead.
+static int complete_outline(const v7_bp_input_plane_t* P, upstream_t* u,
+                            const v7_bp2_anchor_t* anchors, size_t n_anchors,
+                            const v7_bp2_basis_t* basis,
+                            const v7_bp2_contour_t* outer, out_poly_t* out) {
+    double area = 0.0;
+    if (out->n_corners >= 3) {
+        double* U = (double*)malloc(out->n_corners * 2 * sizeof(double));
+        if (!U) return -1;
+        double* V = U + out->n_corners;
+        for (uint32_t i = 0; i < out->n_corners; i++) {
+            for (size_t k = 0; k < n_anchors; k++) {
+                if (anchors[k].id != out->corner_ids[i]) continue;
+                v7_bp2_project_uv(anchors[k].point, basis, &U[i], &V[i]);
+                break;
+            }
+        }
+        area = fabs(v7_bp2_polygon_area_uv(U, V, (int)out->n_corners));
+        free(U);
+    }
+    double full = fabs(v7_bp2_polygon_area_uv(outer->polyU, outer->polyV, outer->n_pts));
+    if (!v7_bp2_outline_too_small(area, full)) return 0;
+
+    size_t n = (size_t)outer->n_pts;
+    double* uv = (double*)malloc(n * 2 * sizeof(double));
+    int* at = (int*)malloc(n * sizeof(int));
+    uint32_t* ids = NULL;
+    int rc = -1;
+    if (!uv || !at) goto done;
+    int m = v7_bp2_outline_from_contour(outer, anchors, n_anchors, basis, uv, uv + n, at);
+    if (m < 3) { rc = m < 0 ? -1 : 0; goto done; }
+    ids = (uint32_t*)malloc((size_t)m * sizeof(uint32_t));
+    if (!ids) goto done;
+    for (int i = 0; i < m; i++) {
+        if (at[i] >= 0) ids[i] = anchors[at[i]].id;
+        else if (mint_corner(u, P, uv[i], uv[n + (size_t)i], &ids[i]) != 0) goto done;
+    }
+    free(out->corner_ids);
+    out->corner_ids = ids;
+    out->n_corners = (uint32_t)m;
+    ids = NULL;
+    rc = 0;
+done:
+    free(uv); free(at); free(ids);
+    return rc;
+}
+
 static int process_plane(const v7_bp_input_plane_t* P,
+                          upstream_t* up,
                           const v7_bp_input_corner_t* corners, size_t n_corners,
                           const v7_bp_input_plane_grid_t* grids, size_t n_grids,
                           const v7_bp_input_nearby_per_plane_t* nearby, size_t n_nearby,
@@ -481,7 +557,6 @@ static int process_plane(const v7_bp_input_plane_t* P,
         anchors[n_anchors].source   = C->source;
         n_anchors++;
     }
-    if (n_anchors < 3) { free(anchors); return 0; }
 
     // ── D.3 NMS dedup (matches bp1 D.3 + v2 bp2 wrapper) ────────────
     // Sort by source priority (ridge family > concave > convex > coplanar),
@@ -490,7 +565,7 @@ static int process_plane(const v7_bp_input_plane_t* P,
     // struct yet, so priority-only is the v3-bp2 approximation. Without this
     // step, plane 5 keeps ~30 anchors clustered <0.5m apart and the TSP cycle
     // becomes a 100m zigzag instead of a clean ~50m perimeter (2026-05-29).
-    {
+    if (n_anchors > 0) {
         // Stable sort idx[] by source priority descending.
         uint32_t* idx = (uint32_t*)malloc(n_anchors * sizeof(uint32_t));
         if (!idx) { free(anchors); return -1; }
@@ -524,7 +599,6 @@ static int process_plane(const v7_bp_input_plane_t* P,
         }
         free(idx); free(anchors);
         anchors = kept; n_anchors = n_kept;
-        if (n_anchors < 3) { free(anchors); return 0; }
     }
 
     // Group points: lidar-positions whose owner == plane_id. Note: positions
@@ -612,18 +686,23 @@ static int process_plane(const v7_bp_input_plane_t* P,
 
     v7_bp2_output_t out_struct; v7_bp2_output_init(&out_struct);
     int rc = v7_bp2_compute(&in, &out_struct);
+    if (rc == 0 && out_struct.n_polygons > 0) {
+        const v7_bp2_polygon_t* poly = &out_struct.polygons[0];
+        out->corner_ids = (uint32_t*)malloc(poly->n_corners * sizeof(uint32_t));
+        if (out->corner_ids) {
+            memcpy(out->corner_ids, poly->corner_ids, poly->n_corners * sizeof(uint32_t));
+            out->n_corners = (uint32_t)poly->n_corners;
+        } else {
+            rc = -1;
+        }
+    }
+    v7_bp2_output_free(&out_struct);
+    if (rc >= 0 && !is_wall && P->plane_type != RG_PLANE_TYPE_GROUND &&
+        n_contour_arr > 0 && !contour_arr[0].is_hole)
+        rc = complete_outline(P, up, anchors, n_anchors, &in.basis, &contour_arr[0], out);
     free(contour_arr);
     free(anchors); free(group_pts); free(nearby_pts);
-    if (rc != 0) { v7_bp2_output_free(&out_struct); return rc < 0 ? -1 : 0; }
-    if (out_struct.n_polygons < 1) { v7_bp2_output_free(&out_struct); return 0; }
-
-    const v7_bp2_polygon_t* poly = &out_struct.polygons[0];
-    out->corner_ids = (uint32_t*)malloc(poly->n_corners * sizeof(uint32_t));
-    if (!out->corner_ids) { v7_bp2_output_free(&out_struct); return -1; }
-    memcpy(out->corner_ids, poly->corner_ids, poly->n_corners * sizeof(uint32_t));
-    out->n_corners = (uint32_t)poly->n_corners;
-    v7_bp2_output_free(&out_struct);
-    return 0;
+    return rc < 0 ? -1 : 0;
 }
 
 // ── Emit POLYGON_PATHS + EDGES sections ─────────────────────────────
@@ -734,6 +813,36 @@ cleanup:
     return rc;
 }
 
+// CORNERS as they came, followed by the ones this step added.
+static int emit_corners(rg_writer_t* w, const rg_reader_t* r,
+                        const v7_bp_input_corner_t* corners, size_t n_old, size_t n,
+                        double cx, double cy, double cz) {
+    const uint8_t* sect; size_t slen;
+    rg_record_iter_t it;
+    if (rg_writer_section_begin(w, RG_SECT_CORNERS, 0) != 0) return -1;
+    if (rg_reader_section(r, RG_SECT_CORNERS, &sect, &slen) == 0 &&
+        rg_record_iter_init(&it, sect, slen) == 0) {
+        const uint8_t* rec; uint32_t rec_len;
+        while (rg_record_iter_next(&it, &rec, &rec_len))
+            if (rg_writer_record(w, rec, rec_len) != 0) return -1;
+    }
+    for (size_t i = n_old; i < n; i++) {
+        // Header, one plane with its source, no ridge, no optional tail.
+        uint8_t rec[56] = {0};
+        const double p[3] = { corners[i].point[0] + cx, corners[i].point[1] + cy,
+                              corners[i].point[2] + cz };
+        const uint32_t one = 1;
+        memcpy(rec + 0, &corners[i].id, 4);
+        rec[4] = corners[i].source;
+        memcpy(rec + 8, p, 24);
+        memcpy(rec + 32, &one, 4);
+        memcpy(rec + 40, &corners[i].plane_ids[0], 4);
+        rec[44] = corners[i].source;
+        if (rg_writer_record(w, rec, sizeof(rec)) != 0) return -1;
+    }
+    return rg_writer_section_end(w);
+}
+
 static int emit_polygon_paths(rg_writer_t* w, const out_poly_t* polys, size_t n) {
     if (n == 0) return 0;
     if (rg_writer_section_begin(w, RG_SECT_POLYGON_PATHS, 0) != 0) return -1;
@@ -780,6 +889,7 @@ static int process_bldg(rg_writer_t* w,
     }
 
     // Per-plane compute.
+    const size_t n_old = up.n_corners;
     out_poly_t* polys = (out_poly_t*)calloc(up.n_planes, sizeof(out_poly_t));
     if (!polys) { free(local_pos); upstream_free(&up); return -1; }
     for (size_t pi = 0; pi < up.n_planes; pi++) {
@@ -787,7 +897,7 @@ static int process_bldg(rg_writer_t* w,
             fprintf(stderr, "[bp2] plane %u/%zu (id=%u tilt=%.1f) starting\n",
                     (uint32_t)pi, up.n_planes, up.planes[pi].id, up.planes[pi].tilt_deg);
         }
-        if (process_plane(&up.planes[pi],
+        if (process_plane(&up.planes[pi], &up,
                             up.corners, up.n_corners,
                             up.grids, up.n_grids,
                             up.nearby, up.n_nearby,
@@ -805,13 +915,15 @@ static int process_bldg(rg_writer_t* w,
         for (size_t pi = 0; pi < up.n_planes; pi++) free(polys[pi].corner_ids);
         free(polys); upstream_free(&up); return -1;
     }
-    if (rg_writer_passthrough(w, &r, RG_SECT_NONE) != 0) {
+    if (rg_writer_passthrough(w, &r, up.n_corners > n_old ? RG_SECT_CORNERS : RG_SECT_NONE) != 0) {
         for (size_t pi = 0; pi < up.n_planes; pi++) free(polys[pi].corner_ids);
         free(polys); upstream_free(&up); return -1;
     }
 
     // Emit POLYGON_PATHS + EDGES.
-    int rc = emit_polygon_paths(w, polys, up.n_planes);
+    int rc = up.n_corners > n_old
+        ? emit_corners(w, &r, up.corners, n_old, up.n_corners, cx, cy, cz) : 0;
+    if (rc == 0) rc = emit_polygon_paths(w, polys, up.n_planes);
     if (rc == 0) rc = emit_edges(w, polys, up.n_planes, up.corners, up.n_corners);
     for (size_t pi = 0; pi < up.n_planes; pi++) free(polys[pi].corner_ids);
     free(polys); upstream_free(&up);
@@ -928,7 +1040,7 @@ static const step_write_t v7_boundary_polygons_2_writes[] = {
 
 const step_def_t v7_boundary_polygons_2_def = {
     .name             = "v7-boundary-polygons-2",
-    .version          = 6,  // v6: crossings undone instead of dropping the outline; v5: arc-length contour ordering + windowed or-opt (2026-05-30, stripe-zigzag fix); v4: D.3 NMS dedup; v3: or-opt stale-v fix; v2: bp3 topology from RG_SECT_PLANE_CONTOURS
+    .version          = 7,  // v7: an outline that covers far less than the points is taken from their contour; v6: crossings undone instead of dropping the outline; v5: arc-length contour ordering + windowed or-opt (2026-05-30, stripe-zigzag fix); v4: D.3 NMS dedup; v3: or-opt stale-v fix; v2: bp3 topology from RG_SECT_PLANE_CONTOURS
     .reads            = v7_boundary_polygons_2_reads,
     .n_reads          = sizeof(v7_boundary_polygons_2_reads) / sizeof(v7_boundary_polygons_2_reads[0]),
     .writes           = v7_boundary_polygons_2_writes,

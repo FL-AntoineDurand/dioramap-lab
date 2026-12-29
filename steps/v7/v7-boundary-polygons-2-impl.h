@@ -126,6 +126,23 @@ typedef enum v7_bp2_mode {
 // initialised on return; caller frees via v7_bp2_output_free.
 int v7_bp2_compute(const v7_bp2_inputs_t* in, v7_bp2_output_t* out);
 
+// ── Outline taken from the contour ──────────────────────────────────
+// For a plane whose known corners give no outline, or one that covers far
+// less than its points do. Simplifies the outer contour and writes its
+// corners to outU/outV (room for contour->n_pts each). A corner that lies
+// near an anchor takes the place of that anchor, and out_anchor[i] is its
+// index; -1 marks a corner that no other step knows yet.
+// Returns the number of corners, 0 when no clean outline comes out, -1 on
+// allocation failure.
+int v7_bp2_outline_from_contour(const v7_bp2_contour_t* contour,
+                                const v7_bp2_anchor_t* anchors, size_t n_anchors,
+                                const v7_bp2_basis_t* basis,
+                                double* outU, double* outV, int* out_anchor);
+
+// True when `outline_area` leaves so much of the contour uncovered that the
+// outline has to come from the contour itself.
+bool v7_bp2_outline_too_small(double outline_area, double contour_area);
+
 void v7_bp2_output_init(v7_bp2_output_t* out);
 void v7_bp2_output_free(v7_bp2_output_t* out);
 

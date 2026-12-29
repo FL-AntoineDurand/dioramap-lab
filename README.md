@@ -189,7 +189,7 @@ The steps, in execution order:
 | 12 | `v7-boundary-topology` | Build the roof graph skeleton: planes, ridges (hips, valleys, eaves) and ridge lines |
 | 13 | `v7-boundary-signals` | Add per-plane boundary evidence: ray-cast projections and open-angle, centre-of-mass and balance grids |
 | 14 | `v7-boundary-corners` | Build one pool of corners from ridge intersections, ridge ends and concave/convex anchors, shared only between planes of the same type |
-| 15 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost |
+| 15 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost; a large roof with too few corners is traced from its points |
 | 16 | `v7-boundary-regularize` | Move corners to their best positions under degree-of-freedom constraints, welding and sharing corners where planes meet |
 | 17 | `v7-boundary-classify` | Label every outline edge: eave, shared, overhang, wall, level step |
 | 18 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
