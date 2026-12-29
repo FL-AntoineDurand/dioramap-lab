@@ -18,6 +18,10 @@
 #include "v7-plan-cells.h"
 #include "v7-roof-graph-format.h"
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 static int g_checks = 0;
 static int g_failed = 0;
 
@@ -437,8 +441,99 @@ static void test_plan_cells(void) {
     v7_pc_free(&p);
 }
 
+// A cut that ends inside the plan: the cells beside it share the new corners.
+static void test_cut_along(void) {
+    v7_pc_cells_t p;
+    CHECK(v7_pc_init(&p, 0, 0, 4, 4) == 0);
+    CHECK(v7_pc_cut(&p, (v7_pc_line_t){1, 0, 1}) == 0);
+    CHECK(v7_pc_cut(&p, (v7_pc_line_t){1, 0, 2}) == 0);
+    p.cells[0].tag = p.cells[1].tag = p.cells[2].tag = 5;
+    CHECK(v7_pc_cut_along(&p, 1.2, 3, 1.8, 3) == 0);     // the middle cell only
+    CHECK(p.n_cells == 4 && p.n_verts == 10);
+    double total = 0.0;
+    for (int i = 0; i < p.n_cells; i++) { total += v7_pc_cell_area(&p, i); CHECK(p.cells[i].tag == 5); }
+    CHECK_CLOSE(total, 16, 1e-9);
+    v7_pc_edge_t* e = NULL;
+    int n = 0, rim = 0;
+    CHECK(v7_pc_edges(&p, &e, &n) == 0);
+    for (int i = 0; i < n; i++) rim += e[i].left < 0 || e[i].right < 0;
+    CHECK(n == 13 && rim == 8);   // Euler: 10 - 13 + (4 + 1) = 2
+    free(e);
+    v7_pc_free(&p);
+}
+
+// Cone or dome: rings of (distance, height).
+static v7_rp_part_t round_part(double x, double y, double floor, uint32_t sides, uint32_t n, const v7_rp_ring_t* rings) {
+    v7_rp_part_t p = {.cx = x, .cy = y, .radius = rings[n - 1].r, .floor_z = floor, .n_sides = sides, .n_rings = n};
+    memcpy(p.rings, rings, n * sizeof(*rings));
+    return p;
+}
+
+static void run_round(const v7_rp_part_t* p, size_t n) {
+    v7_cs_outputs_free(&out);
+    CHECK(v7_cs_compute_round(planes, n_in, polygons, n_in, NULL, NULL, 0, p, n, &out) == 0);
+    CHECK(out.n_faces > 0);
+    CHECK(open_edges() == 0);
+}
+
+static void test_round_parts(void) {
+    const v7_rp_ring_t slope[] = {{0, 9}, {3, 5}}, bowl[] = {{0, 9}, {1, 8.8}, {2, 8}, {3, 5}}, capped[] = {{0, 9}, {1.5, 9}, {3, 5}};
+    const double base = M_PI * 9;
+
+    // Alone, with nothing else on the building.
+    reset();
+    v7_rp_part_t p = round_part(1, 2, -1, 24, 2, slope);
+    run_round(&p, 1);
+    CHECK_CLOSE(volume(), base * 6 + base * 4 / 3, 0.02 * base * 6);
+    CHECK_CLOSE(area(V7_CS_WALL), 2 * M_PI * 3 * 6, 1.5);
+    CHECK_CLOSE(area(V7_CS_FLOOR), base, 0.1);
+    p = round_part(1, 2, -1, 16, 4, bowl);
+    run_round(&p, 1);
+    p = round_part(1, 2, -1, 12, 3, capped);
+    run_round(&p, 1);
+    size_t roofs = 0;
+    for (size_t f = 0; f < out.n_faces; f++) roofs += out.faces[f].kind == V7_CS_ROOF;
+    CHECK(roofs == 13);      // twelve sides and one flat top
+
+    // On the middle of a larger roof, over its edge, below it, and cut through by it.
+    static const double AT[][4] = {{6, 5, 4, 0}, {12, 5, 4, 0}, {12, 10, 4, 0}, {6, 5, 20, 0}, {6, 5, 7, 0}, {12, 4, 3, 0.4}, {6.2, 5.1, 3, 0.7}};
+    for (size_t k = 0; k < sizeof(AT) / sizeof(AT[0]); k++) {
+        const double box[] = {0, 0, 12, 0, 12, 10, 0, 10};
+        reset();
+        roof(AT[k][3], 0, AT[k][2], box, 4);
+        p = round_part(AT[k][0], AT[k][1], 0, 24, 4, bowl);
+        run_round(&p, 1);
+        if (k == 3) CHECK_CLOSE(area(V7_CS_ROOF), 120, 0.1);
+        if (k == 0) CHECK_CLOSE(area(V7_CS_FLOOR), 120, 0.1);
+        size_t floors = 0;
+        for (size_t f = 0; f < out.n_faces; f++) floors += out.faces[f].kind == V7_CS_FLOOR;
+        CHECK(floors == 1);
+    }
+
+    // Two that overlap, on the ridge of a gable.
+    const double west[] = {0, 0, 5, 0, 5, 12, 0, 12}, east[] = {5, 0, 10, 0, 10, 12, 5, 12};
+    reset();
+    roof(0.8, 0, 3, west, 4);
+    roof(-0.8, 0, 11, east, 4);
+    const v7_rp_part_t two[] = {round_part(5, 1, 0, 16, 2, slope), round_part(8.1, 2.2, 0, 24, 4, bowl)};
+    run_round(two, 2);
+
+    // Anywhere at all.
+    srand(5);
+#define RANDOM(lo, hi) ((lo) + ((hi) - (lo)) * (double)rand() / RAND_MAX)
+    for (int k = 0; k < 16; k++) {
+        const double dx = RANDOM(-2, 12), dy = RANDOM(-2, 14), high = RANDOM(5, 12), r = RANDOM(0.9, 5);
+        const v7_rp_ring_t any[] = {{0, high}, {0.4 * r, high - RANDOM(0, 1)}, {r, high - RANDOM(1.2, 4)}};
+        p = round_part(dx, dy, 0, k % 2 ? 24 : 12, 3, any);
+        run_round(&p, 1);
+    }
+#undef RANDOM
+}
+
 int main(void) {
     test_plan_cells();
+    test_cut_along();
+    test_round_parts();
     test_nothing();
     test_box_without_walls();
     test_gable_with_eaves();

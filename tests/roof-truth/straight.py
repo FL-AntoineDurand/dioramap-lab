@@ -7,6 +7,8 @@ the pieces of each roof plane are joined in plan, overhangs included, and the
 sides of the outlines that are shorter than SHORT_M are counted.
 
   jags   short sides of the model where the house itself has none
+
+A round roof is short sides all over, so round parts are left out.
 """
 import numpy as np
 from shapely.geometry import Polygon
@@ -16,6 +18,7 @@ SHORT_M = 1.0
 SAME_POINT_M = 0.02     # closes the seams between pieces of one roof
 SAME_PLANE_M = 0.08     # heights up to 5 cm apart are one corner in the model
 SAME_SIDE_M = 0.5       # how far from a true short side one of the model may be
+ROUND_EDGE_M = 0.3      # sides up to this far outside a round part belong to it
 STRAIGHT_M = 0.05       # a corner this close to the line between its neighbours is none
 
 
@@ -67,10 +70,17 @@ def straightened(ring):
     return np.array(ring)
 
 
-def jags(truth, model):
-    left = list(short_sides(truth))
+def outside(sides, rounds):
+    """The sides that are not in one of the round parts (centre x, centre y, radius)."""
+    for x, y, r in rounds:
+        sides = sides[np.hypot(sides[:, 0] - x, sides[:, 1] - y) > r + ROUND_EDGE_M]
+    return sides
+
+
+def jags(truth, model, rounds=()):
+    left = list(outside(short_sides(truth), rounds))
     count = 0
-    for side in short_sides(model):
+    for side in outside(short_sides(model), rounds):
         far = [np.linalg.norm(side - t) for t in left]
         if far and min(far) < SAME_SIDE_M:
             left.pop(int(np.argmin(far)))

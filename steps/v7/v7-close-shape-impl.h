@@ -14,6 +14,9 @@
 //      face crosses another;
 //   4) the parts of the roof past the walls are separate overhang faces. They
 //      share the vertices of the wall tops but are not part of the closed shape.
+//
+// Round parts (v7-round-parts) come in after 2), as regular flat sides: inside
+// their outline the higher of the round roof and the other roofs is kept.
 
 #ifndef V3_STEPS_V7_CLOSE_SHAPE_IMPL_H
 #define V3_STEPS_V7_CLOSE_SHAPE_IMPL_H
@@ -21,6 +24,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "v7-round-parts-impl.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -91,6 +96,18 @@ void v7_cs_outputs_free(v7_cs_outputs_t* o);
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
                   const double* points, const int* planes_of, size_t n_points, v7_cs_outputs_t* out);
+
+// The same with the round parts of the building.
+/*@
+  requires \valid(out);
+  requires n_parts == 0 || \valid_read(parts + (0 .. n_parts - 1));
+  assigns *out;
+  ensures \result == 0 || \result == -1;
+*/
+int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
+                        const v7_cs_polygon_t* polygons, size_t n_polygons,
+                        const double* points, const int* planes_of, size_t n_points,
+                        const v7_rp_part_t* parts, size_t n_parts, v7_cs_outputs_t* out);
 
 #ifdef __cplusplus
 }
