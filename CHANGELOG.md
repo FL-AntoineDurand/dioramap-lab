@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Buildings in Berlin get their roofs** (`de-be`, revision 2): the survey marks buildings as high
+  vegetation, which the roof pipeline drops. These points are now unclassified.
 - **Roof sides that a larger roof crosses are found** (`v7-grow-refit-merge` v14): such a side got
   no plane of its own, and the corners and walls around it went wrong, mostly on small hipped
   wings. On 80 new random synthetic houses roofs go from 98.4 to 98.9 and walls from 93.8 to 94.8.

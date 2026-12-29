@@ -303,6 +303,6 @@ cached.
 **Known limits in Berlin**
 
 - The photos stop at the state border, so the surroundings of a scene near it are white there.
-- Everything above ground is class 5, buildings included. The engine only relies on class 2.
+- The survey marks everything above ground as class 5, buildings included. The class map makes it
+  class 1, because the roof pipeline drops planes that are mostly vegetation.
 - The survey was flown in late 2025 and the photos in summer 2025.
-- One terraced building of 17 got no roof model, although it is fully scanned.
