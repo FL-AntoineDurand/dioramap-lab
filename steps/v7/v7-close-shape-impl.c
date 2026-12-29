@@ -43,6 +43,7 @@
 #define SPECK_ROOF_M2   0.30   // smaller roof pieces go to their neighbour
 #define SPECK_EAVE_M2   0.05   // smaller overhangs are dropped
 #define SPECK_SHAPE_M2  1.0    // smaller buildings are dropped
+#define LOST_MIN_M2     4.0    // a roof piece from this size on is never given away
 #define SPECK_HOLE_M2   3.0    // smaller courtyards are filled
 #define FLAT_M          0.01   // a corner this close to the line between its neighbours is dropped
 #define ON_LINE_M       5e-4
@@ -856,6 +857,29 @@ static int merge_small(shape_t* s, const v7_pc_edge_t* edges, int n_edges, int m
     rc = 0;
 done:
     free(parent); free(area); free(rim); free(border); free(shared);
+    return rc;
+}
+
+// Tall walls can cost more than the roof on them is worth, and the clean-up then
+// gives the roof away. Where a large connected piece of a roof changed hands,
+// it gets back the labels it had in `before`.
+static int restore_lost(shape_t* s, const v7_pc_edge_t* edges, int n_edges, const int* before) {
+    const int n = s->cells.n_cells;
+    int* parent = (int*)safe_malloc_array((size_t)n, sizeof(int));
+    double* area = (double*)safe_calloc_array((size_t)n, sizeof(double));
+    const int rc = parent && area ? 0 : -1;
+#define LOST(i) (before[i] != NOTHING && s->label[i] != before[i])
+    for (int i = 0; i < n && rc == 0; i++) parent[i] = i;
+    for (int k = 0; k < n_edges && rc == 0; k++) {
+        const int a = edges[k].left, b = edges[k].right;
+        if (a >= 0 && b >= 0 && before[a] == before[b] && LOST(a) && LOST(b)) parent[find_root(parent, a)] = find_root(parent, b);
+    }
+    for (int i = 0; i < n && rc == 0; i++)
+        if (LOST(i)) area[find_root(parent, i)] += v7_pc_cell_area(&s->cells, i);
+    for (int i = 0; i < n && rc == 0; i++)
+        if (LOST(i) && area[find_root(parent, i)] >= LOST_MIN_M2) s->label[i] = before[i];
+#undef LOST
+    free(parent); free(area);
     return rc;
 }
 
@@ -1990,6 +2014,7 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
     mesh_t mesh = {0};
     v7_pc_edge_t* edges = NULL;
     int n_edges = 0;
+    int* before = NULL;    // labels before the clean-up
     builder_t b = {.out = out};
     s.roofs = (roof_t*)safe_calloc_array(n_polygons, sizeof(roof_t));
     s.walls = (wall_t*)safe_calloc_array(n_polygons, sizeof(wall_t));
@@ -2019,13 +2044,20 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
     if (find_lines(&s) != 0 || v7_pc_init(&s.cells, lo[0], lo[1], hi[0], hi[1]) != 0) goto done;
     for (int i = 0; i < s.n_lines; i++)
         if (v7_pc_cut(&s.cells, s.lines[i]) != 0) goto done;
+    // The border of the plan is made of lines too, for a roof that reaches it.
+    for (int k = 0; k < 2; k++)
+        if (add_line(&s, k == 0, k == 1, lo[k]) != 0 || add_line(&s, k == 0, k == 1, hi[k]) != 0) goto done;
     if (bin_points(&s, points, planes_of, n_points, lo, hi) != 0) goto done;
     if (label_cells(&s) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
+    before = (int*)safe_malloc_array((size_t)s.cells.n_cells, sizeof(int));
+    if (!before) goto done;
+    memcpy(before, s.label, (size_t)s.cells.n_cells * sizeof(int));
     if (smooth_labels(&s, edges, n_edges) != 0) goto done;
     if (fill_unseen(&s, edges, n_edges) != 0 || smooth_labels(&s, edges, n_edges) != 0) goto done;
     if (merge_small(&s, edges, n_edges, 2) != 0 || smooth_labels(&s, edges, n_edges) != 0) goto done;
     for (int mode = 0; mode < 3; mode++)
         if (merge_small(&s, edges, n_edges, mode) != 0) goto done;
+    if (restore_lost(&s, edges, n_edges, before) != 0) goto done;
     if (mesh_init(&s, edges, n_edges, &mesh) != 0 || straighten(&s, &mesh, NOTHING) != 0) goto done;
     for (int mode = 0; mode < 3; mode++)
         if (merge_small(&s, edges, n_edges, mode) != 0) goto done;
@@ -2050,6 +2082,7 @@ done:
     free(s.roofs);
     free(s.walls);
     free(s.lines);
+    free(before);
     free(s.lowest);
     free(s.top_point);
     free(s.top_roof);
