@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Roof sides that a larger roof crosses are found** (`v7-grow-refit-merge` v14): such a side got
+  no plane of its own, and the corners and walls around it went wrong, mostly on small hipped
+  wings. On 80 new random synthetic houses roofs go from 98.4 to 98.9 and walls from 93.8 to 94.8.
 - **Chimneys and other rooftop objects** (new step `v7-rooftop-objects`, artifact `rooftop-objects`):
   laser points above the finished roof are grouped, and each group gets a box, purple in the lab
   UI. Branches and pieces of roof that the model missed are told apart and kept in layers of their

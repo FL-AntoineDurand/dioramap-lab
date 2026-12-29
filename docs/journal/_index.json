@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 203,
+  "total": 204,
   "categoryCounts": {
     "design": 16,
     "development": 78,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 19,
+    "bugfix": 20,
     "benchmark": 10,
     "experiment": 10
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 164,
+    "concluded": 165,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 44,
+    "v7": 45,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -66,7 +66,7 @@
     "bugfix": 9,
     "wire-format": 1,
     "convergence": 2,
-    "grow-refit-merge": 3,
+    "grow-refit-merge": 4,
     "segmentation": 9,
     "redundant-planes": 1,
     "search-radius": 1,
@@ -286,7 +286,7 @@
     "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 14,
+    "synthetic": 15,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -501,7 +501,9 @@
     "tower": 1,
     "regularize": 1,
     "rooftop-objects": 1,
-    "chimneys": 1
+    "chimneys": 1,
+    "planes": 1,
+    "corners": 1
   },
   "milestones": [
     {
@@ -590,6 +592,26 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-roof-sides-without-a-plane",
+      "date": "2026-12-29",
+      "title": "Roof sides without a plane of their own — a larger roof ran across them",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "grow-refit-merge",
+        "planes",
+        "corners",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-harder-synthetic-houses",
+        "2026-12-29-laser-points-choose-the-roof"
+      ],
+      "path": "2026/12/2026-12-29-roof-sides-without-a-plane.md"
+    },
     {
       "id": "2026-12-29-small-tall-roofs-vanished",
       "date": "2026-12-29",

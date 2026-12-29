@@ -69,6 +69,11 @@ typedef struct v7_grm_params {
     // tau. far = stand-in alt residual for points with no competing claimer.
     double  redundancy_tau;       // default 0.5  (0 disables the prune)
     double  redundancy_far;       // default 1.0 m
+    // Look for flat patches among the points nobody owns, seed a plane from
+    // each, and run once more. Finds roof sides that a larger roof crosses.
+    bool    find_lost_sides;      // default true
+    const uint8_t* ground;        // per point, 1 = ground: never part of such a
+                                  //   patch. Borrowed; NULL = no point is ground.
     // Frame.
     int32_t up_axis;              // 1 = y-up bench, 2 = z-up LAZ
 } v7_grm_params_t;
