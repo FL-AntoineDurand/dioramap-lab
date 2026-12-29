@@ -760,6 +760,25 @@ static bool cycle_self_intersects(const uint32_t* cyc, int n,
     return v7_bp2_polygon_self_intersects_uv(scratchU, scratchV, n);
 }
 
+// Undo crossings: swapping the ends of two edges that cross gives a shorter
+// polygon, so this ends. The arc-length order can cross itself where several
+// corners project to the same place on the contour.
+static void uncross(uint32_t* cyc, int n, const double* aU, const double* aV) {
+    for (int guard = 0; guard < n * n; guard++) {
+        bool found = false;
+        for (int i = 0; i < n - 2 && !found; i++) {
+            for (int j = i + 2; j < n && !found; j++) {
+                if (i == 0 && j == n - 1) continue;    // neighbours
+                const uint32_t a = cyc[i], b = cyc[i + 1], c = cyc[j], d = cyc[(j + 1) % n];
+                if (!seg_seg_strict_intersect(aU[a], aV[a], aU[b], aV[b], aU[c], aV[c], aU[d], aV[d])) continue;
+                reverse_segment(cyc, n, i + 1, j);
+                found = true;
+            }
+        }
+        if (!found) return;
+    }
+}
+
 // Windowed or-opt: relocate one vertex up to `window` positions away, greedy
 // accept on strict compactness improvement, self-intersection guard on
 // accepted moves only. Converges to a local optimum (no accepted move) or
@@ -885,9 +904,10 @@ int v7_bp2_compute(const v7_bp2_inputs_t* in, v7_bp2_output_t* out) {
         memcpy(cycle, subset, n_sub * sizeof(uint32_t));
         arclength_walk(cycle, (int)n_sub, anchorU, anchorV,
                        c->polyU, c->polyV, c->n_pts);
+        uncross(cycle, (int)n_sub, anchorU, anchorV);
         windowed_oropt(cycle, (int)n_sub, anchorU, anchorV, V7_BP2_OROPT_WINDOW);
-        // Reject a degenerate / self-intersecting result (should not happen
-        // post-refinement; the windowed search keeps the polygon simple).
+        // Reject a degenerate / self-intersecting result (should not happen:
+        // uncross makes the polygon simple and the windowed search keeps it so).
         {
             double* vU = (double*)malloc(n_sub * sizeof(double));
             double* vV = (double*)malloc(n_sub * sizeof(double));

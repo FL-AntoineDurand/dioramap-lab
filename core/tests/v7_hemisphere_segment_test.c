@@ -291,6 +291,44 @@ static void test_two_parallel_planes_different_offsets(void) {
     free(positions); free(normals); free(weights);
 }
 
+// A steep 63° roof face on one side of a house and the wall on the opposite
+// side are nearly back to back, but not the same plane: 27° apart. The wall
+// normals point either way, so the wall itself must still be one segment.
+static void test_steep_roof_and_opposite_wall_stay_apart(void) {
+    const int NSIDE = 300;
+    const int N = NSIDE * 2;
+    double* positions = (double*)malloc(N * 3 * sizeof(double));
+    float*  normals   = (float*) malloc(N * 3 * sizeof(float));
+    float*  weights   = (float*) malloc(N * sizeof(float));
+
+    v7_rng_t rng; v7_rng_init(&rng, 5);
+    gen_opts_t opts = { .width = 5, .depth = 5, .noise_std = 0.005 };
+    gen_plane(&rng, NSIDE, 63.0, 90.0, 5.0, opts, positions, normals);
+    for (int i = NSIDE; i < N; i++) {     // wall at x = -5, normals ±x, 2° up or down
+        const double up = (i & 2) ? 0.035 : -0.035, side = (i & 1) ? 1.0 : -1.0;
+        positions[3 * i] = -5.0;
+        positions[3 * i + 1] = 5.0 * v7_rng_next(&rng);
+        positions[3 * i + 2] = 5.0 * v7_rng_next(&rng);
+        normals[3 * i] = (float)side;
+        normals[3 * i + 1] = (float)up;
+        normals[3 * i + 2] = 0.0f;
+    }
+    fill_uniform_weights(weights, N, 5.0 * 5.0 * 2.0);
+
+    v7_hs_params_t params; params_for_tests(&params);
+    v7_hs_outputs_t out; v7_hs_outputs_init(&out);
+    CHECK(run_step(positions, normals, weights, N, &params, &out) == 0);
+    CHECK(out.n_segments == 2);
+    for (size_t s = 0; s < out.n_segments; s++) {
+        uint32_t roof = 0;
+        for (uint32_t k = 0; k < out.segments[s].n_pts; k++) roof += out.segments[s].pt_indices[k] < (uint32_t)NSIDE;
+        CHECK(roof == 0 || roof == out.segments[s].n_pts);
+    }
+
+    v7_hs_outputs_free(&out);
+    free(positions); free(normals); free(weights);
+}
+
 // "Scenario H": area threshold — small noise cluster rejected, sparse
 // plane kept. Spec invariant: min_segment_area floor.
 static void test_area_threshold_noise_rejected(void) {
@@ -624,6 +662,7 @@ int main(void) {
     test_simple_gable_two_segments();
     test_flat_plus_tilted_at_least_two_segments();
     test_two_parallel_planes_different_offsets();
+    test_steep_roof_and_opposite_wall_stay_apart();
     test_density_gradient_single_segment();
     test_area_threshold_noise_rejected();
     test_partition_completeness();

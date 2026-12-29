@@ -205,6 +205,19 @@ static void test_default_overhang(void) {
     v7_wd_outputs_free(&out);
 }
 
+// The next side of a hip roof passes just under this one near their hip. Its
+// points are not ground seen under the eave, so they must not move the wall in.
+static void test_next_roof_side_is_not_ground(void) {
+    fprintf(stderr, "== test_next_roof_side_is_not_ground\n");
+    reset();
+    add_roof(1, 0, 0, 3, 8, 3.0, 2.0);
+    add_roof(2, 1, 1, 1.5, 2.5, 2.5, 2.0);
+    add_ground(0, 0, 3, 8);
+    v7_wd_outputs_t out = run();
+    CHECK(find_wall(&out, -1, 0, -0.3) >= 0);
+    v7_wd_outputs_free(&out);
+}
+
 // Two slopes meeting at a ridge: walls all around, none under the ridge.
 static void test_no_wall_under_ridge(void) {
     fprintf(stderr, "== test_no_wall_under_ridge\n");
@@ -277,6 +290,7 @@ int main(void) {
     test_box_without_overhang();
     test_overhang_from_points();
     test_default_overhang();
+    test_next_roof_side_is_not_ground();
     test_no_wall_under_ridge();
     test_wall_stands_on_lower_roof();
     test_no_wall_where_points_continue_the_roof();

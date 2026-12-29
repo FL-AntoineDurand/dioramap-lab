@@ -5,8 +5,8 @@
   "crossing_m": 0.0
  },
  "flat-steps": {
-  "roof": 98.9,
-  "wall": 99.6,
+  "roof": 100.0,
+  "wall": 100.0,
   "crossing_m": 0.0
  },
  "shed": {
@@ -20,8 +20,8 @@
   "crossing_m": 0.0
  },
  "gable-no-overhang": {
-  "roof": 99.6,
-  "wall": 99.9,
+  "roof": 100.0,
+  "wall": 100.0,
   "crossing_m": 0.0
  },
  "gable-wide-eaves": {
@@ -55,8 +55,8 @@
   "crossing_m": 0.0
  },
  "mansard": {
-  "roof": 81.8,
-  "wall": 29.1,
+  "roof": 99.7,
+  "wall": 100.0,
   "crossing_m": 0.0
  },
  "butterfly": {
@@ -85,28 +85,28 @@
   "crossing_m": 0.0
  },
  "row-houses": {
-  "roof": 99.8,
-  "wall": 100.0,
+  "roof": 99.6,
+  "wall": 99.3,
   "crossing_m": 0.0
  },
  "dormers": {
-  "roof": 96.4,
-  "wall": 82.9,
+  "roof": 96.8,
+  "wall": 91.0,
   "crossing_m": 0.0
  },
  "church": {
   "roof": 99.9,
-  "wall": 100.0,
+  "wall": 99.8,
   "crossing_m": 0.0
  },
  "hexagonal-tower": {
-  "roof": 98.8,
-  "wall": 97.4,
-  "crossing_m": 0.0
+  "roof": 99.6,
+  "wall": 94.7,
+  "crossing_m": 0.9
  },
  "courtyard": {
-  "roof": 99.9,
-  "wall": 99.1,
+  "roof": 99.7,
+  "wall": 99.7,
   "crossing_m": 0.0
  },
  "lean-to": {

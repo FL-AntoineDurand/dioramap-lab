@@ -274,9 +274,9 @@ static void measure_overhang(const scene_t* s, eave_t* e, double cap, double* bu
         if (inward < -SEEN_WINDOW_M || inward > cap) continue;
         const double roof = height_at(e->roof->plane, x, z);
         if (y > roof - SEEN_CLEAR_M) continue;
-        const double floor = floor_height(s, floor_at(s, e->roof, e->ground, x, z, roof), x, z);
-        if (y > floor + SEEN_CLEAR_M) on_wall[n_wall++] = inward;
-        else if (inward > 0.0) on_floor[n_floor++] = inward;
+        const v7_wd_input_plane_t* below = floor_at(s, e->roof, e->ground, x, z, roof);
+        if (y > floor_height(s, below, x, z) + SEEN_CLEAR_M) on_wall[n_wall++] = inward;
+        else if (inward > 0.0 && below == e->ground) on_floor[n_floor++] = inward;   // not the next side of a hip roof
     }
     qsort(on_floor, n_floor, sizeof(double), cmp_double);
     e->at_least = n_floor > 3 ? on_floor[n_floor - 3] : 0.0;  // two strays are allowed
