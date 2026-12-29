@@ -273,6 +273,7 @@ pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(PROJ REQUIRED IMPORTED_TARGET proj)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
+pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 
 # Run journal (L6.1) — SQLite-backed history of completed pipeline runs.
@@ -379,17 +380,19 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/upstream.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/raster.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-raster.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/xyz-tiles.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-vector.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-tiles.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-be.c
 )
 target_include_directories(dioramap_providers
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers
     PRIVATE include
 )
 target_link_libraries(dioramap_providers PUBLIC
-    dioramap_runner dioramap_fetch jansson PkgConfig::TIFF m)
+    dioramap_runner dioramap_fetch jansson PkgConfig::TIFF PkgConfig::ZLIB m)
 
 set(FETCHERS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetchers.c

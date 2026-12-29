@@ -77,6 +77,12 @@
   release show IGN credits on Dutch scenes: serve those pages with `--providers fr-ign`.
 - Location picker: `countries` option, default `['fr']`.
 - New build dependency: libtiff.
+- **Berlin is the first place covered in Germany** (`de-be`), where every state publishes its own
+  data: 2025 point cloud from the Open LiDAR Data archive, 2025 true orthophotos, terrain, ALKIS
+  buildings and parcels. Scenes, roof modelling and the location picker (`'de'`) work there.
+- New shared drivers for the next countries: the tile index of the Open LiDAR Data archive (COPC
+  copies of many national surveys) and terrain published as zipped text tiles. A provider can name
+  the class of its noise points, which are then left out of the scene.
 
 ## 0.2.0 (2026-11-25)
 

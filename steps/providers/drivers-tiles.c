@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// LiDAR tile index drivers: WFS query, and whole GeoJSON index files.
+// LiDAR tile index drivers: WFS query, GeoJSON index files, and the shapefile
+// indexes of the Open LiDAR Data archive.
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -171,8 +172,63 @@ static void grow_bounds(json_t* coords, double b[4]) {
     }
 }
 
+// Tiles of one index that touch the scene, and how much of it they cover.
 // Coverage is sampled on a COV × COV grid of points inside the bbox.
 enum { COV = 16 };
+typedef struct tile_pick {
+    const double* bbox;
+    const char* edition;
+    char** items; // copc-tile-urls elements
+    size_t n, cap;
+    bool covered[COV][COV];
+} tile_pick_t;
+
+static bool pick_touches(const tile_pick_t* pk, const double b[4]) {
+    const double* q = pk->bbox;
+    return b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1];
+}
+
+// Returns 0, or -1 when out of memory.
+static int pick_add(tile_pick_t* pk, const double b[4], const char* url, const char* version) {
+    const double* q = pk->bbox;
+    for (int r = 0; r < COV; r++) {
+        for (int c = 0; c < COV; c++) {
+            const double x = q[0] + (q[2] - q[0]) * (c + 0.5) / COV;
+            const double y = q[1] + (q[3] - q[1]) * (r + 0.5) / COV;
+            if (x >= b[0] && x < b[2] && y >= b[1] && y < b[3])
+                pk->covered[r][c] = true;
+        }
+    }
+    if (pk->n == pk->cap) {
+        const size_t cap = pk->cap ? pk->cap * 2 : 4;
+        char** grown = realloc(pk->items, cap * sizeof(char*));
+        if (!grown)
+            return -1;
+        pk->items = grown;
+        pk->cap = cap;
+    }
+    // The item is what the download step is cached on. `version` changes when
+    // the agency republishes the file under the same URL.
+    json_t* it = json_pack("{s:s, s:s, s:s, s:b, s:[f,f,f,f], s:s}", "url", url, "name",
+                           basename_of(url), "edition", pk->edition, "range", 1, "bbox", q[0], q[1],
+                           q[2], q[3], "version", version ? version : "");
+    char* txt = it ? json_dumps(it, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
+    json_decref(it);
+    if (!txt)
+        return -1;
+    pk->items[pk->n++] = txt;
+    return 0;
+}
+
+static double pick_finish(tile_pick_t* pk) {
+    int hits = 0;
+    for (int r = 0; r < COV; r++)
+        for (int c = 0; c < COV; c++)
+            hits += pk->covered[r][c];
+    if (pk->n > 1)
+        qsort(pk->items, pk->n, sizeof(char*), cmp_cstr);
+    return (double)hits / (COV * COV);
+}
 
 int tile_index_select(const char* json, size_t len, const char* file_property, const char* edition,
                       const double bbox[4], char*** out_items, size_t* out_n, double* coverage) {
@@ -186,75 +242,47 @@ int tile_index_select(const char* json, size_t len, const char* file_property, c
         json_decref(doc);
         return -1;
     }
-    bool covered[COV][COV] = {{false}};
-    char** items = NULL;
-    size_t n = 0, cap = 0;
+    tile_pick_t pk = {.bbox = bbox, .edition = edition};
     int rc = 0;
     size_t i;
     json_t* f;
     json_array_foreach(features, i, f) {
         double b[4] = {HUGE_VAL, HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
         grow_bounds(json_object_get(json_object_get(f, "geometry"), "coordinates"), b);
-        if (!(b[0] < bbox[2] && b[2] > bbox[0] && b[1] < bbox[3] && b[3] > bbox[1]))
+        if (!pick_touches(&pk, b))
             continue;
         json_t* props = json_object_get(f, "properties");
         const char* url = json_string_value(json_object_get(props, file_property));
         if (!url)
             continue;
-        for (int r = 0; r < COV; r++) {
-            for (int c = 0; c < COV; c++) {
-                const double x = bbox[0] + (bbox[2] - bbox[0]) * (c + 0.5) / COV;
-                const double y = bbox[1] + (bbox[3] - bbox[1]) * (r + 0.5) / COV;
-                if (x >= b[0] && x < b[2] && y >= b[1] && y < b[3])
-                    covered[r][c] = true;
-            }
-        }
-        // The item is what the download step is cached on. `version` changes
-        // when the agency republishes the file under the same URL.
         const char* version = json_string_value(json_object_get(props, "sha256"));
         if (!version)
             version = json_string_value(json_object_get(props, "mtime"));
-        json_t* it = json_pack("{s:s, s:s, s:s, s:b, s:[f,f,f,f], s:s}", "url", url, "name",
-                               basename_of(url), "edition", edition, "range", 1, "bbox", bbox[0],
-                               bbox[1], bbox[2], bbox[3], "version", version ? version : "");
-        char* txt = it ? json_dumps(it, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
-        json_decref(it);
-        if (n == cap) {
-            cap = cap ? cap * 2 : 4;
-            char** grown = realloc(items, cap * sizeof(char*));
-            if (!grown) {
-                free(txt);
-                rc = -1;
-                break;
-            }
-            items = grown;
-        }
-        if (!txt) {
-            rc = -1;
+        rc = pick_add(&pk, b, url, version);
+        if (rc != 0)
             break;
-        }
-        items[n++] = txt;
     }
     json_decref(doc);
     if (rc != 0) {
-        free_items(items, n);
+        free_items(pk.items, pk.n);
         return -1;
     }
-    int hits = 0;
-    for (int r = 0; r < COV; r++)
-        for (int c = 0; c < COV; c++)
-            hits += covered[r][c];
-    if (n > 1)
-        qsort(items, n, sizeof(char*), cmp_cstr);
-    *out_items = items;
-    *out_n = n;
-    *coverage = (double)hits / (COV * COV);
+    *coverage = pick_finish(&pk);
+    *out_items = pk.items;
+    *out_n = pk.n;
     return 0;
 }
 
-int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
-                              const provider_location_t* loc, char*** out_items, size_t* out_n) {
-    (void)p;
+// Reads one index. Returns 0, or -1 with the step failed.
+typedef int (*index_reader_t)(step_context_t* ctx, const provider_tiles_t* src,
+                              const provider_tile_index_t* ix, const store_handle_t* file,
+                              const double bbox[4], char*** items, size_t* n, double* coverage);
+
+// Newest first; an older generation is only looked at when the newer ones
+// leave part of the scene empty, and only wins if it covers more.
+static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
+                               const provider_location_t* loc, index_reader_t read_index,
+                               char*** out_items, size_t* out_n) {
     fetch_client_t* client = upstream_client();
     if (!client)
         return step_fail(ctx, V3_ERR_INTERNAL, "HTTP client not initialised");
@@ -271,8 +299,6 @@ int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const pr
     char** best = NULL;
     size_t n_best = 0;
     double best_cov = 0;
-    // Newest first; an older generation is only looked at when the newer ones
-    // leave part of the scene empty, and only wins if it covers more.
     for (size_t i = 0; i < src->n_indexes && best_cov < 1.0; i++) {
         const provider_tile_index_t* ix = &src->indexes[i];
         char key[1024];
@@ -288,18 +314,15 @@ int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const pr
             free_items(best, n_best);
             return step_fail(ctx, V3_ERR_INTERNAL, "cached tile index vanished from the store");
         }
-        char** items;
-        size_t n;
-        double cov;
-        int rc = tile_index_select((const char*)h.bytes, h.len, src->file_property, ix->edition,
-                                   loc->bbox, &items, &n, &cov);
+        char** items = NULL;
+        size_t n = 0;
+        double cov = 0;
+        int rc = read_index(ctx, src, ix, &h, loc->bbox, &items, &n, &cov);
         store_release(store, &h);
         if (rc != 0) {
             free_items(best, n_best);
             fetch_cache_forget(im, key);
-            return step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
-                             "%s tile index (%s) is not a GeoJSON FeatureCollection", src->label,
-                             ix->edition);
+            return -1;
         }
         if (cov > best_cov) {
             free_items(best, n_best);
@@ -315,4 +338,183 @@ int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const pr
     *out_items = best;
     *out_n = n_best;
     return 0;
+}
+
+static int read_geojson_index(step_context_t* ctx, const provider_tiles_t* src,
+                              const provider_tile_index_t* ix, const store_handle_t* file,
+                              const double bbox[4], char*** items, size_t* n, double* coverage) {
+    if (tile_index_select((const char*)file->bytes, file->len, src->file_property, ix->edition,
+                          bbox, items, n, coverage) == 0)
+        return 0;
+    return step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
+                     "%s tile index (%s) is not a GeoJSON FeatureCollection", src->label,
+                     ix->edition);
+}
+
+int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                              const provider_location_t* loc, char*** out_items, size_t* out_n) {
+    (void)p;
+    return find_in_generations(ctx, src, loc, read_geojson_index, out_items, out_n);
+}
+
+// ---------------------------------------------------------------------------
+// Open LiDAR Data archive: a shapefile lists the tiles, one polygon each. The
+// polygons (.shp) are small and read whole. The attributes (.dbf) take 1.5 kB
+// per tile, so only the records of the tiles found are read.
+// ---------------------------------------------------------------------------
+
+static uint32_t be32(const uint8_t* p) {
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static uint32_t le32(const uint8_t* p) {
+    return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+}
+
+int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefile_hit_t** out,
+                   size_t* out_n) {
+    enum { HEADER = 100, RECORD_HEADER = 8, POLYGON = 5 };
+    *out = NULL;
+    *out_n = 0;
+    if (len < HEADER || be32(shp) != 9994 || le32(shp + 32) != POLYGON)
+        return -1;
+    shapefile_hit_t* hits = NULL;
+    size_t n = 0, cap = 0;
+    uint32_t row = 0;
+    for (size_t o = HEADER; o < len; row++) {
+        if (len - o < RECORD_HEADER)
+            goto bad;
+        const size_t size = (size_t)be32(shp + o + 4) * 2; // counted in 16-bit words
+        o += RECORD_HEADER;
+        if (size < 4 || size > len - o)
+            goto bad;
+        double b[4];
+        // A null shape holds its type only.
+        if (le32(shp + o) == POLYGON && size >= 4 + sizeof(b)) {
+            memcpy(b, shp + o + 4, sizeof(b));
+            if (b[0] < bbox[2] && b[2] > bbox[0] && b[1] < bbox[3] && b[3] > bbox[1]) {
+                if (n == cap) {
+                    cap = cap ? cap * 2 : 8;
+                    shapefile_hit_t* grown = realloc(hits, cap * sizeof(*hits));
+                    if (!grown)
+                        goto bad;
+                    hits = grown;
+                }
+                hits[n].row = row;
+                memcpy(hits[n].bounds, b, sizeof(b));
+                n++;
+            }
+        }
+        o += size;
+    }
+    *out = hits;
+    *out_n = n;
+    return 0;
+bad:
+    free(hits);
+    return -1;
+}
+
+int dbf_find_field(const uint8_t* dbf, size_t len, const char* name, dbf_field_t* out) {
+    enum { DESCRIPTOR = 32, END = 0x0D };
+    if (len < DESCRIPTOR)
+        return -1;
+    out->n_rows = le32(dbf + 4);
+    out->first_row = (uint32_t)dbf[8] | (uint32_t)dbf[9] << 8;
+    out->row_len = (uint32_t)dbf[10] | (uint32_t)dbf[11] << 8;
+    uint32_t offset = 1; // a deletion mark starts every row
+    for (size_t o = DESCRIPTOR; o + DESCRIPTOR <= len && dbf[o] != END; o += DESCRIPTOR) {
+        const uint32_t width = dbf[o + 16];
+        if (strncmp((const char*)dbf + o, name, 11) == 0 && offset + width <= out->row_len) {
+            out->offset = offset;
+            out->width = width;
+            return 0;
+        }
+        offset += width;
+    }
+    return -1;
+}
+
+static int get_range(fetch_client_t* client, fetch_range_session_t* s, const char* url,
+                     uint64_t offset, size_t len, fetch_response_t* resp) {
+    if (fetch_get_range(client, s, url, offset, len, resp) == 0)
+        return 0;
+    free(resp->body);
+    resp->body = NULL;
+    return -1;
+}
+
+// `ix->url` is <survey>/shp/<name>.shp, next to <survey>/copc/.
+static int read_archive_index(step_context_t* ctx, const provider_tiles_t* src,
+                              const provider_tile_index_t* ix, const store_handle_t* file,
+                              const double bbox[4], char*** items, size_t* n, double* coverage) {
+    enum { DBF_HEAD = 4096 };
+    shapefile_hit_t* hits;
+    size_t n_hits;
+    if (shapefile_find(file->bytes, file->len, bbox, &hits, &n_hits) != 0)
+        return step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s tile index (%s) is not a shapefile",
+                         src->label, ix->edition);
+    if (n_hits == 0)
+        return 0;
+
+    const char* shp_dir = strstr(ix->url, "/shp/");
+    char dbf_url[512];
+    const int m = snprintf(dbf_url, sizeof(dbf_url), "%.*s.dbf", (int)strlen(ix->url) - 4, ix->url);
+    if (!shp_dir || m < 0 || (size_t)m >= sizeof(dbf_url)) {
+        free(hits);
+        return step_fail(ctx, V3_ERR_INTERNAL, "bad tile index URL %s", ix->url);
+    }
+
+    fetch_client_t* client = upstream_client();
+    fetch_range_session_t* session = fetch_range_session_new();
+    fetch_response_t resp = {0};
+    dbf_field_t field;
+    tile_pick_t pk = {.bbox = bbox, .edition = ix->edition};
+    int rc = 0;
+    if (get_range(client, session, dbf_url, 0, DBF_HEAD, &resp) != 0) {
+        rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s tile index (%s) download failed", src->label,
+                       ix->edition);
+    } else {
+        if (dbf_find_field(resp.body, resp.body_len, src->file_property, &field) != 0)
+            rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s tile index (%s) has no field \"%s\"",
+                           src->label, ix->edition, src->file_property);
+        free(resp.body);
+    }
+    for (size_t i = 0; rc == 0 && i < n_hits; i++) {
+        const uint64_t at = field.first_row + (uint64_t)hits[i].row * field.row_len + field.offset;
+        if (hits[i].row >= field.n_rows ||
+            get_range(client, session, dbf_url, at, field.width, &resp) != 0) {
+            rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s tile index (%s): row %u cannot be read",
+                           src->label, ix->edition, hits[i].row);
+            break;
+        }
+        size_t w = resp.body_len;
+        while (w > 0 && (resp.body[w - 1] == ' ' || resp.body[w - 1] == '\0'))
+            w--;
+        char url[1024];
+        const int k = snprintf(url, sizeof(url), "%.*s/copc/%.*s", (int)(shp_dir - ix->url),
+                               ix->url, (int)w, (const char*)resp.body);
+        free(resp.body);
+        if (w == 0 || k < 0 || (size_t)k >= sizeof(url))
+            rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s tile index (%s): row %u has no file",
+                           src->label, ix->edition, hits[i].row);
+        else if (pick_add(&pk, hits[i].bounds, url, NULL) != 0)
+            rc = step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+    }
+    fetch_range_session_free(session);
+    free(hits);
+    if (rc != 0) {
+        free_items(pk.items, pk.n);
+        return -1;
+    }
+    *coverage = pick_finish(&pk);
+    *items = pk.items;
+    *n = pk.n;
+    return 0;
+}
+
+int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                              const provider_location_t* loc, char*** out_items, size_t* out_n) {
+    (void)p;
+    return find_in_generations(ctx, src, loc, read_archive_index, out_items, out_n);
 }

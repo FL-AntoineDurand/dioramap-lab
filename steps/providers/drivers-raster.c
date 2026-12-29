@@ -66,9 +66,8 @@ int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_ima
     return 0;
 }
 
-// Shared tail of the elevation drivers. Takes ownership of `z`.
-static int finish_elevation(step_context_t* ctx, const provider_t* p,
-                            const provider_elevation_t* src, int size_px, float* z, float** out) {
+int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
+                     int size_px, float* z, float** out) {
     if (src->fill_holes) {
         const size_t n = (size_t)size_px * (size_t)size_px;
         const size_t valid = raster_normalise_no_data(z, n);

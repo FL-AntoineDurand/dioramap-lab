@@ -36,6 +36,30 @@ static int get_geojson(step_context_t* ctx, const char* url, const char* label,
     return 0;
 }
 
+bool vector_is_dropped(const provider_vector_t* src, json_t* feature) {
+    json_t* props = json_object_get(feature, "properties");
+    for (const provider_drop_rule_t* d = src->drop; d && d->property; d++) {
+        const char* v = json_string_value(json_object_get(props, d->property));
+        if (v && strcmp(v, d->value) == 0)
+            return true;
+    }
+    return false;
+}
+
+// A collection rebuilt from its features only: the services' own envelope
+// carries links and a timestamp, which would give every run a different hash.
+static int write_collection(step_context_t* ctx, json_t* features, uint8_t** out, size_t* out_len) {
+    json_t* fc = json_pack("{s:s, s:O}", "type", "FeatureCollection", "features", features);
+    // 12 significant digits: tenths of a millimetre on projected metres.
+    char* txt = fc ? json_dumps(fc, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
+    json_decref(fc);
+    if (!txt)
+        return step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+    *out = (uint8_t*)txt;
+    *out_len = strlen(txt);
+    return 0;
+}
+
 int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                        const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
     char url[2048];
@@ -52,22 +76,32 @@ int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_
     fetch_response_t resp;
     if (get_geojson(ctx, url, src->label, "WFS", src->layer, &resp) != 0)
         return -1;
-    *out = resp.body;
-    *out_len = resp.body_len;
-    return 0;
-}
-
-static bool dropped_by_status(const provider_vector_t* src, json_t* feature) {
-    if (!src->status_property || !src->drop_status)
-        return false;
-    const char* status = json_string_value(
-        json_object_get(json_object_get(feature, "properties"), src->status_property));
-    if (!status)
-        return false;
-    for (const char* const* d = src->drop_status; *d; d++)
-        if (strcmp(*d, status) == 0)
-            return true;
-    return false;
+    if (!src->drop) {
+        *out = resp.body;
+        *out_len = resp.body_len;
+        return 0;
+    }
+    json_error_t je;
+    json_t* doc = json_loadb((const char*)resp.body, resp.body_len, 0, &je);
+    json_t* items = json_object_get(doc, "features");
+    json_t* kept = json_array();
+    int rc;
+    if (!json_is_array(items)) {
+        rc = upstream_fail_bad_body(ctx, src->label, url, resp.body, resp.body_len,
+                                    "a GeoJSON FeatureCollection");
+    } else {
+        size_t i;
+        json_t* f;
+        json_array_foreach(items, i, f) {
+            if (!vector_is_dropped(src, f))
+                json_array_append(kept, f);
+        }
+        rc = write_collection(ctx, kept, out, out_len);
+    }
+    json_decref(kept);
+    json_decref(doc);
+    free(resp.body);
+    return rc;
 }
 
 static const char* next_link(json_t* page) {
@@ -94,8 +128,6 @@ int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider
         return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
                          sizeof(first));
 
-    // Rebuilt from the features only: the pages' own envelope carries links
-    // and a timestamp, which would give every run a different content hash.
     json_t* features = json_array();
     char* url = strdup(first);
     int rc = features && url ? 0 : step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
@@ -118,7 +150,7 @@ int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider
             json_array_foreach(items, i, f) {
                 if ((int)json_array_size(features) >= max_count)
                     break;
-                if (!dropped_by_status(src, f))
+                if (!vector_is_dropped(src, f))
                     json_array_append(features, f);
             }
         }
@@ -134,18 +166,8 @@ int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider
         free(resp.body);
     }
     free(url);
-    if (rc == 0) {
-        json_t* fc = json_pack("{s:s, s:O}", "type", "FeatureCollection", "features", features);
-        // 12 significant digits: tenths of a millimetre on projected metres.
-        char* txt = fc ? json_dumps(fc, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
-        json_decref(fc);
-        if (!txt) {
-            rc = step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
-        } else {
-            *out = (uint8_t*)txt;
-            *out_len = strlen(txt);
-        }
-    }
+    if (rc == 0)
+        rc = write_collection(ctx, features, out, out_len);
     json_decref(features);
     return rc;
 }
