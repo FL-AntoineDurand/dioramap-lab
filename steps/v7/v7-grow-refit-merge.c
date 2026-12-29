@@ -82,6 +82,7 @@ static int parse_params(const char* params_str, v7_grm_params_t* p) {
     if (json_int32_or_default(j, 1, 10000, "coherenceMaxRounds", &p->coherence_max_rounds) != 0) { json_decref(obj); return -1; }
     j = json_object_get(obj, "coherenceMinVotes");
     if (json_int32_or_default(j, 1, 1000000, "coherenceMinVotes", &p->coherence_min_votes) != 0) { json_decref(obj); return -1; }
+    if ((j = json_object_get(obj, "findLostSides"))   && json_is_boolean(j)) p->find_lost_sides = json_is_true(j);
     j = json_object_get(obj, "upAxis");
     if (json_int32_or_default(j, 0, 2, "upAxis", &p->up_axis) != 0) { json_decref(obj); return -1; }
     json_decref(obj);
@@ -273,6 +274,11 @@ static int v7_grow_refit_merge_exec(step_context_t* ctx) {
     const uint16_t* psids = (const uint16_t*)step_read(ctx, "point-source-ids", &psid_bytes);
     if (psids && psid_bytes != total_points * sizeof(uint16_t)) psids = NULL;
 
+    // Ground points never start a new roof side.
+    size_t cls_bytes = 0;
+    const uint8_t* classes = (const uint8_t*)step_read(ctx, "lidar-classifications", &cls_bytes);
+    if (classes && cls_bytes != total_points) classes = NULL;
+
     // density + distThreshold are sourced from v7-derive-thresholds
     // (per-bldg ARRAY_INLINE, stride=V7_BLDG_THRESHOLDS_BYTES) which
     // ran upstream. Single source of truth — see v7-derive-thresholds.c.
@@ -416,6 +422,19 @@ static int v7_grow_refit_merge_exec(step_context_t* ctx) {
             rc = -1; break;
         }
 
+        uint8_t* ground = NULL;
+        if (classes) {
+            ground = (uint8_t*)calloc(n_pts ? n_pts : 1, 1);
+            if (!ground) {
+                kd_free(&tree);
+                for (size_t i = 0; i < n_seeds; i++) free(seeds[i].seed_indices);
+                free(seeds); free(in_seeds); free(local_psids);
+                rc = -1; break;
+            }
+            for (uint32_t i = 0; i < n_pts; i++) ground[i] = gidx[i] < total_points && classes[gidx[i]] == 2;
+        }
+        params.ground = ground;
+
         v7_grm_outputs_t out;
         v7_grm_outputs_init(&out);
         const int compute_rc = v7_grm_compute(local_f64,
@@ -425,6 +444,8 @@ static int v7_grow_refit_merge_exec(step_context_t* ctx) {
                                                 local_pool, n_pts,
                                                 &tree, in_seeds, n_seeds,
                                                 &params, &out);
+        params.ground = NULL;
+        free(ground);
         kd_free(&tree);
         for (size_t i = 0; i < n_seeds; i++) free(seeds[i].seed_indices);
         free(seeds); free(in_seeds); free(local_psids);
@@ -490,6 +511,7 @@ static const step_read_t v7_grow_refit_merge_reads[] = {
     {.name = "ts-weights",            .array = true},  // REQUIRED for weighted PCA in plane fits
     {.name = "point-source-ids"},
     {.name = "bldg-thresholds",         .array = true},
+    {.name = "lidar-classifications"},
 };
 static const step_write_t v7_grow_refit_merge_writes[] = {
     {.name = "grm-owner",             .kind = AK_ARRAY_INLINE, .visibility = STEP_VIS_PUBLIC, .array = true},
@@ -513,7 +535,9 @@ const step_def_t v7_grow_refit_merge_def = {
     //                   rather than the full tile). Default 25.0 dropped;
     //                   sentinel -1 in parse_params means "auto" — pipeline
     //                   params can still pin `density` explicitly.
-    .version = 11,  // v11 (2026-06-09): REDUNDANT-PLANE PRUNE (dissolve a plane a
+    .version = 14,  // v12-14 (2026-12-29): roof sides without a plane of their own get one
+                    //   from the points nobody owns, then a second pass (find_lost_sides).
+                    // v11 (2026-06-09): REDUNDANT-PLANE PRUNE (dissolve a plane a
                     //   neighbour explains ~as well: (alt_RMS−own_RMS)/dist_threshold < tau)
                     //   — the real fix for spurious junction/valley planes (seg68 class)
                     //   no per-segment size/curvature scalar can catch. PLUS search radius

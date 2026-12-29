@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 204,
+  "total": 205,
   "categoryCounts": {
     "design": 16,
     "development": 79,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 19,
+    "bugfix": 20,
     "benchmark": 10,
     "experiment": 10
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 165,
+    "concluded": 166,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 45,
+    "v7": 48,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -66,7 +66,7 @@
     "bugfix": 9,
     "wire-format": 1,
     "convergence": 2,
-    "grow-refit-merge": 3,
+    "grow-refit-merge": 4,
     "segmentation": 9,
     "redundant-planes": 1,
     "search-radius": 1,
@@ -94,7 +94,7 @@
     "boundary-chain": 1,
     "classify": 2,
     "phase-5": 2,
-    "wall-detect": 3,
+    "wall-detect": 5,
     "beam-geometry": 1,
     "plane-mutation": 1,
     "boundary-signals": 1,
@@ -240,7 +240,7 @@
     "building-rms": 1,
     "edge-type": 1,
     "edge-classification": 1,
-    "ground-truth": 5,
+    "ground-truth": 6,
     "co-register": 2,
     "wecs": 2,
     "validation": 4,
@@ -250,7 +250,7 @@
     "edges": 7,
     "surfaces": 1,
     "research": 14,
-    "benchmark": 12,
+    "benchmark": 13,
     "meta-analysis": 2,
     "plane-detection": 7,
     "ensemble": 3,
@@ -286,7 +286,7 @@
     "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 15,
+    "synthetic": 18,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -483,11 +483,11 @@
     "framework": 1,
     "pvgis": 1,
     "feasibility": 1,
-    "eave": 1,
+    "eave": 2,
     "close-shape": 10,
     "watertight": 3,
-    "overhang": 2,
-    "scoring": 2,
+    "overhang": 3,
+    "scoring": 4,
     "mansard": 1,
     "hip": 2,
     "votes": 2,
@@ -503,7 +503,10 @@
     "rooftop-objects": 1,
     "chimneys": 1,
     "round-parts": 1,
-    "dome": 1
+    "dome": 1,
+    "planes": 1,
+    "corners": 1,
+    "skip-wall-planes": 1
   },
   "milestones": [
     {
@@ -592,6 +595,26 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-roof-sides-without-a-plane",
+      "date": "2026-12-29",
+      "title": "Roof sides without a plane of their own — a larger roof ran across them",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "grow-refit-merge",
+        "planes",
+        "corners",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-harder-synthetic-houses",
+        "2026-12-29-laser-points-choose-the-roof"
+      ],
+      "path": "2026/12/2026-12-29-roof-sides-without-a-plane.md"
+    },
     {
       "id": "2026-12-29-small-tall-roofs-vanished",
       "date": "2026-12-29",

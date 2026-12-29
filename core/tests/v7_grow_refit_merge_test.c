@@ -700,6 +700,77 @@ static void test_tombstoned_records_kept_with_flag(void) {
     kd_free(&tree);
 }
 
+// "A roof side that a larger roof crosses gets a plane of its own". Only the
+// large roof (y = 0.6x) has a seed. The side (y = 0.8x - 1) crosses it at x = 5,
+// 7 degrees apart, so the large roof claims a band of it and the rest belongs to
+// nobody. The merge must not swallow the new plane either: averaged over both
+// roofs the misfit of the small one hardly shows.
+enum { LOST_BIG = 40 * 40, LOST_SIDE = 9 * 10, LOST_N = LOST_BIG + LOST_SIDE };
+
+static void run_lost_side(bool find, bool side_is_ground, v7_grm_outputs_t* out) {
+    double pts[LOST_N * 3];
+    size_t k = 0;
+    for (int i = 0; i < 40; i++) for (int j = 0; j < 40; j++, k++) {
+        pts[k * 3 + 0] = i * 0.4; pts[k * 3 + 1] = 0.6 * i * 0.4; pts[k * 3 + 2] = j * 0.4;
+    }
+    for (int i = 0; i < 9; i++) for (int j = 0; j < 10; j++, k++) {
+        const double x = 3.4 + i * 0.4;
+        pts[k * 3 + 0] = x; pts[k * 3 + 1] = 0.8 * x - 1.0; pts[k * 3 + 2] = -0.4 - j * 0.4;
+    }
+    uint32_t pool[LOST_N]; fill_identity_indices_u32(pool, LOST_N);
+    float weights[LOST_N]; for (int i = 0; i < LOST_N; i++) weights[i] = 0.16f;
+    uint8_t ground[LOST_N] = {0};
+    for (int i = LOST_BIG; i < LOST_N; i++) ground[i] = side_is_ground;
+    kd_tree_t tree; memset(&tree, 0, sizeof(tree));
+    CHECK(kd_build(&tree, pts, LOST_N) == 0);
+    uint32_t seed_idx[100];
+    for (int i = 0; i < 100; i++) seed_idx[i] = (uint32_t)((i / 10 + 8) * 40 + i % 10 + 8);
+    const double len = sqrt(1.0 + 0.36);
+    v7_grm_input_seed_t seed = { .normal = { -0.6 / len, 1.0 / len, 0 }, .d = 0,
+                                 .seed_indices = seed_idx, .n_seeds = 100 };
+    v7_grm_params_t p; params_for_tests(&p);
+    p.density = 1.0 / 0.16; p.max_iterations = 40;
+    p.find_lost_sides = find; p.ground = ground;
+    CHECK(v7_grm_compute(pts, weights, NULL, LOST_N, pool, LOST_N, &tree, &seed, 1, &p, out) == 0);
+    kd_free(&tree);
+}
+
+static int lost_unowned(const v7_grm_outputs_t* out) {
+    int n = 0;
+    for (int i = LOST_BIG; i < LOST_N; i++) n += out->owner[i] < 0;
+    return n;
+}
+
+static void test_lost_roof_side_gets_its_own_plane(void) {
+    v7_grm_outputs_t out; v7_grm_outputs_init(&out);
+    run_lost_side(false, false, &out);
+    CHECK(lost_unowned(&out) > LOST_SIDE / 3);          // the case is a real one
+    v7_grm_outputs_free(&out);
+
+    run_lost_side(true, false, &out);
+    CHECK(lost_unowned(&out) == 0);
+    const int16_t side = out.owner[LOST_BIG];           // x = 3.4, far from the crossing
+    CHECK(side > 0);                                    // plane 0 is the large roof
+    int own = 0, big_lost = 0;
+    for (int i = LOST_BIG; i < LOST_N; i++) own += out.owner[i] == side;
+    for (int i = 0; i < LOST_BIG; i++) big_lost += out.owner[i] != 0;
+    CHECK(own > LOST_SIDE * 7 / 10);
+    CHECK(big_lost < LOST_BIG / 50);
+    if (side > 0) {
+        const double* n = out.planes[side].hdr.normal;
+        CHECK(fabs(n[0] / n[1] + 0.8) < 0.02);
+    }
+    v7_grm_outputs_free(&out);
+}
+
+static void test_ground_starts_no_roof_side(void) {
+    v7_grm_outputs_t out; v7_grm_outputs_init(&out);
+    run_lost_side(true, true, &out);
+    CHECK(out.n_planes == 1);
+    CHECK(lost_unowned(&out) > LOST_SIDE / 3);
+    v7_grm_outputs_free(&out);
+}
+
 // ─── main ───────────────────────────────────────────────────────────
 
 int main(void) {
@@ -715,6 +786,8 @@ int main(void) {
     test_plane_record_tilt_and_azimuth();
     test_outlier_unassigned_with_inf_residual();
     test_tombstoned_records_kept_with_flag();
+    test_lost_roof_side_gets_its_own_plane();
+    test_ground_starts_no_roof_side();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;

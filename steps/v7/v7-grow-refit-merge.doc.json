@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-grow-refit-merge",
-  "step_version": 6,
+  "step_version": 14,
   "v2_origin": {
     "file": "lidar-algos-bench-v2/lib/pipeline/steps/grow-refit-merge.js",
     "version": 9,
@@ -34,7 +34,7 @@
     {
       "id": "iter.merge",
       "name": "Coplanar merge (angle + offset + connexity + RMS-cap)",
-      "description": "Pairwise i<j scan over alive planes. Candidate accepted iff: (1) |dot(n_i, n_j)| ≥ cos(mergeAngleDeg), or cos(mergeWallAngleDeg) when both tilts > wallTiltDeg; (2) |signed_dist(centroid_j → plane_i)| ≤ mergeOffsetScale·distThreshold; (3) at least mergeMinSharedPts of plane j's members have a plane i member within their searchRadius; (4) union LS fit RMS ≤ max(RMS_i, RMS_j) + maxDegradation. On accept, i absorbs j, tombstone j.",
+      "description": "Pairwise i<j scan over alive planes. Candidate accepted iff: (1) |dot(n_i, n_j)| ≥ cos(mergeAngleDeg), or cos(mergeWallAngleDeg) when both tilts > wallTiltDeg; (2) |signed_dist(centroid_j → plane_i)| ≤ mergeOffsetScale·distThreshold; (3) at least mergeMinSharedPts of plane j's members have a plane i member within their searchRadius; (4) union LS fit RMS ≤ max(RMS_i, RMS_j) + maxDegradation, and the same limit holds on the points each plane owned by itself, so that a small plane cannot disappear in the average of a large one. On accept, i absorbs j, tombstone j.",
       "params_used": ["merge_angle_deg", "merge_wall_angle_deg", "wall_tilt_deg", "merge_offset_scale", "merge_min_shared_pts", "max_degradation"]
     },
     {
@@ -57,6 +57,12 @@
       "id": "final-refit",
       "name": "Final per-plane LS refit",
       "description": "Plain LS on each alive plane's resolved owner set (no strip averaging — strip balance has been achieved through iter refits). Equation written into grm-plane-equations."
+    },
+    {
+      "id": "lost-sides",
+      "name": "Roof sides without a plane of their own",
+      "description": "Flat patches (>= 1.5 m2, >= 0.8 m wide, rms <= 5 cm, no wall, no ground points) among the unassigned points become extra seeds, appended after the input seeds, and all phases run once more. Nothing changes when there is no such patch.",
+      "params_used": ["findLostSides", "dist_threshold", "density", "wall_tilt_deg"]
     },
     {
       "id": "boundary-scan",
@@ -171,6 +177,13 @@
       "summary": "Minimum number of assigned kNN votes required before a coherence decision is taken."
     },
     {
+      "name": "findLostSides",
+      "type": "bool",
+      "default": true,
+      "summary": "Seed a plane from each flat patch of points nobody owns, then run the whole pass again.",
+      "rationale": "A larger roof that crosses a small side takes a band of its points and the rest stays unowned. See journal 2026-12-29-roof-sides-without-a-plane."
+    },
+    {
       "name": "upAxis",
       "type": "int32",
       "default": 2,
@@ -225,6 +238,10 @@
       "description": "Per-building F32 per-point density weight (Voronoi cell area π·d_k²/k) from v7-tile-signals. Wired 0c3e28a (2026-05-28); area-weights the iterative LS plane refit (v7-plane-fit). REQUIRED — the fit primitive aborts on NULL.",
       "array": true,
       "produced_by": "v7-tile-signals"
+    },
+    {
+      "name": "lidar-classifications",
+      "description": "U8 class per point. Ground points (2) never start a lost roof side. Optional."
     }
   ],
   "writes": [

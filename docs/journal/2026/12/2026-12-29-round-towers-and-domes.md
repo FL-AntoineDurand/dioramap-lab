@@ -40,6 +40,8 @@ or dome every slope points away from one vertical axis.
 | Before | 91.8 | 76.5 |
 | Now | 99.5 | 98.6 |
 
+`v7-grow-refit-merge` v14 was merged just after this. With it the first line is 92.9 and 76.6, the second the same.
+
 - The 33 standard houses: `round-tower` and `manor` get better (walls 84 to 99.5, 98 to 100), the
   other 31 are the same to the byte. 4 houses are new: `silo`, `cone-turret`, `dome-on-hall`, `church-apse`.
 - False alarms: none on 105 random houses, all 25 round towers among them found.
