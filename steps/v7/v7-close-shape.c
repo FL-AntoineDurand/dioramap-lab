@@ -260,7 +260,7 @@ static int emit_rings(rg_writer_t* w, const v7_cs_outputs_t* o, uint32_t section
 }
 
 static int close_building(const uint8_t* bytes, size_t len, const double c[3],
-                          const double* points, size_t n_points, blob_t* out) {
+                          const double* points, const int* planes_of, size_t n_points, blob_t* out) {
     static const uint32_t REPLACED[] = {
         RG_SECT_PLANES, RG_SECT_CORNERS, RG_SECT_EDGES, RG_SECT_POLYGON_PATHS, RG_SECT_POLYGON_HOLES,
         RG_SECT_PERIMETER_TAGS, RG_SECT_NEW_ADJACENCIES, RG_SECT_DOF_TAGS};
@@ -274,7 +274,7 @@ static int close_building(const uint8_t* bytes, size_t len, const double c[3],
     size_t tlv_len = 0;
     if (rg_reader_open(&r, bytes, len) != 0) goto done;
     if (parse_upstream(&r, c, &up) != 0) goto done;
-    if (v7_cs_compute(up.planes, up.n_planes, up.polygons, up.n_polygons, points, n_points, &o) != 0) goto done;
+    if (v7_cs_compute(up.planes, up.n_planes, up.polygons, up.n_polygons, points, planes_of, n_points, &o) != 0) goto done;
     if (rg_writer_passthrough_n(&w, &r, REPLACED, sizeof(REPLACED) / sizeof(REPLACED[0])) != 0) goto done;
     if (emit_planes(&w, &r, &o, c) != 0) goto done;
     if (emit_corners_and_edges(&w, &o, c) != 0) goto done;
@@ -294,7 +294,7 @@ done:
 
 static int v7_close_shape_exec(step_context_t* ctx) {
     const size_t n = step_array_len(ctx, "per-building-records");
-    if (step_array_len(ctx, "wall-detect-roof-graph") != n || step_array_len(ctx, "building-local-frames") != n) {
+    if (step_array_len(ctx, "grm-owner") != n || step_array_len(ctx, "wall-detect-roof-graph") != n || step_array_len(ctx, "building-local-frames") != n) {
         fprintf(stderr, "[v7-close-shape] count mismatch across per-bldg arrays\n");
         return -1;
     }
@@ -314,16 +314,23 @@ static int v7_close_shape_exec(step_context_t* ctx) {
             rc = blob_push(&out, NULL, 0);   // no model for this building
             continue;
         }
+        const uint8_t* owner_bytes = NULL;
+        size_t owner_len = 0;
+        const int16_t* owner = NULL;   // plane of each point
+        if (step_array_read_bytes(ctx, "grm-owner", i, &owner_bytes, &owner_len) == 0 && owner_len >= n_pts * sizeof(int16_t))
+            owner = (const int16_t*)(const void*)owner_bytes;
         size_t n_local = 0;
         double* local = (double*)safe_malloc_array(3 * (size_t)n_pts + 1, sizeof(double));
-        if (!local) { rc = -1; break; }
+        int* planes_of = (int*)safe_malloc_array((size_t)n_pts + 1, sizeof(int));
+        if (!local || !planes_of) { free(local); free(planes_of); rc = -1; break; }
         for (uint32_t k = 0; k < n_pts; k++) {
             if (gidx[k] >= n_positions) continue;
             for (int a = 0; a < 3; a++) local[3 * n_local + (size_t)a] = positions[3 * (size_t)gidx[k] + (size_t)a] - c[a];
-            n_local++;
+            planes_of[n_local++] = owner ? owner[k] : -1;
         }
-        rc = close_building(bytes, len, c, local, n_local, &out);
+        rc = close_building(bytes, len, c, local, planes_of, n_local, &out);
         free(local);
+        free(planes_of);
         if (rc != 0) fprintf(stderr, "[v7-close-shape] bldg %zu failed\n", i);
     }
     if (rc == 0) rc = emit_blob(ctx, "closed-roof-graph", &out);
@@ -337,6 +344,7 @@ static const step_read_t v7_close_shape_reads[] = {
     {.name = "lidar-positions"},
     {.name = "per-building-records",   .array = true},
     {.name = "building-local-frames",  .array = true},
+    {.name = "grm-owner",              .array = true},
     {.name = "wall-detect-roof-graph", .array = true},
 };
 
@@ -346,7 +354,7 @@ static const step_write_t v7_close_shape_writes[] = {
 
 const step_def_t v7_close_shape_def = {
     .name             = "v7-close-shape",
-    .version          = 4,  // v4: a wall that ends up as a line is dropped, and leaves no open edge
+    .version          = 5,  // v5: the laser points decide which roof goes where, not the outlines
     .reads            = v7_close_shape_reads,
     .n_reads          = sizeof(v7_close_shape_reads) / sizeof(v7_close_shape_reads[0]),
     .writes           = v7_close_shape_writes,

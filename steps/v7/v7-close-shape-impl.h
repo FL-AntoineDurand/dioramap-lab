@@ -75,19 +75,22 @@ typedef struct v7_cs_outputs {
 void v7_cs_outputs_free(v7_cs_outputs_t* o);
 
 // `points` are the laser points of the building (x,y,z triples), or NULL. They
-// tell an empty gap between two roofs from one that nobody saw.
+// tell an empty gap between two roofs from one that nobody saw. `planes_of` is
+// the id of the plane each point belongs to, or -1, and may be NULL: it decides
+// which roof goes where, the outlines only do so where no point is near.
 // Returns 0, or -1 when out of memory. No roof gives an empty shape.
 /*@
   requires \valid(out);
   requires n_planes   == 0 || \valid_read(planes + (0 .. n_planes - 1));
   requires n_points   == 0 || points == \null || \valid_read(points + (0 .. 3 * n_points - 1));
+  requires n_points   == 0 || planes_of == \null || \valid_read(planes_of + (0 .. n_points - 1));
   requires n_polygons == 0 || \valid_read(polygons + (0 .. n_polygons - 1));
   assigns *out;
   ensures \result == 0 || \result == -1;
 */
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
-                  const double* points, size_t n_points, v7_cs_outputs_t* out);
+                  const double* points, const int* planes_of, size_t n_points, v7_cs_outputs_t* out);
 
 #ifdef __cplusplus
 }

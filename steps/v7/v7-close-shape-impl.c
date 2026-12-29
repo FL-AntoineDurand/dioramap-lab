@@ -47,11 +47,13 @@
 #define FLAT_M          0.01   // a corner this close to the line between its neighbours is dropped
 #define ON_LINE_M       5e-4
 #define SEEN_BIN_M      0.25   // plan grid used to look up laser points
+#define SEEN_REACH_M    0.60   // laser points this close show which roof is here
 #define BELOW_ROOF_M    1.0    // a point this far below the roofs around shows that there is no roof
 #define UNSEEN_REACH_M  4.0    // widest gap between two outlines that can be a roof nobody saw
 #define UNSEEN_AXES     3      // of 8 directions across the gap, how many must meet a roof at both ends
 #define UNSEEN_WEIGHT   0.1    // vote for "nothing" where the laser saw nothing
 #define NOTHING         (-1)
+#define NO_POINT        SIZE_MAX
 
 typedef struct roof {
     const v7_cs_plane_t* plane;
@@ -78,6 +80,9 @@ typedef struct shape {
     v7_pc_line_t* lines; int n_lines, cap_lines;
     v7_pc_cells_t cells;
     double*  lowest;        // per plan bin: lowest laser point, or NULL without points
+    const double* points;   // laser points
+    size_t*  top_point;     // per plan bin: its highest laser point, or NO_POINT
+    int*     top_roof;      // per plan bin: the roof that point belongs to, or NOTHING
     int      bins[2];
     double   bin0[2];
     double*  unseen;        // per cell: area in a gap between roofs where the laser saw nothing
@@ -379,6 +384,17 @@ static bool past_wall(const shape_t* s, int roof, double x, double y) {
     return false;
 }
 
+// True just outside one of the walls of roof r.
+static bool outside_wall(const shape_t* s, int roof, double x, double y) {
+    for (int k = 0; k < s->n_walls; k++) {
+        const wall_t* w = &s->walls[k];
+        const double off = (x - w->ax) * w->nx + (y - w->ay) * w->ny;
+        const double t = (x - w->ax) * w->tx + (y - w->ay) * w->ty;
+        if (w->roof == roof && off > 0.0 && off < EAVE_MAX_M && t > -EAVE_MAX_M && t < w->len + EAVE_MAX_M) return true;
+    }
+    return false;
+}
+
 // True when some roof other than r starts within `reach` of a point, going (dx, dy).
 static bool roof_ahead(const shape_t* s, int r, double x, double y, double dx, double dy, double reach) {
     for (double t = reach; t > 0.0; t -= 0.1)
@@ -409,24 +425,63 @@ static double gap_to(const shape_t* s, int r, double x, double y, bool under_eav
     return best;
 }
 
-// Lowest laser point of every plan bin.
-static int bin_points(shape_t* s, const double* pts, size_t n_pts, const double lo[2], const double hi[2]) {
+// Lowest and highest laser point of every plan bin, and the roof of the highest one.
+static int bin_points(shape_t* s, const double* pts, const int* planes_of, size_t n_pts,
+                      const double lo[2], const double hi[2]) {
     if (!pts || !n_pts) return 0;
     for (int k = 0; k < 2; k++) {
         s->bin0[k] = lo[k];
         s->bins[k] = (int)((hi[k] - lo[k]) / SEEN_BIN_M) + 1;
     }
     const size_t n = (size_t)s->bins[0] * (size_t)s->bins[1];
+    s->points = pts;
     s->lowest = (double*)safe_malloc_array(n, sizeof(double));
-    if (!s->lowest) return -1;
-    for (size_t i = 0; i < n; i++) s->lowest[i] = INFINITY;
+    s->top_point = (size_t*)safe_malloc_array(n, sizeof(size_t));
+    s->top_roof = (int*)safe_malloc_array(n, sizeof(int));
+    if (!s->lowest || !s->top_point || !s->top_roof) return -1;
+    for (size_t i = 0; i < n; i++) {
+        s->lowest[i] = INFINITY;
+        s->top_point[i] = NO_POINT;
+        s->top_roof[i] = NOTHING;
+    }
     for (size_t i = 0; i < n_pts; i++) {
         const double fx = (pts[3 * i] - lo[0]) / SEEN_BIN_M, fy = (pts[3 * i + 1] - lo[1]) / SEEN_BIN_M;
         if (!(fx >= 0.0 && fy >= 0.0 && fx < s->bins[0] && fy < s->bins[1])) continue;
-        double* z = &s->lowest[(size_t)fy * (size_t)s->bins[0] + (size_t)fx];
-        *z = fmin(*z, pts[3 * i + 2]);
+        const size_t bin = (size_t)fy * (size_t)s->bins[0] + (size_t)fx;
+        s->lowest[bin] = fmin(s->lowest[bin], pts[3 * i + 2]);
+        if (s->top_point[bin] == NO_POINT || pts[3 * i + 2] > pts[3 * s->top_point[bin] + 2]) s->top_point[bin] = i;
     }
+    for (size_t i = 0; i < n && planes_of; i++)
+        for (int r = 0; r < s->n_roofs && s->top_point[i] != NO_POINT; r++)
+            if ((int64_t)s->roofs[r].plane->id == planes_of[s->top_point[i]]) { s->top_roof[i] = r; break; }
     return 0;
+}
+
+// The roof that most laser points around a plan spot belong to, the close ones
+// counting more. NOTHING when there is no point, or most are on something else.
+static int roof_seen(const shape_t* s, double x, double y) {
+    if (!s->top_roof) return NOTHING;
+    const int bx = (int)((x - s->bin0[0]) / SEEN_BIN_M), by = (int)((y - s->bin0[1]) / SEEN_BIN_M);
+    enum { AROUND = 3, MOST = (2 * AROUND + 1) * (2 * AROUND + 1) };   // bins within SEEN_REACH_M
+    int roofs[MOST], n = 0;
+    double weights[MOST];
+    for (int j = by - AROUND; j <= by + AROUND; j++)
+        for (int i = bx - AROUND; i <= bx + AROUND; i++) {
+            if (i < 0 || j < 0 || i >= s->bins[0] || j >= s->bins[1]) continue;
+            const size_t bin = (size_t)j * (size_t)s->bins[0] + (size_t)i;
+            if (s->top_point[bin] == NO_POINT) continue;
+            const double* p = s->points + 3 * s->top_point[bin];
+            const double weight = 1.0 - hypot(p[0] - x, p[1] - y) / SEEN_REACH_M;
+            if (weight <= 0.0) continue;
+            int k = 0;
+            while (k < n && roofs[k] != s->top_roof[bin]) k++;
+            if (k == n) { roofs[n] = s->top_roof[bin]; weights[n++] = 0.0; }
+            weights[k] += weight;
+        }
+    int best = -1;
+    for (int k = 0; k < n; k++)
+        if (best < 0 || weights[k] > weights[best]) best = k;
+    return best < 0 ? NOTHING : roofs[best];
 }
 
 // True in a gap between roof outlines where the laser saw nothing below the
@@ -496,6 +551,11 @@ static void vote_at(const shape_t* s, double x, double y, double weight, const v
         *v->unseen += weight;
         weight *= UNSEEN_WEIGHT;
     }
+    // The laser knows better than the outlines which roof is here. Points of an
+    // eave that lie outside its outline say nothing about what is under them.
+    const int seen = roof_seen(s, x, y);
+    if (seen != NOTHING && !past_wall(s, seen, x, y) &&
+        (top != NOTHING || covers(&s->roofs[seen], x, y) || !outside_wall(s, seen, x, y))) top = seen;
     v->body[top == NOTHING ? s->n_roofs : top] += weight;
 }
 
@@ -1920,7 +1980,7 @@ void v7_cs_outputs_free(v7_cs_outputs_t* o) {
 
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
-                  const double* points, size_t n_points, v7_cs_outputs_t* out) {
+                  const double* points, const int* planes_of, size_t n_points, v7_cs_outputs_t* out) {
     if (!out) return -1;
     memset(out, 0, sizeof(*out));
     if (!planes || !polygons || !n_planes || !n_polygons) return 0;
@@ -1959,7 +2019,7 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
     if (find_lines(&s) != 0 || v7_pc_init(&s.cells, lo[0], lo[1], hi[0], hi[1]) != 0) goto done;
     for (int i = 0; i < s.n_lines; i++)
         if (v7_pc_cut(&s.cells, s.lines[i]) != 0) goto done;
-    if (bin_points(&s, points, n_points, lo, hi) != 0) goto done;
+    if (bin_points(&s, points, planes_of, n_points, lo, hi) != 0) goto done;
     if (label_cells(&s) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
     if (smooth_labels(&s, edges, n_edges) != 0) goto done;
     if (fill_unseen(&s, edges, n_edges) != 0 || smooth_labels(&s, edges, n_edges) != 0) goto done;
@@ -1991,6 +2051,8 @@ done:
     free(s.walls);
     free(s.lines);
     free(s.lowest);
+    free(s.top_point);
+    free(s.top_roof);
     free(s.unseen);
     free(s.body);
     free(s.eave);
