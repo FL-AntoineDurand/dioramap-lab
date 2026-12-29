@@ -10,6 +10,11 @@ const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSIO
   '&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 const PDOK = 'https://service.pdok.nl';
 const BERLIN = 'https://gdi.berlin.de/services';
+const VLAANDEREN = 'https://geo.api.vlaanderen.be';
+// Transparent outside the region, so it can lie over the neighbours' maps.
+const flemishWmts = (service, layer) => `${VLAANDEREN}/${service}/wmts?SERVICE=WMTS&VERSION=1.0.0` +
+  `&REQUEST=GetTile&LAYER=${layer}&STYLE=&FORMAT=image/png&TILEMATRIXSET=GoogleMapsVL` +
+  '&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 // Transparent outside the city: jpeg-png8 answers JPEG where the tile is full.
 const berlinWms = (service, layer, format) => `${BERLIN}/wms/${service}?SERVICE=WMS&VERSION=1.3.0` +
   `&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&FORMAT=${format}&TRANSPARENT=true` +
@@ -90,6 +95,40 @@ export const COUNTRIES = {
         const m = /POINT\(([-\d.]+) ([-\d.]+)\)/.exec(d.centroide_ll ?? '');
         return m && { label: d.weergavenaam, lon: Number(m[1]), lat: Number(m[2]) };
       }).filter(Boolean),
+    }),
+  },
+
+  // Belgium: Flanders and Brussels, so far. The street map and the address
+  // search leave Brussels out.
+  be: {
+    center: [4.2, 51.05],
+    zoom: 8,
+    extent: [2.53, 50.67, 5.92, 51.51],
+    plan: {
+      type: 'raster',
+      tiles: [flemishWmts('GRB', 'grb_bsk')],
+      tileSize: 256,
+      minzoom: 8,
+      maxzoom: 21,
+      bounds: [2.53, 50.67, 5.92, 51.51],
+      attribution: '&copy; Digitaal Vlaanderen &mdash; GRB',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [flemishWmts('OMWRGBMRVL', 'omwrgbmrvl')],
+      tileSize: 256,
+      minzoom: 8,
+      maxzoom: 21,
+      bounds: [2.53, 50.67, 5.92, 51.51],
+      attribution: '&copy; Digitaal Vlaanderen &mdash; orthofoto',
+    },
+    geocode: (q, limit) => ({
+      url: `${VLAANDEREN}/geolocation/v4/Location?q=${encodeURIComponent(q)}&c=${limit}`,
+      parse: (json) => (json.LocationResult ?? []).map((r) => ({
+        label: r.FormattedAddress,
+        lon: r.Location.Lon_WGS84,
+        lat: r.Location.Lat_WGS84,
+      })),
     }),
   },
 

@@ -76,6 +76,12 @@
 - New shared drivers for the next countries: the tile index of the Open LiDAR Data archive (COPC
   copies of many national surveys) and terrain published as zipped text tiles. A provider can name
   the class of its noise points, which are then left out of the scene.
+- **Flanders and Brussels are covered** (`be-vlg`), from the open data of Digitaal Vlaanderen: the
+  2013-2015 survey (20 to 60 points per m²), photos of 2015, 1 m terrain, GRB buildings and
+  parcels. The location picker has them as `'be'`. Building outlines, parcels, street map and
+  address search are missing in Brussels, which publishes its own.
+- A provider can say that its colour and infrared photos are toned differently (`own_red`): the
+  vegetation index then reads both bands from the infrared photo. Other countries are unchanged.
 
 ## 0.2.0 (2026-11-25)
 

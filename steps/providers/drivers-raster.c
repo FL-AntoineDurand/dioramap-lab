@@ -2,6 +2,7 @@
 // Copyright 2026 Antoine Durand
 // Raster protocol drivers: WMS (JPEG, BIL) and WCS (GeoTIFF).
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,19 +113,11 @@ int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elev
     return finish_elevation(ctx, p, src, size_px, (float*)(void*)resp.body, out);
 }
 
-int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
-                       const double bbox[4], int size_px, const char* layer, float** out) {
-    if (!layer)
-        layer = src->layer;
-    char url[2048];
-    int n = snprintf(url, sizeof(url),
-                     "%s?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=%s"
-                     "&FORMAT=image/tiff&SUBSET=x(%.3f,%.3f)&SUBSET=y(%.3f,%.3f)"
-                     "&SCALESIZE=x(%d),y(%d)",
-                     src->url, layer, bbox[0], bbox[2], bbox[1], bbox[3], size_px, size_px);
-    if (n < 0 || (size_t)n >= sizeof(url))
-        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
-                         sizeof(url));
+// `n` is what snprintf returned for `url`, a buffer of `url_size` bytes.
+static int get_geotiff(step_context_t* ctx, const provider_elevation_t* src, const char* url, int n,
+                       size_t url_size, int size_px, const char* layer, float** out) {
+    if (n < 0 || (size_t)n >= url_size)
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes", url_size);
     fetch_response_t resp;
     if (get(ctx, url, src->label, layer, &resp) != 0)
         return -1;
@@ -140,5 +133,70 @@ int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_
         return rc;
     }
     free(resp.body);
+    *out = z;
+    return 0;
+}
+
+int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
+                       const double bbox[4], int size_px, const char* layer, float** out) {
+    if (!layer)
+        layer = src->layer;
+    char url[2048];
+    int n = snprintf(url, sizeof(url),
+                     "%s?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=%s"
+                     "&FORMAT=image/tiff&SUBSET=x(%.3f,%.3f)&SUBSET=y(%.3f,%.3f)"
+                     "&SCALESIZE=x(%d),y(%d)",
+                     src->url, layer, bbox[0], bbox[2], bbox[1], bbox[3], size_px, size_px);
+    float* z = NULL;
+    if (get_geotiff(ctx, src, url, n, sizeof(url), size_px, layer, &z) != 0)
+        return -1;
+    return finish_elevation(ctx, p, src, size_px, z, out);
+}
+
+int driver_wcs_1_0_geotiff(step_context_t* ctx, const provider_t* p,
+                           const provider_elevation_t* src, const double bbox[4], int size_px,
+                           const char* layer, float** out) {
+    if (!layer)
+        layer = src->layer;
+    // With cell_m: the model's own cells around the bbox, one more on each side.
+    double box[4] = {bbox[0], bbox[1], bbox[2], bbox[3]};
+    int side_px = size_px;
+    const double cell = src->cell_m;
+    if (cell > 0) {
+        box[0] = (floor(bbox[0] / cell) - 1) * cell;
+        box[1] = (floor(bbox[1] / cell) - 1) * cell;
+        side_px = (int)ceil(fmax(bbox[2] - box[0], bbox[3] - box[1]) / cell) + 1;
+        box[2] = box[0] + side_px * cell;
+        box[3] = box[1] + side_px * cell;
+        if (side_px > 4096)
+            return step_fail(ctx, V3_ERR_INVALID_INPUT,
+                             "%s: the area is %d cells wide, at most 4096", src->label, side_px);
+    }
+    char url[2048];
+    int n = snprintf(url, sizeof(url),
+                     "%s?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=%s"
+                     "&FORMAT=GeoTIFF&CRS=EPSG:%d&BBOX=%.3f,%.3f,%.3f,%.3f&WIDTH=%d&HEIGHT=%d",
+                     src->url, layer, p->epsg, box[0], box[1], box[2], box[3], side_px, side_px);
+    float* z = NULL;
+    if (get_geotiff(ctx, src, url, n, sizeof(url), side_px, layer, &z) != 0)
+        return -1;
+    if (cell > 0) {
+        raster_normalise_no_data(z, (size_t)side_px * (size_t)side_px);
+        float* fine = z;
+        z = malloc((size_t)size_px * (size_t)size_px * sizeof(float));
+        if (!z) {
+            free(fine);
+            return step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+        }
+        for (int r = 0; r < size_px; r++) {
+            const double y = bbox[3] - (bbox[3] - bbox[1]) * (r + 0.5) / size_px;
+            for (int c = 0; c < size_px; c++) {
+                const double x = bbox[0] + (bbox[2] - bbox[0]) * (c + 0.5) / size_px;
+                z[(size_t)r * (size_t)size_px + (size_t)c] =
+                    grid_sample(fine, box[0], box[1], cell, side_px, x, y);
+            }
+        }
+        free(fine);
+    }
     return finish_elevation(ctx, p, src, size_px, z, out);
 }

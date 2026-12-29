@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28) and Berlin (2026-12-29) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin and Flanders with Brussels (2026-12-29) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, the German state of Berlin the third.
+Netherlands (AHN) is the second, then come regions: Berlin and Flanders.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -31,9 +31,9 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c` | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `be-vlg.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
-| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
+| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF (2.0.1 and 1.0.0) |
 | `steps/providers/drivers-vector.c` | WFS GeoJSON, OGC API Features |
 | `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, or the shapefiles of the Open LiDAR Data archive (§12) |
 | `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
@@ -128,6 +128,13 @@ These produce, or would produce, a plausible but wrong scene, with no error.
   the ground; other surveys remove it. `noise_class` leaves it out at extraction.
 - **Buildings listed twice (done).** ALKIS lists parts of a building beside the building, and
   underground structures. `drop` rules filter features by property value.
+- **Reduced copies of a terrain model (done).** Asked for 4.7 m cells, the Flemish service returned
+  a plateau of 65 to 252 m in flat land; at the model's own 1 m the same place is right. With
+  `cell_m`, the WCS 1.0.0 driver reads the model's own cells and resamples them here.
+- **Photos toned apart (done).** The vegetation index takes red from the colour photo and infrared
+  from the infrared photo. In France, the Netherlands and Berlin the red of the two photos
+  agrees. In Flanders it does not (mean 114 against 133 in Antwerp), and roofs came out as trees.
+  With `own_red` both bands come from the infrared photo.
 - **Units and heights.** US state data can be in feet. A provider must deliver metres.
   Heights stay in the national vertical datum and are never compared across countries.
 
@@ -152,7 +159,7 @@ IGN keeps whole-tile download. Moving it over is a separate decision.
 
 ## 7. Apps
 
-- **Location picker:** `countries: ['fr', 'nl', 'de']` enables basemaps and address search per
+- **Location picker:** `countries: ['fr', 'nl', 'be', 'de']` enables basemaps and address search per
   country. The default remains France.
 - **Viewer SDK:** neutral error texts, credits from `scene-credits`.
 - **Lab UI:** its map covers all of them.
@@ -197,7 +204,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P4 | Range reads, used by `nl-ahn` | done |
 | P5 | Roof chain from an address (`v7-from-address.json`) | done: nine Dutch buildings run through, see below |
 | P6 | `de-be` (Berlin), archive tile index, text terrain tiles, noise class | done: seven places viewed or inspected, 15 of 17 buildings modelled |
-| P7 | Next countries, from the archive where possible (§12) | open |
+| P7 | `be-vlg` (Flanders, Brussels), WCS 1.0.0, vegetation index from the infrared photo alone | done: eight places inspected, four viewed; roofs at seven of eight addresses |
+| P8 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -280,12 +288,16 @@ index files:
 | Survey | Share of the territory | Density | What else is missing |
 |---|---|---|---|
 | Berlin 2025 | all | about 22 pts/m² | nothing: done |
+| Flanders and Brussels 2013–2015 | all | 19–65 pts/m² | buildings, parcels and addresses of Brussels: otherwise done |
+| Saxony 2015–2023 | all | about 7 pts/m² or more | nothing known |
+| Saarland 2025 | all | about 4 pts/m² | not checked |
 | Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | open infrared photos (§8) |
 | Slovenia | all | 22–49 pts/m² | its map services did not answer from our test machine |
 | Poland | about 60% of the area, all 18 cities checked | not measured | its map services reset connections from our test machine, but answer from an ordinary one; no key needed |
 | Denmark | all | not measured | photos need a token |
 | Wallonia | about half, Liège and Namur missing | not measured | the other half |
-| Luxembourg 2019, Spain, Saxony | not measured | Spain 5 pts/m² | not checked |
+| Luxembourg 2019 | all | not measured | its map services cut the connection from our test machine |
+| Spain | not measured | 5 pts/m² | no online infrared photos found |
 
 The archive is a third party. If it lags behind the source, an official COPC index can be
 listed first in the same descriptor.
@@ -306,3 +318,18 @@ cached.
 - Everything above ground is class 5, buildings included. The engine only relies on class 2.
 - The survey was flown in late 2025 and the photos in summer 2025.
 - One terraced building of 17 got no roof model, although it is fully scanned.
+
+**Belgium has no national source either.** Digitaal Vlaanderen covers Flanders, and its survey and
+photos include Brussels. Wallonia publishes its own data; the archive holds about half of it.
+
+**Checked in Flanders** (2026-12-29): Ghent, Bruges, Antwerp, Brussels, Ostend, a village, a canal lock
+and Voeren. A first scene takes 25 to 50 s.
+
+**Known limits in Flanders**
+
+- The survey is from 2013-2015. The photos of summer 2015 are used on purpose, although newer ones
+  exist, so that both show the same buildings and trees.
+- Brussels has no building outlines and no parcels: they come from its own services (UrbIS).
+- Class 1 holds buildings and trees alike.
+- In dense old towns the roof chain is slow: one block in Roeselare did not finish
+  in 15 minutes with a radius of 25 m, nor in 2 minutes with 15 m.

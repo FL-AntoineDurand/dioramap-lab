@@ -43,6 +43,11 @@ static void test_places(void) {
     expect_place(52.5200, 13.4050, "de-be", "Berlin");
     expect_place(52.4390, 13.2230, "de-be", "Berlin-Zehlendorf");
     expect_place(52.3906, 13.0645, NULL, "Potsdam, next to Berlin");
+    expect_place(51.0545, 3.7224, "be-vlg", "Ghent, inside the French rectangle");
+    expect_place(50.8467, 4.3525, "be-vlg", "Brussels");
+    expect_place(51.2320, 2.9130, "be-vlg", "Ostend");
+    expect_place(50.7570, 5.7800, "be-vlg", "Voeren, apart from the rest of Flanders");
+    expect_place(51.4420, 4.9290, "nl-ahn", "Baarle-Nassau");
     expect_place(53.5511, 9.9937, NULL, "Hamburg");
     expect_place(40.4168, -3.7038, NULL, "Madrid");
 }
@@ -81,7 +86,8 @@ static void test_enable(void) {
     check(strstr(err, "atlantis") != NULL, err);
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
-    check(strcmp(names, "France, Netherlands, Germany (Berlin)") == 0, names);
+    check(strcmp(names, "France, Netherlands, Germany (Berlin), Belgium (Flanders, Brussels)") == 0,
+          names);
 }
 
 static void test_location(void) {
