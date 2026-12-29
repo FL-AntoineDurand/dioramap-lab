@@ -355,7 +355,8 @@ static void test_random_input_is_closed(void) {
         const int open = open_edges();
         if (open) fprintf(stderr, "random case %d\n", k);
         CHECK(open == 0);
-        for (size_t f = 0; f < out.n_faces; f++) CHECK(out.faces[f].area_m2 > -1e-3);
+        // No face is a line, and each one has the normal of its outline.
+        for (size_t f = 0; f < out.n_faces; f++) CHECK(out.faces[f].area_m2 > 1e-9);
     }
 }
 
