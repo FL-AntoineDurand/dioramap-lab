@@ -151,7 +151,7 @@
  },
  "patchy-roof": {
   "roof": 99.6,
-  "wall": 93.6,
+  "wall": 93.5,
   "crossing_m": 0.0,
   "jags": 0
  },
@@ -168,10 +168,10 @@
   "jags": 6
  },
  "hip-wings": {
-  "roof": 98.3,
-  "wall": 82.4,
+  "roof": 99.5,
+  "wall": 89.9,
   "crossing_m": 0.0,
-  "jags": 7
+  "jags": 10
  },
  "round-tower": {
   "roof": 95.8,

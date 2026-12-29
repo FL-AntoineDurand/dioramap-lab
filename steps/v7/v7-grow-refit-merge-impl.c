@@ -19,6 +19,14 @@
 #define V7_PI 3.14159265358979323846
 #endif
 
+// Roof sides without a plane of their own (see v7_grm_compute).
+#define LOST_START_RADIUS_M 1.0     // a patch starts from the points this near
+#define LOST_START_PTS      6u
+#define LOST_MAX_RMS_M      0.05    // flatter than this, or it is no roof
+#define LOST_MIN_AREA_M2    1.5     // points / density
+#define LOST_MIN_WIDTH_M    0.8     // not the band along an eave or a ridge
+#define LOST_MAX_SEEDS      32
+
 void v7_grm_params_default(v7_grm_params_t* p) {
     p->dist_threshold       = 0.12;
     p->max_degradation      = 0.04;
@@ -37,6 +45,8 @@ void v7_grm_params_default(v7_grm_params_t* p) {
     p->coherence_min_votes  = 3;
     p->redundancy_tau       = 0.5;      // dissolve planes a neighbour fits ~as well
     p->redundancy_far       = 1.0;
+    p->find_lost_sides      = true;
+    p->ground               = NULL;
     p->up_axis              = 1;        // bench frame
 }
 
@@ -245,6 +255,22 @@ static int radius_search_grow(const kd_tree_t* tree, const double q[3], double R
     }
 }
 
+// Does the merged plane fit the points this plane owned, not just the average
+// over both? A small roof side disappears in the average of a large roof.
+static bool fits_own_points(const double* positions, const v7_plane_fit_t* merged,
+                            const claim_set_t* claims, const int32_t* best_owner,
+                            int32_t plane, double max_rms) {
+    double sum = 0;
+    size_t n = 0;
+    for (size_t k = 0; k < claims->n_members; k++) {
+        const uint32_t gi = claims->members[k];
+        if (!claim_has(claims, gi) || best_owner[gi] != plane) continue;
+        const double s = signed_dist(merged->normal, merged->d, positions + (size_t)gi * 3);
+        sum += s * s; n++;
+    }
+    return n < 3 || sqrt(sum / (double)n) <= max_rms;
+}
+
 static double tilt_deg(const double n[3], int up_axis) {
     double v = abs_d(n[up_axis]);
     if (v > 1.0) v = 1.0;
@@ -396,9 +422,9 @@ fail:
     return -1;
 }
 
-// ─── Main compute ──
+// ─── One pass: grow, refit and merge from a given set of seeds ──
 
-int v7_grm_compute(const double* positions,
+static int grm_pass(const double* positions,
                    const float*  point_weights,
                    const uint16_t* psids,
                    size_t n_pts,
@@ -759,7 +785,11 @@ int v7_grm_compute(const double* positions,
                 const double ufit_grms = geom_rms_plane(positions, ufit.normal, ufit.d, uarr, un);
                 const double rms_limit_m = (plane_rms[i] > plane_rms[j] ? plane_rms[i] : plane_rms[j])
                                          + max_degradation;
-                if (ufit_grms > rms_limit_m) { free(uarr); continue; }
+                if (ufit_grms > rms_limit_m
+                    || !fits_own_points(positions, &ufit, &claims[i], best_owner, (int32_t)i, plane_rms[i] + max_degradation)
+                    || !fits_own_points(positions, &ufit, &claims[j], best_owner, (int32_t)j, plane_rms[j] + max_degradation)) {
+                    free(uarr); continue;
+                }
 
                 // Accept. Merge j → i.
                 const size_t before = claims[i].n_active;
@@ -1090,4 +1120,137 @@ oom_state:
 oom:
     v7_grm_outputs_free(out);
     return -1;
+}
+
+// ─── Roof sides without a plane of their own ──
+//
+// A side can stay without a seed: the plane of a larger roof that crosses it
+// takes a band of its points, and the rest belongs to nobody. So look for flat
+// patches among the points nobody owns. Each one becomes a seed.
+
+typedef struct patch {
+    uint32_t* idx;              // owned
+    uint32_t  n;
+    v7_plane_fit_t fit;
+} patch_t;
+
+// Unowned points within `dist` of the plane, connected to `start`. Writes them
+// to `queue` and returns how many. `seen` is scratch, left all zero.
+static int grow_patch(const double* positions, const float* weights, const kd_tree_t* tree,
+                      const v7_grm_params_t* p, const uint8_t* unowned, uint32_t start,
+                      const v7_plane_fit_t* fit, uint8_t* seen, uint32_t* queue,
+                      kd_neighbor_t** nbrs, int* cap, uint32_t* out_n) {
+    const double inv_sqrt_density = 1.0 / sqrt(p->density);
+    uint32_t n = 0;
+    int rc = 0;
+    queue[n++] = start; seen[start] = 1;
+    for (uint32_t head = 0; head < n && rc == 0; head++) {
+        double q[3]; query_pt(positions, queue[head], q);
+        const double R = search_radius(weights, queue[head], p->search_radius_scale,
+                                       p->search_radius_max, inv_sqrt_density);
+        int found = 0;
+        rc = radius_search_grow(tree, q, R, nbrs, cap, &found);
+        for (int k = 0; rc == 0 && k < found && k < *cap; k++) {
+            const uint32_t nb = (uint32_t)(*nbrs)[k].idx;
+            if (seen[nb] || !unowned[nb]) continue;
+            if (abs_d(signed_dist(fit->normal, fit->d, positions + (size_t)nb * 3)) > p->dist_threshold) continue;
+            seen[nb] = 1; queue[n++] = nb;
+        }
+    }
+    for (uint32_t i = 0; i < n; i++) seen[queue[i]] = 0;
+    *out_n = n;
+    return rc;
+}
+
+// The largest flat patch of unowned points. best->n stays 0 when there is none.
+static int find_patch(const double* positions, const float* weights, size_t n_pts,
+                      const uint32_t* pool, size_t n_pool, const kd_tree_t* tree,
+                      const v7_grm_params_t* p, const uint8_t* unowned, patch_t* best) {
+    const double min_pts = LOST_MIN_AREA_M2 * p->density;
+    uint8_t*  seen  = (uint8_t*)calloc(n_pts, 1);
+    uint8_t*  tried = (uint8_t*)calloc(n_pts, 1);
+    uint32_t* queue = (uint32_t*)safe_malloc_array(n_pts, sizeof(uint32_t));
+    int cap = 64, rc = 0;
+    kd_neighbor_t* nbrs = (kd_neighbor_t*)malloc((size_t)cap * sizeof(kd_neighbor_t));
+    if (!seen || !tried || !queue || !nbrs) rc = -1;
+    for (size_t i = 0; rc == 0 && i < n_pool; i++) {
+        const uint32_t gi = pool[i];
+        if (!unowned[gi] || tried[gi]) continue;
+        double q[3]; query_pt(positions, gi, q);
+        int found = 0;
+        if (radius_search_grow(tree, q, LOST_START_RADIUS_M, &nbrs, &cap, &found) != 0) { rc = -1; break; }
+        uint32_t n = 0;
+        for (int k = 0; k < found && k < cap; k++) {
+            if (unowned[nbrs[k].idx]) queue[n++] = (uint32_t)nbrs[k].idx;
+        }
+        v7_plane_fit_t fit;
+        if (n < LOST_START_PTS
+            || v7_plane_fit_lsq(positions, v7_fit_weights(weights), queue, n, p->up_axis, &fit) != 0
+            || fit.rms > LOST_MAX_RMS_M) continue;
+        bool ok = true;
+        for (int round = 0; ok && round < 2; round++) {
+            if (grow_patch(positions, weights, tree, p, unowned, gi, &fit, seen, queue, &nbrs, &cap, &n) != 0) { rc = -1; break; }
+            ok = n >= 3 && v7_plane_fit_lsq(positions, v7_fit_weights(weights), queue, n, p->up_axis, &fit) == 0;
+        }
+        if (rc != 0) break;
+        if (!ok) continue;
+        for (uint32_t k = 0; k < n; k++) tried[queue[k]] = 1;
+        if ((double)n < min_pts || n <= best->n || fit.rms > LOST_MAX_RMS_M
+            || tilt_deg(fit.normal, p->up_axis) > p->wall_tilt_deg
+            || sqrt(12.0 * fit.eigenvalues[1]) < LOST_MIN_WIDTH_M) continue;
+        uint32_t* idx = (uint32_t*)safe_realloc_array(best->idx, n, sizeof(uint32_t));
+        if (!idx) { rc = -1; break; }
+        memcpy(idx, queue, n * sizeof(uint32_t));
+        best->idx = idx; best->n = n; best->fit = fit;
+    }
+    free(seen); free(tried); free(queue); free(nbrs);
+    return rc;
+}
+
+int v7_grm_compute(const double* positions,
+                   const float*  point_weights,
+                   const uint16_t* psids,
+                   size_t n_pts,
+                   const uint32_t* pool_indices, size_t n_pool,
+                   const kd_tree_t* tree,
+                   const v7_grm_input_seed_t* seeds, size_t n_seeds,
+                   const v7_grm_params_t* params,
+                   v7_grm_outputs_t* out) {
+    int rc = grm_pass(positions, point_weights, psids, n_pts, pool_indices, n_pool, tree,
+                      seeds, n_seeds, params, out);
+    if (rc != 0 || !params->find_lost_sides || n_seeds == 0 || n_pool == 0) return rc;
+
+    uint8_t* unowned = (uint8_t*)calloc(n_pts, 1);
+    v7_grm_input_seed_t* all = (v7_grm_input_seed_t*)
+        safe_calloc_array(n_seeds + LOST_MAX_SEEDS, sizeof(v7_grm_input_seed_t));
+    uint32_t* owned_idx[LOST_MAX_SEEDS] = {0};
+    size_t n_lost = 0;
+    if (!unowned || !all) rc = -1;
+    for (size_t i = 0; rc == 0 && i < n_pool; i++) {
+        const uint32_t gi = pool_indices[i];
+        unowned[gi] = out->owner[gi] < 0 && !(params->ground && params->ground[gi]);
+    }
+    while (rc == 0 && n_lost < LOST_MAX_SEEDS) {
+        patch_t best = {0};
+        rc = find_patch(positions, point_weights, n_pts, pool_indices, n_pool, tree, params, unowned, &best);
+        if (rc != 0 || best.n == 0) { free(best.idx); break; }
+        for (uint32_t k = 0; k < best.n; k++) unowned[best.idx[k]] = 0;
+        v7_grm_input_seed_t* s = &all[n_seeds + n_lost];
+        memcpy(s->normal, best.fit.normal, sizeof(s->normal));
+        s->d = best.fit.d;
+        s->seed_indices = best.idx; s->n_seeds = best.n;
+        s->seed_tilt = tilt_deg(best.fit.normal, params->up_axis);
+        owned_idx[n_lost++] = best.idx;
+    }
+    if (rc == 0 && n_lost > 0) {
+        memcpy(all, seeds, n_seeds * sizeof(*seeds));
+        v7_grm_outputs_free(out);
+        rc = grm_pass(positions, point_weights, psids, n_pts, pool_indices, n_pool, tree,
+                      all, n_seeds + n_lost, params, out);
+        if (rc == 0) log_pushf(out, "grow-refit-merge: %zu lost roof sides found, second pass", n_lost);
+    }
+    for (size_t i = 0; i < n_lost; i++) free(owned_idx[i]);
+    free(all); free(unowned);
+    if (rc != 0) v7_grm_outputs_free(out);
+    return rc;
 }
