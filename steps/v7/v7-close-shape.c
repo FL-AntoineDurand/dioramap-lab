@@ -346,7 +346,7 @@ static const step_write_t v7_close_shape_writes[] = {
 
 const step_def_t v7_close_shape_def = {
     .name             = "v7-close-shape",
-    .version          = 2,  // v2: gaps between roofs where the laser saw nothing are filled
+    .version          = 3,  // v3: short jogs in the outlines are straightened
     .reads            = v7_close_shape_reads,
     .n_reads          = sizeof(v7_close_shape_reads) / sizeof(v7_close_shape_reads[0]),
     .writes           = v7_close_shape_writes,
