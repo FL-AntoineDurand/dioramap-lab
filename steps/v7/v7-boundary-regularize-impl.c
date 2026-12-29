@@ -225,6 +225,192 @@ static double pt_edge_dist_uv(double pu, double pv,
     return isfinite(min_d) ? min_d : 0.0;
 }
 
+// ── Coverage misfit (WSD) of one plane's polygon ─────────────────
+//
+// Σ w·dist over the plane's own points left OUTSIDE the polygon, plus the
+// foreign points wrongly INSIDE it. The descent asks for it hundreds of
+// thousands of times, and nearly always for a polygon it has just seen, or
+// for one that differs from it in one or two corners. Three shortcuts, none
+// of which changes the value, down to the last bit:
+//   - same polygon as last time: same answer;
+//   - a polygon met in an earlier round (one move is accepted per round, so
+//     most polygons are as they were): the answer is looked up by a 128-bit
+//     fingerprint of the corners;
+//   - only a few corners differ: the part of the parity and of the smallest
+//     distance that comes from the other edges is kept for each point.
+#define MAX_POLY_VERTS 256
+#define WSD_MAX_MOVING 4
+
+typedef struct {
+    uint32_t     n;                      // corners of the last polygon; 0: none yet
+    double       u[MAX_POLY_VERTS], v[MAX_POLY_VERTS];
+    double       value;                  // its WSD
+    bool         have_still;
+    bool         moving[MAX_POLY_VERTS]; // corners the still part leaves out
+    // Per point (own points, then foreign points):
+    double*      still_dist;             // smallest distance to the still edges; < 0: not computed
+    uint64_t*    still_odd;              // ray crossings with the still edges, odd (1) or even (0)
+    uint64_t*    odd;                    // scratch: with all edges
+} wsd_last_t;
+
+typedef struct { uint64_t k0, k1; double value; } wsd_memo_t;
+#define WSD_MEMO_SIZE 32768u             // power of two
+
+typedef struct {
+    const double *own_u, *own_v, *own_w;
+    size_t        n_own;
+    const double *near_u, *near_v, *near_w;
+    size_t        n_near;                // 0 for walls: foreign points do not count
+} wsd_points_t;
+
+// Flips odd[k] for every point whose ray crosses edge i-j (the same test as
+// point_in_poly_uv, one edge at a time). Written without a branch, so that the
+// compiler can treat several points at once; a level edge divides by zero,
+// but then no point is `between`.
+static void flip_crossed_uv(uint64_t* restrict odd, const double* restrict pu, const double* restrict pv, size_t n,
+                            double ui, double vi, double uj, double vj) {
+    const double du = uj - ui, dv = vj - vi;
+    for (size_t k = 0; k < n; k++) {
+        uint64_t between = (uint64_t)(vi > pv[k]) ^ (uint64_t)(vj > pv[k]);
+        uint64_t left    = (uint64_t)(pu[k] < du * (pv[k] - vi) / dv + ui);
+        odd[k] ^= between & left;
+    }
+}
+
+static void flip_crossed_by_edges(uint64_t* odd, const wsd_points_t* p, const double* U, const double* V, uint32_t n,
+                                  const uint32_t* edges, uint32_t n_edges) {
+    for (uint32_t e = 0; e < n_edges; e++) {
+        uint32_t j = edges[e], i = (j + 1) % n;
+        if (V[i] == V[j]) continue;
+        flip_crossed_uv(odd, p->own_u, p->own_v, p->n_own, U[i], V[i], U[j], V[j]);
+        flip_crossed_uv(odd + p->n_own, p->near_u, p->near_v, p->n_near, U[i], V[i], U[j], V[j]);
+    }
+}
+
+// Smallest distance from a point to the listed edges (edge k = corner k → k+1).
+static double pt_some_edges_dist_uv(double pu, double pv, const double* U, const double* V, uint32_t n,
+                                    const uint32_t* edges, uint32_t n_edges) {
+    double min_d = INFINITY;
+    for (uint32_t q = 0; q < n_edges; q++) {
+        uint32_t k = edges[q], k1 = (k + 1) % n;
+        double eu = U[k1] - U[k], ev = V[k1] - V[k];
+        double len2 = eu*eu + ev*ev;
+        if (len2 < 1e-12) continue;
+        double t = ((pu - U[k]) * eu + (pv - V[k]) * ev) / len2;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        double dx = pu - (U[k] + t*eu), dy = pv - (V[k] + t*ev);
+        double d = sqrt(dx*dx + dy*dy);
+        if (d < min_d) min_d = d;
+    }
+    return min_d;
+}
+
+static double wsd_from_scratch(const wsd_points_t* p, const double* U, const double* V, uint32_t n) {
+    double sum = 0.0;
+    for (size_t k = 0; k < p->n_own; k++) {
+        if (point_in_poly_uv(p->own_u[k], p->own_v[k], U, V, n)) continue;
+        double w = p->own_w ? p->own_w[k] : 1.0;
+        if (w > 0) sum += w * pt_edge_dist_uv(p->own_u[k], p->own_v[k], U, V, n);
+    }
+    for (size_t k = 0; k < p->n_near; k++) {
+        if (!point_in_poly_uv(p->near_u[k], p->near_v[k], U, V, n)) continue;
+        double w = p->near_w ? p->near_w[k] : 1.0;
+        if (w > 0) sum += w * pt_edge_dist_uv(p->near_u[k], p->near_v[k], U, V, n);
+    }
+    return sum;
+}
+
+// WSD when only the edges in `mov` changed since the still part was made.
+static double wsd_from_still(const wsd_points_t* p, const double* U, const double* V, uint32_t n,
+                             wsd_last_t* last, const uint32_t* mov, uint32_t n_mov,
+                             const uint32_t* rest, uint32_t n_rest) {
+    const size_t n_pts = p->n_own + p->n_near;
+    memcpy(last->odd, last->still_odd, n_pts * sizeof(uint64_t));
+    flip_crossed_by_edges(last->odd, p, U, V, n, mov, n_mov);
+    double sum = 0.0;
+    for (size_t k = 0; k < n_pts; k++) {
+        bool own = k < p->n_own;
+        if ((last->odd[k] != 0) == own) continue;
+        size_t q  = own ? k : k - p->n_own;
+        double pu = own ? p->own_u[q] : p->near_u[q];
+        double pv = own ? p->own_v[q] : p->near_v[q];
+        const double* ws = own ? p->own_w : p->near_w;
+        double w = ws ? ws[q] : 1.0;
+        if (w <= 0) continue;
+        if (last->still_dist[k] < 0) last->still_dist[k] = pt_some_edges_dist_uv(pu, pv, U, V, n, rest, n_rest);
+        double d = pt_some_edges_dist_uv(pu, pv, U, V, n, mov, n_mov);
+        if (last->still_dist[k] < d) d = last->still_dist[k];
+        sum += w * (isfinite(d) ? d : 0.0);
+    }
+    return sum;
+}
+
+static void wsd_fingerprint(size_t plane, const double* U, const double* V, uint32_t n, uint64_t key[2]) {
+    uint64_t a = 0x9E3779B97F4A7C15ull ^ (uint64_t)plane, b = 0xC2B2AE3D27D4EB4Full + n;
+    for (uint32_t k = 0; k < 2 * n; k++) {
+        uint64_t x;
+        memcpy(&x, k < n ? &U[k] : &V[k - n], sizeof x);
+        a = (a ^ x) * 0xFF51AFD7ED558CCDull; a ^= a >> 32;
+        b = (b + x) * 0xC4CEB9FE1A85EC53ull; b ^= b >> 29;
+    }
+    key[0] = a; key[1] = b | 1u;         // never the empty slot's 0
+}
+
+// `memo` may be NULL (positions drawn at random never come back).
+static double wsd_eval(size_t plane, const wsd_points_t* p, wsd_last_t* last, wsd_memo_t* memo,
+                       const double* U, const double* V, uint32_t n) {
+    if (p->n_own + p->n_near == 0) return 0.0;
+    if (!last->odd) return wsd_from_scratch(p, U, V, n);
+
+    bool     differs[MAX_POLY_VERTS];
+    uint32_t n_differs = 0;
+    bool     still_ok  = last->n == n && last->have_still;
+    if (last->n == n) {
+        for (uint32_t k = 0; k < n; k++) {
+            differs[k] = U[k] != last->u[k] || V[k] != last->v[k];
+            if (!differs[k]) continue;
+            n_differs++;
+            if (!last->moving[k]) still_ok = false;
+        }
+        if (n_differs == 0) return last->value;
+    }
+
+    uint64_t    key[2] = { 0, 0 };
+    wsd_memo_t* slot   = NULL;
+    if (memo) {
+        wsd_fingerprint(plane, U, V, n, key);
+        slot = &memo[key[0] & (WSD_MEMO_SIZE - 1u)];
+        if (slot->k0 == key[0] && slot->k1 == key[1]) return slot->value;
+    }
+
+    double value;
+    if (still_ok || (last->n == n && n_differs <= WSD_MAX_MOVING)) {
+        if (!still_ok) memcpy(last->moving, differs, n * sizeof(differs[0]));
+        uint32_t mov[MAX_POLY_VERTS], rest[MAX_POLY_VERTS], n_mov = 0, n_rest = 0;
+        for (uint32_t k = 0; k < n; k++) {
+            if (last->moving[k] || last->moving[(k + 1) % n]) mov[n_mov++] = k;
+            else rest[n_rest++] = k;
+        }
+        if (!still_ok) {
+            const size_t n_pts = p->n_own + p->n_near;
+            memset(last->still_odd, 0, n_pts * sizeof(uint64_t));
+            flip_crossed_by_edges(last->still_odd, p, U, V, n, rest, n_rest);
+            for (size_t k = 0; k < n_pts; k++) last->still_dist[k] = -1.0;
+            last->have_still = true;
+        }
+        value = wsd_from_still(p, U, V, n, last, mov, n_mov, rest, n_rest);
+    } else {
+        last->have_still = false;
+        value = wsd_from_scratch(p, U, V, n);
+    }
+    last->n = n;
+    memcpy(last->u, U, n * sizeof(double));
+    memcpy(last->v, V, n * sizeof(double));
+    last->value = value;
+    if (slot) { slot->k0 = key[0]; slot->k1 = key[1]; slot->value = value; }
+    return value;
+}
+
 // Like pt_edge_dist_uv but also returns the index of the NEAREST polygon edge
 // (segment k = vertex k → k+1) and the foot parameter t∈[0,1] along it. The
 // realizing-edge attribution is the core of the per-edge fit-misfit metric
@@ -659,12 +845,17 @@ static inline uint32_t planes_of_n(size_t ci, const v7_br_input_corner_t* corner
 }
 
 // Does corner `ci` belong to plane id `pid`? (derived from the canonical paths)
+// Looks only at the paths of that plane: asked for every pair of corners near
+// a ridge after every move, a full planes_of() scan is what a large building
+// spends its time on.
 static inline bool corner_has_plane(size_t ci, uint32_t pid,
                                     const v7_br_input_corner_t* corners_in,
                                     const poly_t* polys, size_t n_polygon_paths) {
-    uint32_t scratch[PLANES_OF_SCRATCH];
-    uint32_t n = planes_of(ci, corners_in, polys, n_polygon_paths, scratch, PLANES_OF_SCRATCH);
-    for (uint32_t i = 0; i < n; i++) if (scratch[i] == pid) return true;
+    uint32_t id = corners_in[ci].id;
+    for (size_t pi = 0; pi < n_polygon_paths; pi++) {
+        if (polys[pi].plane_id != pid || polys[pi].n < 3) continue;
+        for (uint32_t k = 0; k < polys[pi].n; k++) if (polys[pi].ids[k] == id) return true;
+    }
     return false;
 }
 
@@ -672,12 +863,11 @@ static inline bool corner_has_plane(size_t ci, uint32_t pid,
 static inline bool corners_share_plane(size_t a, size_t b,
                                        const v7_br_input_corner_t* corners_in,
                                        const poly_t* polys, size_t n_polygon_paths) {
-    uint32_t sa[PLANES_OF_SCRATCH], sb[PLANES_OF_SCRATCH];
+    uint32_t sa[PLANES_OF_SCRATCH];
     uint32_t na = planes_of(a, corners_in, polys, n_polygon_paths, sa, PLANES_OF_SCRATCH);
-    uint32_t nb = planes_of(b, corners_in, polys, n_polygon_paths, sb, PLANES_OF_SCRATCH);
+    if (na > PLANES_OF_SCRATCH) na = PLANES_OF_SCRATCH;
     for (uint32_t i = 0; i < na; i++)
-        for (uint32_t j = 0; j < nb; j++)
-            if (sa[i] == sb[j]) return true;
+        if (corner_has_plane(b, sa[i], corners_in, polys, n_polygon_paths)) return true;
     return false;
 }
 
@@ -881,6 +1071,13 @@ static double nearest_canonical_target_deg(double angle_deg, const double* targe
 // pair*Cost functions exactly (same closed-form eigenvalue derivations).
 
 // Horizontal-coplanar: variance of 4 y-coords / 4 → saturated.
+// The pair terms count only below R7_ACTIVE_THRESH. Whatever the cost shape, a
+// squared residual of R7_FAR two_sigma_sq or more is above it (the gaussian
+// crosses 0.95 at 5.99), so a far pair is told apart before the exp, sqrt and
+// acos that would give its exact cost. Most pairs of a large building are far.
+#define R7_ACTIVE_THRESH 0.95
+#define R7_FAR           6.1
+
 static inline double pair_hcop_cost(const double pa[3], const double pb[3],
                                       const double pc[3], const double pd[3],
                                       double two_sigma_sq, int shape) {
@@ -888,6 +1085,7 @@ static inline double pair_hcop_cost(const double pa[3], const double pb[3],
     double d1 = pa[1] - mean, d2 = pb[1] - mean;
     double d3 = pc[1] - mean, d4 = pd[1] - mean;
     double var_sum = d1*d1 + d2*d2 + d3*d3 + d4*d4;
+    if (var_sum * 0.25 >= R7_FAR * two_sigma_sq) return 1.0;
     return saturate(var_sum * 0.25, two_sigma_sq, shape);
 }
 
@@ -906,6 +1104,9 @@ static inline double pair_vcop_cost(const double pa[3], const double pb[3],
     double trace = sxx + szz;
     double det   = sxx * szz - sxz * sxz;
     double disc  = trace * trace - 4.0 * det;
+    // far: (trace - root) / 8 >= R7_FAR two_sigma_sq, without the root
+    double far   = trace - 8.0 * R7_FAR * two_sigma_sq;
+    if (far > 0 && far * far >= disc) return 1.0;
     double root  = disc > 0 ? sqrt(disc) : 0.0;
     double sum_perp_sq = (trace - root) * 0.5;
     return saturate(sum_perp_sq * 0.25, two_sigma_sq, shape);
@@ -937,6 +1138,9 @@ static inline double pair_collinear_cost(const double pa[3], const double pb[3],
     double q = trace / 3.0;
     double a = sxx - q, b = syy - q, c = szz - q;
     double p_sq = (a*a + b*b + c*c + 2.0*(sxy*sxy + sxz*sxz + syz*syz)) / 6.0;
+    // far: the residual trace - lambda_max is at least 2 (q - p)
+    double far = q - 2.0 * R7_FAR * two_sigma_sq;
+    if (far > 0 && far * far >= p_sq) return 1.0;
     double lambda_max;
     if (p_sq < 1e-18) {
         lambda_max = q;  // triple eigenvalue
@@ -973,8 +1177,6 @@ typedef struct pairwise_edge {
 //
 // `incident_mark` is a caller-owned bool[] sized n_pw; the helper sets
 // it to true for incident edges, scans pairs, then resets to false.
-#define R7_ACTIVE_THRESH 0.95
-
 static double pairwise_cost_for_corner(
     const corner_state_t* cs,
     const pairwise_edge_t* pw, uint32_t n_pw,
@@ -1116,6 +1318,9 @@ int v7_br_compute(
     }
 
     id_map_t plane_map = {0}, corner_map = {0};
+    wsd_points_t* wsd_pts  = NULL;   // per plane: the points WSD looks at
+    wsd_last_t*   wsd_last = NULL;   // per plane: the last polygon scored
+    wsd_memo_t*   wsd_memo = NULL;   // polygons scored in earlier rounds
     // #25 corner-insertion growth scaffold: corner-parallel arrays are sized to
     // n_cap so the op can mint new corners; corners_in is rebound to an over-sized
     // MUTABLE copy (the 84 reads stay unchanged). corners_owned is freed once, at
@@ -1865,7 +2070,6 @@ inner_oom:
     // corner positions we're optimising; corner ids are fixed.
 
     // Re-project polygon for plane pi → out arrays polyU/polyV (caller-owned).
-    #define MAX_POLY_VERTS 256
     double polyU[MAX_POLY_VERTS], polyV[MAX_POLY_VERTS];
 
     // Compute per-plane WSD given current corner positions.
@@ -1895,6 +2099,30 @@ inner_oom:
     traj_t* traj = (traj_t*)safe_calloc_array(n_cap, sizeof(traj_t));
     if (!traj) goto r1_oom;
 
+    // Shortcuts of WSD_EVAL (see wsd_eval).
+    wsd_pts  = (wsd_points_t*)safe_calloc_array(n_planes ? n_planes : 1, sizeof(*wsd_pts));
+    wsd_last = (wsd_last_t*)  safe_calloc_array(n_planes ? n_planes : 1, sizeof(*wsd_last));
+    wsd_memo = (wsd_memo_t*)  safe_calloc_array(WSD_MEMO_SIZE, sizeof(*wsd_memo));
+    if (!wsd_pts || !wsd_last || !wsd_memo) { rc = -1; goto r1_traj_oom; }
+    for (size_t pi = 0; pi < n_planes; pi++) {
+        if (!pc[pi].have) continue;
+        wsd_pts[pi] = (wsd_points_t){
+            .own_u  = pc[pi].own_u,  .own_v  = pc[pi].own_v,  .own_w  = pc[pi].own_w,  .n_own  = pc[pi].n_owner,
+            .near_u = pc[pi].near_u, .near_v = pc[pi].near_v, .near_w = pc[pi].near_w,
+            .n_near = pc[pi].is_wall ? 0 : pc[pi].n_nearby,
+        };
+        size_t n_pts = wsd_pts[pi].n_own + wsd_pts[pi].n_near;
+        if (n_pts == 0) continue;
+        wsd_last[pi].still_dist = (double*)  safe_malloc_array(n_pts, sizeof(double));
+        wsd_last[pi].still_odd  = (uint64_t*)safe_malloc_array(n_pts, sizeof(uint64_t));
+        wsd_last[pi].odd        = (uint64_t*)safe_malloc_array(n_pts, sizeof(uint64_t));
+        if (!wsd_last[pi].still_dist || !wsd_last[pi].still_odd || !wsd_last[pi].odd) { rc = -1; goto r1_traj_oom; }
+    }
+    bool   wsd_memo_on = true;
+    // TOTAL_COST stops adding terms once the sum reaches this: every term is
+    // >= 0, so the candidate has already lost.
+    double cost_limit  = INFINITY;
+
     // Inline WSD evaluator.
     #define WSD_EVAL(plane_idx, out_dist)                                                       \
         do {                                                                                    \
@@ -1904,35 +2132,18 @@ inner_oom:
             }                                                                                   \
             (out_dist) = 0.0;                                                                   \
             if (pl && pl->n >= 3 && pl->n <= MAX_POLY_VERTS && pc[plane_idx].have) {            \
+                bool _wok = true;                                                               \
                 for (uint32_t k = 0; k < pl->n; k++) {                                          \
                     uint32_t ci_k = id_lk(&corner_map, pl->ids[k]);                             \
-                    if (ci_k == UINT32_MAX) { (out_dist) = 0; break; }                          \
+                    if (ci_k == UINT32_MAX) { _wok = false; break; }                            \
                     project_uv(&pc[plane_idx].basis,                                            \
                                 cs[ci_k].point[0], cs[ci_k].point[1], cs[ci_k].point[2],         \
                                 &polyU[k], &polyV[k]);                                          \
                 }                                                                               \
-                /* owner-out */                                                                  \
-                for (size_t kk = 0; kk < pc[plane_idx].n_owner; kk++) {                          \
-                    if (point_in_poly_uv(pc[plane_idx].own_u[kk], pc[plane_idx].own_v[kk],      \
-                                          polyU, polyV, pl->n)) continue;                       \
-                    double w = pc[plane_idx].own_w ? pc[plane_idx].own_w[kk] : 1.0;             \
-                    if (w <= 0) continue;                                                       \
-                    (out_dist) += w * pt_edge_dist_uv(pc[plane_idx].own_u[kk],                  \
-                                                       pc[plane_idx].own_v[kk],                 \
-                                                       polyU, polyV, pl->n);                    \
-                }                                                                               \
-                /* foreign-in (skip walls) */                                                    \
-                if (!pc[plane_idx].is_wall) {                                                    \
-                    for (size_t kk = 0; kk < pc[plane_idx].n_nearby; kk++) {                     \
-                        if (!point_in_poly_uv(pc[plane_idx].near_u[kk], pc[plane_idx].near_v[kk], \
-                                                polyU, polyV, pl->n)) continue;                  \
-                        double w = pc[plane_idx].near_w ? pc[plane_idx].near_w[kk] : 1.0;        \
-                        if (w <= 0) continue;                                                   \
-                        (out_dist) += w * pt_edge_dist_uv(pc[plane_idx].near_u[kk],             \
-                                                          pc[plane_idx].near_v[kk],             \
-                                                          polyU, polyV, pl->n);                 \
-                    }                                                                            \
-                }                                                                                \
+                if (_wok) (out_dist) = wsd_eval(plane_idx, &wsd_pts[plane_idx],                 \
+                                                &wsd_last[plane_idx],                           \
+                                                wsd_memo_on ? wsd_memo : NULL,                  \
+                                                polyU, polyV, pl->n);                           \
             }                                                                                   \
         } while (0)
 
@@ -2200,6 +2411,7 @@ inner_oom:
                 }                                                                               \
                 (out_cost) += br_lambda_support * _sup_sum;                                      \
             }                                                                                   \
+            if ((out_cost) < cost_limit) {                                                       \
             double ac, nac, hc;                                                                  \
             if (params->use_angle_cost)            { uint64_t _t0=0; if (br_prof_on) BR_NOW(_t0); ANGLE_COST(ci_eval, c_pt, ac);   (out_cost) += params->lambda_angle * ac; BR_ACCUM(br_m_angle, _t0); } \
             if (params->use_neighbor_angle_cost)   { uint64_t _t0=0; if (br_prof_on) BR_NOW(_t0); NEIGHBOR_ANGLE_COST(ci_eval, c_pt, nac); (out_cost) += params->lambda_neighbor_angle * nac; BR_ACCUM(br_m_nbr_angle, _t0); } \
@@ -2218,7 +2430,7 @@ inner_oom:
                 (out_cost) += params->lambda_horiz_coplanar * _v;                   \
                 BR_ACCUM(br_m_hcop, _t0);                                            \
             }                                                                       \
-            if (params->use_vert_coplanar_cost) {                                   \
+            if (params->use_vert_coplanar_cost && (out_cost) < cost_limit) {        \
                 uint64_t _t0=0; if (br_prof_on) BR_NOW(_t0);                        \
                 double _sigma_sq = params->vert_coplanar_sigma_m * params->vert_coplanar_sigma_m; \
                 double _v = pairwise_cost_for_corner(cs, pw_edges, (uint32_t)n_pw, \
@@ -2228,7 +2440,7 @@ inner_oom:
                 (out_cost) += params->lambda_vert_coplanar * _v;                    \
                 BR_ACCUM(br_m_vcop, _t0);                                            \
             }                                                                       \
-            if (params->use_collinear_cost) {                                       \
+            if (params->use_collinear_cost && (out_cost) < cost_limit) {            \
                 uint64_t _t0=0; if (br_prof_on) BR_NOW(_t0);                        \
                 double _sigma_sq = params->collinear_sigma_m * params->collinear_sigma_m; \
                 double _v = pairwise_cost_for_corner(cs, pw_edges, (uint32_t)n_pw, \
@@ -2237,6 +2449,7 @@ inner_oom:
                     2.0 * _sigma_sq, params->cost_shape);                           \
                 (out_cost) += params->lambda_collinear * _v;                        \
                 BR_ACCUM(br_m_collin, _t0);                                          \
+            }                                                                       \
             }                                                                       \
             cs[ci_eval].point[0] = saved[0]; cs[ci_eval].point[1] = saved[1]; cs[ci_eval].point[2] = saved[2];\
             BR_ACCUM(br_p_R1_score, _br_t_score_start);                              \
@@ -2253,9 +2466,11 @@ inner_oom:
     // shape.
     #define EVAL_CAND(cand)                                                                     \
         do {                                                                                    \
+            cost_limit = best_cost;                                                             \
             double _ec_cost; TOTAL_COST(ci, (cand), _ec_cost);                                   \
+            cost_limit = INFINITY;                                                              \
             bool _ec_veto = false;                                                              \
-            if (br_compact_gate) {                                                              \
+            if (br_compact_gate && _ec_cost < best_cost - 1e-9) {                                                            \
                 double _ec_sv[3] = { cs[ci].point[0], cs[ci].point[1], cs[ci].point[2] };        \
                 cs[ci].point[0]=(cand)[0]; cs[ci].point[1]=(cand)[1]; cs[ci].point[2]=(cand)[2]; \
                 GATE_VETO_NOW(_ec_veto);                                                         \
@@ -2606,18 +2821,15 @@ inner_oom:
                     /* scan A-side corner, then nearest valid B-side corner */                        \
                     for (size_t _cA = 0; _cA < n_corners && !(_mc_fired); _cA++) {                     \
                         if (!cs[_cA].alive) continue;                                                 \
-                        if (!corner_has_plane(_cA, _A, corners_in, polys, n_polygon_paths)) continue; \
                         double _tA, _perpA;                                                           \
                         ridge_proj(cs[_cA].point, rg[_ri].rp, rg[_ri].rd, &_tA, &_perpA);             \
                         if (_perpA*_perpA > _cop2) continue;                                          \
                         if (_tA < 0 || _tA > rg[_ri].tmax) continue;                                  \
+                        if (!corner_has_plane(_cA, _A, corners_in, polys, n_polygon_paths)) continue; \
                         uint32_t _bestB = UINT32_MAX; double _bestd2 = _md2;                          \
                         double _bestPerpB = 0, _besttB = 0;                                           \
                         for (size_t _cB = 0; _cB < n_corners; _cB++) {                                 \
                             if (_cB == _cA || !cs[_cB].alive) continue;                                \
-                            if (!corner_has_plane(_cB, _B, corners_in, polys, n_polygon_paths)) continue; \
-                            /* strictly cross-plane: must NOT already share any plane with cA */       \
-                            if (corners_share_plane(_cA, _cB, corners_in, polys, n_polygon_paths)) continue; \
                             double _tB, _perpB;                                                        \
                             ridge_proj(cs[_cB].point, rg[_ri].rp, rg[_ri].rd, &_tB, &_perpB);          \
                             if (_perpB*_perpB > _cop2) continue;                                       \
@@ -2626,8 +2838,13 @@ inner_oom:
                             double _dy = cs[_cA].point[1] - cs[_cB].point[1];                          \
                             double _dz = cs[_cA].point[2] - cs[_cB].point[2];                          \
                             double _d2 = _dx*_dx + _dy*_dy + _dz*_dz;                                  \
-                            if (_d2 < _bestd2) { _bestd2 = _d2; _bestB = (uint32_t)_cB;                \
-                                                 _bestPerpB = _perpB; _besttB = _tB; }                 \
+                            if (_d2 >= _bestd2) continue;                                              \
+                            /* near enough: only now ask who owns it (the slow question) */            \
+                            if (!corner_has_plane(_cB, _B, corners_in, polys, n_polygon_paths)) continue; \
+                            /* strictly cross-plane: must NOT already share any plane with cA */       \
+                            if (corners_share_plane(_cA, _cB, corners_in, polys, n_polygon_paths)) continue; \
+                            _bestd2 = _d2; _bestB = (uint32_t)_cB;                                     \
+                            _bestPerpB = _perpB; _besttB = _tB;                                        \
                         }                                                                              \
                         if (_bestB == UINT32_MAX) continue;                                            \
                         /* tie-break (dof asc, plane-count desc, id asc) — same as R.2;  */            \
@@ -2940,14 +3157,15 @@ inner_oom:
                         if (oci == chase_ci || !cs[oci].alive) continue;                            \
                         /* Only on held planes (no contexts) → not ours to merge. */                \
                         if (out->stats.n_planes_held > 0 && corner_ctx_n[oci] == 0) continue;       \
-                        /* Share a plane? (path-derived membership) */                              \
-                        if (!corners_share_plane(chase_ci, oci, corners_in, polys, n_polygon_paths)) \
-                            continue;                                                               \
                         double dx = cs[chase_ci].point[0] - cs[oci].point[0];                       \
                         double dy = cs[chase_ci].point[1] - cs[oci].point[1];                       \
                         double dz = cs[chase_ci].point[2] - cs[oci].point[2];                       \
                         double d2 = dx*dx + dy*dy + dz*dz;                                           \
-                        if (d2 < best_d2) { best_d2 = d2; best_other = (uint32_t)oci; }              \
+                        if (d2 >= best_d2) continue;                                                \
+                        /* Share a plane? (path-derived membership) */                              \
+                        if (!corners_share_plane(chase_ci, oci, corners_in, polys, n_polygon_paths)) \
+                            continue;                                                               \
+                        best_d2 = d2; best_other = (uint32_t)oci;                                   \
                     }                                                                               \
                     if (best_other != UINT32_MAX) {                                                 \
                         /* Score = (dof, -nplanes, id) — lower wins. */                             \
@@ -3522,6 +3740,7 @@ inner_oom:
                 // OTHER slide path — id=136 drifts here — so it needs the same veto.
                 uint32_t _g_pl[32]; double _g_w[32], _g_c[32]; uint32_t _g_n = 0;
                 if (br_compact_gate) { GATE_ADD_PLANES(a_ci); GATE_ADD_PLANES(b_ci); }
+                wsd_memo_on = false;
                 for (int32_t js = 0; js < params->joint_samples_per_edge; js++) {
                     double da[3], db[3];
                     RANDOM_DOF_OFFSET(cs[a_ci], da);
@@ -3537,17 +3756,25 @@ inner_oom:
                         if (cs[b_ci].dof == 1) clamp_dof1_slide(&cs[b_ci], rg, n_ridges, cs[b_ci].point);
                     }
                     double pca, pcb;
+                    // 1e-6: room for rounding, so that no winner is cut short.
+                    const double limit = base - best_imp + 1e-6;
+                    cost_limit = limit;
                     TOTAL_COST(a_ci, cs[a_ci].point, pca);
+                    if (pca >= limit) { cost_limit = INFINITY; continue; }
+                    cost_limit = limit - pca;
                     TOTAL_COST(b_ci, cs[b_ci].point, pcb);
+                    cost_limit = INFINITY;
+                    double imp = base - (pca + pcb);
+                    if (imp <= best_imp) continue;
                     bool _j_veto = false;
                     if (br_compact_gate) GATE_VETO_NOW(_j_veto);  // both endpoints at candidate now
-                    double imp = base - (pca + pcb);
                     if (!_j_veto && imp > best_imp) {
                         best_imp = imp;
                         memcpy(best_pa, cs[a_ci].point, 24);
                         memcpy(best_pb, cs[b_ci].point, 24);
                     }
                 }
+                wsd_memo_on = true;
                 cs[a_ci].point[0] = saved_a[0]; cs[a_ci].point[1] = saved_a[1]; cs[a_ci].point[2] = saved_a[2];
                 cs[b_ci].point[0] = saved_b[0]; cs[b_ci].point[1] = saved_b[1]; cs[b_ci].point[2] = saved_b[2];
                 if (best_imp > 1e-9) {
@@ -4256,6 +4483,10 @@ r1_traj_oom:
     free(traj);
 r1_ctx_oom:
 r1_oom:
+    if (wsd_last) for (size_t pi = 0; pi < n_planes; pi++) {
+        free(wsd_last[pi].still_dist); free(wsd_last[pi].still_odd); free(wsd_last[pi].odd);
+    }
+    free(wsd_last); free(wsd_pts); free(wsd_memo);
     for (size_t ci = 0; ci < n_corners; ci++) free(corner_ctx_indices[ci]);
     free(corner_ctx_indices); free(corner_ctx_n); free(corner_ctx_cap);
     free(ctxs);

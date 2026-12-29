@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Old, dense blocks no longer take minutes** (`v7-boundary-regularize`): the clean-up of the outlines
+  skips work that cannot change its answer, and gives the same result to the byte. A block in Roeselare
+  goes from 53 to 10 seconds.
 - **Houses in a row no longer run over their neighbours** (`extract-buildings` v6): a laser point
   outside a footprint goes to the nearest building only. On 48 new synthetic houses in rows, roofs go
   from 52 to 97 and walls from 34 to 90. The wall that two houses share has no overhang

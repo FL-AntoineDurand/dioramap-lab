@@ -1,10 +1,10 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 210,
+  "total": 211,
   "categoryCounts": {
     "benchmark": 11,
     "bugfix": 24,
-    "development": 79,
+    "development": 80,
     "experiment": 10,
     "design": 16,
     "finding": 25,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 171,
+    "concluded": 172,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,7 +25,7 @@
     "export": 2,
     "real-data": 4,
     "large-buildings": 1,
-    "v7": 53,
+    "v7": 54,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
@@ -54,7 +54,7 @@
     "overhang": 4,
     "watertight": 3,
     "ablation": 2,
-    "regularize": 1,
+    "regularize": 2,
     "classify": 2,
     "boundary-regularize": 14,
     "boundary-classify": 3,
@@ -511,7 +511,10 @@
     "pvgis": 1,
     "feasibility": 1,
     "outline": 1,
-    "terraced-houses": 3
+    "terraced-houses": 3,
+    "performance": 1,
+    "dense-blocks": 1,
+    "belgium": 1
   },
   "milestones": [
     {
@@ -620,6 +623,25 @@
         "2026-12-29-lod2-benchmark-files"
       ],
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
+    },
+    {
+      "id": "2026-12-29-old-dense-blocks-finish",
+      "date": "2026-12-29",
+      "title": "Old, dense blocks — the outline clean-up finishes, with the same result",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "performance",
+        "dense-blocks",
+        "belgium",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-each-point-to-its-nearest-building"
+      ],
+      "path": "2026/12/2026-12-29-old-dense-blocks-finish.md"
     },
     {
       "id": "2026-12-29-shared-walls-have-no-overhang",
