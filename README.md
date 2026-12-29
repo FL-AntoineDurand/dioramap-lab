@@ -13,15 +13,15 @@
 
 **Dioramap Lab** is a C engine and browser lab for turning **open aerial LiDAR point
 clouds** into **3D building models (LoD2 roof reconstruction)** and **3D scenes of real
-places** you can embed in any web page. Give it an address in France or the
-Netherlands: it downloads the
+places** you can embed in any web page. Give it an address in France, the
+Netherlands or Berlin: it downloads the
 **COPC** LiDAR tiles, orthophotos, elevation and cadastre on demand, co-registers them,
 classifies ground and vegetation, removes shadows from the photo, and streams the scene
 to a three.js viewer over WebSocket. Give it a building: it segments the **roof
 planes**, builds the roof topology and outlines, regularizes them and detects walls.
 
-It covers **France** (IGN LiDAR HD) and the **Netherlands** (AHN). Each country is one
-descriptor behind a common [provider layer](docs/plan/PLAN-PROVIDERS.md); more are on the
+It covers **France** (IGN LiDAR HD), the **Netherlands** (AHN) and, in **Germany**, the
+city of **Berlin**. Each country, or German state, is one descriptor behind a common [provider layer](docs/plan/PLAN-PROVIDERS.md); more are on the
 [roadmap](#roadmap).
 
 > **Status: research release (v0.1).** Maintained on a best-effort basis. APIs and
@@ -207,7 +207,7 @@ Tested on Ubuntu 24.04 and 26.04. The browser apps need **Node.js 20+** (Ubuntu 
 
 ```bash
 sudo apt-get install -y build-essential cmake ninja-build pkg-config nodejs npm \
-  libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev libjansson-dev \
+  libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev zlib1g-dev libjansson-dev \
   libsqlite3-dev libssl-dev libxxhash-dev libwebp-dev python3-websockets
 
 git clone https://github.com/FL-AntoineDurand/dioramap-lab.git && cd dioramap-lab
@@ -225,14 +225,14 @@ on re-runs thanks to the cache):
   --produce model-score-postwall,closed-roof-graph --output-dir out/
 ```
 
-**Stream a 3D scene of any French or Dutch address into the lab UI:**
+**Stream a 3D scene of any French, Dutch or Berlin address into the lab UI:**
 
 ```bash
 ./build/dioramap-processor serve --pipelines-dir pipelines/smoke   # ws://127.0.0.1:7801
 cd apps/lab-ui && npm ci && npm run dev                      # http://127.0.0.1:5181
 ```
 
-`--providers fr-ign` (or `nl-ahn`, or both) limits the server to some countries; the
+`--providers fr-ign` (or `nl-ahn`, `de-be`, or a comma-separated list) limits the server to some countries; the
 default is all of them.
 
 The server listens on `127.0.0.1` with no authentication by default. To expose it,

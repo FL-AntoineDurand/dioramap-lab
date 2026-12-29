@@ -6,6 +6,8 @@
 // Protocol drivers: how to talk to a kind of service. Descriptors point to
 // these; see provider.h for the contract of each source.
 
+#include <jansson.h>
+
 #include "provider.h"
 
 // WMS 1.3.0 GetMap, image/jpeg.
@@ -22,12 +24,22 @@ int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elev
 int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                        const double bbox[4], int size_px, const char* layer, float** out);
 
-// WFS 2.0.0 GetFeature, GeoJSON output, passed through.
+// Shared tail of the elevation drivers: no-data and holes. Owns `z`.
+int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
+                     int size_px, float* z, float** out);
+
+// Text files "x y z" in zip archives, one per square tile of a regular grid.
+// Resampled here (bilinear). A tile the agency does not publish is a hole.
+int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
+                     const double bbox[4], int size_px, const char* layer, float** out);
+
+// WFS 2.0.0 GetFeature, GeoJSON output. Passed through untouched when the
+// source has no drop rule.
 int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                        const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
 
 // OGC API Features: `url` is the collection's /items endpoint. Follows "next"
-// links and drops features by status.
+// links and applies the drop rules.
 int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                         const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
 
@@ -40,6 +52,31 @@ int driver_wfs_tile_index(step_context_t* ctx, const provider_t* p, const provid
 // the scene, and never mixes two of them. Tiles are read by byte range.
 int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
+
+// True when one of the source's drop rules matches.
+bool vector_is_dropped(const provider_vector_t* src, json_t* feature);
+
+// COPC copies in the Open LiDAR Data archive (https://github.com/flai-ai/
+// open-lidar-data), which holds surveys of many countries in one layout. Same
+// choice between generations as above. `file_property` is "fname".
+int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                              const provider_location_t* loc, char*** items, size_t* n);
+
+// Polygons of a shapefile whose bounds touch the bbox, in file order. `*hits`
+// is malloc'ed. Returns -1 when the bytes are not a polygon shapefile.
+typedef struct shapefile_hit {
+    uint32_t row;
+    double bounds[4];
+} shapefile_hit_t;
+int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefile_hit_t** hits,
+                   size_t* n);
+
+// Where a text field is in a dBASE file, from the first bytes of the file.
+typedef struct dbf_field {
+    uint32_t n_rows, first_row, row_len; // rows start at first_row + i * row_len
+    uint32_t offset, width;              // inside a row
+} dbf_field_t;
+int dbf_find_field(const uint8_t* dbf, size_t len, const char* name, dbf_field_t* out);
 
 // Tiles of one parsed index that intersect the bbox, as copc-tile-urls
 // elements sorted by name, and the share of the bbox they cover (0..1).

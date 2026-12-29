@@ -6,12 +6,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "v3/lazperf.h"
+
 #include "provider.h"
 
 // To add a country: write its descriptor file, then list it here.
 static const provider_t* const g_providers[] = {
     &provider_fr_ign,
     &provider_nl_ahn,
+    &provider_de_be,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
@@ -152,6 +155,11 @@ int provider_read_location(step_context_t* ctx, provider_location_t* out) {
     if (provider_parse_location(bytes, len, out, err, sizeof(err)) != 0)
         return step_fail(ctx, V3_ERR_INTERNAL, "%s", err);
     return 0;
+}
+
+// noise_class as the drop_class of laz_extract_*.
+int provider_drop_class(const provider_t* p) {
+    return p && p->noise_class ? p->noise_class : LAZ_DROP_NONE;
 }
 
 void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n) {

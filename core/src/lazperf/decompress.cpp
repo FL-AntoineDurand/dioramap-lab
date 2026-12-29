@@ -63,11 +63,12 @@ std::unique_ptr<std::streambuf> open_tile(const uint8_t* bytes, size_t len) {
     return std::make_unique<MembufStreambuf>(reinterpret_cast<const char*>(bytes), len);
 }
 
-// Call fn(point) for every point of the tile inside the disc, in a fixed
+// Call fn(point) for every point of the tile inside the disc whose class is not
+// drop_class, in a fixed
 // order: callers that extract different columns in separate passes rely on it.
 template <typename Fn>
 void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[4], double cx,
-                            double cy, double radius, Fn fn) {
+                            double cy, double radius, int drop_class, Fn fn) {
     std::unique_ptr<std::streambuf> buf = open_tile(bytes, len);
     std::istream stream(buf.get());
     copc::Reader reader(&stream);
@@ -78,6 +79,8 @@ void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[
         const double dx = pt->X() - cx;
         const double dy = pt->Y() - cy;
         if (dx * dx + dy * dy > r2)
+            continue;
+        if (pt->Classification() == drop_class)
             continue;
         fn(*pt);
     }
@@ -137,14 +140,14 @@ static int ensure_capacity(laz_pointbuf_t* pb, size_t needed) {
 extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                                           const double bbox_l93[4], double disc_cx,
                                           double disc_cy, double disc_r, int max_depth,
-                                          laz_pointbuf_t* out) {
+                                          int drop_class, laz_pointbuf_t* out) {
     if (!bytes || !bbox_l93 || !out)
         return -1;
     (void)max_depth; // copc-lib's GetPointsWithinBox walks the octree
                      // at full depth by default; we can add a
                      // resolution cutoff later if needed.
     try {
-        for_each_point_in_disc(bytes, len, bbox_l93, disc_cx, disc_cy, disc_r,
+        for_each_point_in_disc(bytes, len, bbox_l93, disc_cx, disc_cy, disc_r, drop_class,
                                [out](const auto& pt) {
                                    size_t i = out->n_points;
                                    if (ensure_capacity(out, i + 1) != 0)
@@ -199,12 +202,12 @@ static bool grow(laz_attrbuf_t* ab) {
 
 extern "C" int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len,
                                                 const double bbox[4], double disc_cx,
-                                                double disc_cy, double disc_r,
+                                                double disc_cy, double disc_r, int drop_class,
                                                 laz_attrbuf_t* out) {
     if (!bytes || !bbox || !out)
         return -1;
     try {
-        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, [out](const auto& pt) {
+        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, drop_class, [out](const auto& pt) {
             if (out->n_points == out->cap_points && !grow(out))
                 throw std::bad_alloc();
             const size_t i = out->n_points++;

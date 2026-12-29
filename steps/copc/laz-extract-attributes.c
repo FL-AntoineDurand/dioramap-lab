@@ -41,7 +41,8 @@ static int exec_fn(step_context_t* ctx) {
             break;
         }
         if (laz_extract_attributes_from_tile(h.bytes, h.len, loc.bbox, loc.center[0], loc.center[1],
-                                             loc.radius_m, &ab) != 0)
+                                             loc.radius_m, provider_drop_class(loc.provider),
+                                             &ab) != 0)
             rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
                            "cannot decode LiDAR tile %zu of %zu (%zu bytes) as COPC/LAZ", i + 1,
                            n_tiles, h.len);

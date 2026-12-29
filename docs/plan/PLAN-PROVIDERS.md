@@ -1,10 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France and the Netherlands implemented (2026-12-28). Milestones in §9.
+**Status:** France, the Netherlands (2026-12-28) and Berlin (2026-12-29) implemented.
+Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second.
+Netherlands (AHN) is the second, the German state of Berlin the third.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -30,11 +31,12 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c` | one descriptor per country |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c` | WFS GeoJSON, OGC API Features |
-| `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, or whole GeoJSON files |
+| `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, or the shapefiles of the Open LiDAR Data archive (§12) |
+| `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
 | `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
 | `core/src/coords/` | WGS84 to and from any EPSG code |
@@ -50,6 +52,7 @@ The steps kept their names, parameters and outputs.
    Zipped LAS and plain LAZ need a reader first (P6).
 2. Write `steps/providers/<cc>-<survey>.c`: EPSG code, outline, sources, class map,
    credits. Add it to `registry.c` and `core/CMakeLists.txt`.
+   Look first in the Open LiDAR Data archive (§12): a COPC copy may exist.
 3. If a service speaks a protocol no driver covers, add a driver, not a special case.
 4. Extend `core/tests/providers_test.c` (selection inside, outside and at the border).
 5. Add the country to the picker's `countries.js` and to `DATA-LICENSE.md`.
@@ -121,6 +124,10 @@ These produce, or would produce, a plausible but wrong scene, with no error.
   Netherlands uses 26 for bridges and similar structures, and Wallonia uses 1 for
   above-ground points. Each descriptor has a class map to ASPRS, applied on
   extraction.
+- **Noise points (done).** Berlin keeps noise as class 7, up to 70 m above and 120 m below
+  the ground; other surveys remove it. `noise_class` leaves it out at extraction.
+- **Buildings listed twice (done).** ALKIS lists parts of a building beside the building, and
+  underground structures. `drop` rules filter features by property value.
 - **Units and heights.** US state data can be in feet. A provider must deliver metres.
   Heights stay in the national vertical datum and are never compared across countries.
 
@@ -145,10 +152,10 @@ IGN keeps whole-tile download. Moving it over is a separate decision.
 
 ## 7. Apps
 
-- **Location picker:** `countries: ['fr', 'nl']` enables basemaps and address search per
+- **Location picker:** `countries: ['fr', 'nl', 'de']` enables basemaps and address search per
   country. The default remains France.
 - **Viewer SDK:** neutral error texts, credits from `scene-credits`.
-- **Lab UI:** its map covers both countries.
+- **Lab UI:** its map covers all of them.
 
 ## 8. Countries compared
 
@@ -189,7 +196,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P3 | `nl-ahn` | done: canal houses, suburb, farm, dunes and high-rise viewed in a browser |
 | P4 | Range reads, used by `nl-ahn` | done |
 | P5 | Roof chain from an address (`v7-from-address.json`) | done: nine Dutch buildings run through, see below |
-| P6 | Next country, with plain LAZ and zipped LAS support | open, needs its own plan |
+| P6 | `de-be` (Berlin), archive tile index, text terrain tiles, noise class | done: seven places viewed or inspected, 15 of 17 buildings modelled |
+| P7 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -259,3 +267,42 @@ in St. Gallen, are zipped LAS. The 2024 sheets in St. Gallen are COPC.
 13. [EuroSDR publication 78, February 2026](https://www.eurosdr.net/sites/default/files/uploaded_files/pub78_pointclouddialects_2026-02.pdf): survey of national point clouds
 14. [AHN and Beeldmateriaal download portal](https://basisdata.nl/hwh-portal/download/index.html)
 15. [First part of AHN6 available](https://www.ahn.nl/eerste-deel-ahn-6-beschikbaar)
+
+## 12. After the Netherlands: the archive, Germany, and what blocks others
+
+**Open LiDAR Data** ([registry](https://registry.opendata.aws/open-lidar-data/)) is a public
+bucket run by Flai with COPC copies of many national surveys, each with a shapefile that
+indexes its tiles. It removes the need for a LAZ or LAS reader, for countries whose copy
+is complete. `driver_archive_tile_index` reads that index: the shapes whole, cached for a day, and
+from the attribute table only the rows it needs. Coverage measured on 2026-12-29 from the
+index files:
+
+| Survey | Share of the territory | Density | What else is missing |
+|---|---|---|---|
+| Berlin 2025 | all | about 22 pts/m² | nothing: done |
+| Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | open infrared photos (§8) |
+| Slovenia | all | 22–49 pts/m² | its map services did not answer from our test machine |
+| Poland | about 60% of the area, all 18 cities checked | not measured | its map services reset connections from our test machine, but answer from an ordinary one; no key needed |
+| Denmark | all | not measured | photos need a token |
+| Wallonia | about half, Liège and Namur missing | not measured | the other half |
+| Luxembourg 2019, Spain, Saxony | not measured | Spain 5 pts/m² | not checked |
+
+The archive is a third party. If it lags behind the source, an official COPC index can be
+listed first in the same descriptor.
+
+**Germany has no national source.** Each state publishes its own data, formats and licence, so each
+is its own provider (`de-be`, later `de-sn`…). Berlin came first because every layer the engine uses is
+open and answered: RGB and infrared true orthophotos (WMS), 1 m terrain, ALKIS buildings and
+parcels (WFS), addresses. All in EPSG:25833.
+
+**Checked in Berlin** (2026-12-29): the cathedral, the towers of Potsdamer Platz, a villa suburb,
+a lake, Tempelhof field, Karl-Marx-Allee and a forest at the state border. A first scene takes 20 to
+40 s. The terrain comes in 2 km tiles of about 17 MB, which is most of that time; the decoded tile is
+cached.
+
+**Known limits in Berlin**
+
+- The photos stop at the state border, so the surroundings of a scene near it are white there.
+- Everything above ground is class 5, buildings included. The engine only relies on class 2.
+- The survey was flown in late 2025 and the photos in summer 2025.
+- One terraced building of 17 got no roof model, although it is fully scanned.

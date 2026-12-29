@@ -3,12 +3,15 @@
 // Country providers: choice by place, enabled set, scene location, tile
 // index selection, terrain rasters. No network.
 
+#include <jansson.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "v3/coords.h"
+#include "v3/lazperf.h"
 
 #include "drivers.h"
 #include "provider.h"
@@ -37,7 +40,10 @@ static void test_places(void) {
     expect_place(50.8514, 5.6910, "nl-ahn", "Maastricht, inside the French rectangle");
     expect_place(51.4425, 3.5736, "nl-ahn", "Vlissingen");
     expect_place(53.0833, 4.8000, "nl-ahn", "Texel");
-    expect_place(52.5200, 13.4050, NULL, "Berlin");
+    expect_place(52.5200, 13.4050, "de-be", "Berlin");
+    expect_place(52.4390, 13.2230, "de-be", "Berlin-Zehlendorf");
+    expect_place(52.3906, 13.0645, NULL, "Potsdam, next to Berlin");
+    expect_place(53.5511, 9.9937, NULL, "Hamburg");
     expect_place(40.4168, -3.7038, NULL, "Madrid");
 }
 
@@ -75,7 +81,7 @@ static void test_enable(void) {
     check(strstr(err, "atlantis") != NULL, err);
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
-    check(strcmp(names, "France, Netherlands") == 0, names);
+    check(strcmp(names, "France, Netherlands, Germany (Berlin)") == 0, names);
 }
 
 static void test_location(void) {
@@ -101,6 +107,10 @@ static void test_classes(void) {
     provider_map_classes(&provider_fr_ign, c, 5);
     check(c[3] == 26, "French classes are left alone");
     provider_map_classes(&provider_nl_ahn, c, 5);
+    check(provider_drop_class(&provider_fr_ign) == LAZ_DROP_NONE &&
+              provider_drop_class(&provider_nl_ahn) == LAZ_DROP_NONE,
+          "France and the Netherlands keep every point");
+    check(provider_drop_class(&provider_de_be) == 7, "Berlin marks noise");
     check(c[0] == 1 && c[1] == 2 && c[2] == 6 && c[3] == 17 && c[4] == 9, "AHN 26 is a bridge");
 }
 
@@ -141,6 +151,127 @@ static void test_tile_index(void) {
           "no tile");
     free(items);
     check(tile_index_select("<html>", 6, "file", "E9", inside, &items, &n, &cov) == -1, "not JSON");
+}
+
+static void put32(uint8_t* p, uint32_t v, bool big_endian) {
+    for (int i = 0; i < 4; i++)
+        p[i] = (uint8_t)(v >> (big_endian ? 24 - 8 * i : 8 * i));
+}
+
+// Header, then one record per tile: a null shape, then two squares.
+static size_t make_shapefile(uint8_t* out) {
+    memset(out, 0, 512);
+    put32(out, 9994, true);
+    put32(out + 32, 5, false);
+    size_t o = 100;
+    put32(out + o, 1, true);
+    put32(out + o + 4, 2, true);
+    o += 8 + 4;
+    for (int i = 0; i < 2; i++) {
+        const double b[4] = {1000.0 * i, 0, 1000.0 * i + 1000, 1000};
+        put32(out + o, 2 + (uint32_t)i, true);
+        put32(out + o + 4, 18, true);
+        put32(out + o + 8, 5, false);
+        memcpy(out + o + 12, b, sizeof(b));
+        o += 8 + 36;
+    }
+    return o;
+}
+
+static void test_shapefile(void) {
+    uint8_t shp[512];
+    const size_t len = make_shapefile(shp);
+    shapefile_hit_t* hits;
+    size_t n;
+    const double inside[4] = {1400, 400, 1500, 500}, both[4] = {900, 400, 1100, 500};
+    check(shapefile_find(shp, len, inside, &hits, &n) == 0 && n == 1, "one tile");
+    check(hits[0].row == 2 && hits[0].bounds[2] == 2000, "rows count null shapes");
+    free(hits);
+    check(shapefile_find(shp, len, both, &hits, &n) == 0 && n == 2 && hits[0].row == 1, "two");
+    free(hits);
+    check(shapefile_find(shp, len - 10, inside, &hits, &n) == -1, "truncated file is refused");
+    check(shapefile_find((const uint8_t*)"<xml/>", 6, inside, &hits, &n) == -1, "XML");
+
+    uint8_t dbf[97] = {0};
+    put32(dbf + 4, 3, false);
+    dbf[8] = 97;
+    dbf[10] = 1 + 4 + 20;
+    memcpy(dbf + 32, "id", 2);
+    dbf[32 + 16] = 4;
+    memcpy(dbf + 64, "fname", 5);
+    dbf[64 + 16] = 20;
+    dbf[96] = 0x0D;
+    dbf_field_t f;
+    check(dbf_find_field(dbf, sizeof(dbf), "fname", &f) == 0, "finds the field");
+    check(f.n_rows == 3 && f.first_row == 97 && f.row_len == 25 && f.offset == 5 && f.width == 20,
+          "field position");
+    check(dbf_find_field(dbf, sizeof(dbf), "nope", &f) == -1, "no such field");
+    check(dbf_find_field(dbf, 10, "fname", &f) == -1, "truncated header");
+}
+
+static void test_drop_rules(void) {
+    const char* const cases[] = {
+        "{\"properties\":{\"bezeich\":\"AX_Gebaeude\",\"bezofl\":\"\"}}",
+        "{\"properties\":{\"bezeich\":\"AX_Bauteil\"}}",
+        "{\"properties\":{\"bezeich\":\"AX_Gebaeude\",\"bezofl\":\"Unter der Erdoberfläche\"}}",
+        "{\"properties\":{\"bezeich\":null}}",
+    };
+    const bool dropped[] = {false, true, true, false};
+    for (size_t i = 0; i < 4; i++) {
+        json_t* f = json_loads(cases[i], 0, NULL);
+        check(f && vector_is_dropped(&provider_de_be.buildings, f) == dropped[i], cases[i]);
+        check(!vector_is_dropped(&provider_de_be.parcels, f), "no rule, nothing dropped");
+        json_decref(f);
+    }
+}
+
+// "0.5 0.5 10\r\n1.5 0.5 20\r\n0.5 1.5 -3.25\r\n" as grid.xyz, by Python's zipfile.
+static const uint8_t k_zip_deflated[] = {
+    0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00, 0x8a, 0x1e,
+    0x48, 0x4e, 0x1c, 0x00, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x67, 0x72,
+    0x69, 0x64, 0x2e, 0x78, 0x79, 0x7a, 0x33, 0xd0, 0x33, 0x55, 0x30, 0x00, 0x62, 0x43, 0x03, 0x5e,
+    0x2e, 0x43, 0x28, 0xdb, 0x08, 0xc8, 0x06, 0x8b, 0x01, 0xb1, 0xae, 0xb1, 0x9e, 0x91, 0x29, 0x2f,
+    0x17, 0x00, 0x50, 0x4b, 0x01, 0x02, 0x14, 0x03, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x21, 0x00, 0x8a, 0x1e, 0x48, 0x4e, 0x1c, 0x00, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00, 0x08, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00,
+    0x67, 0x72, 0x69, 0x64, 0x2e, 0x78, 0x79, 0x7a, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x01, 0x00, 0x36, 0x00, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+static const uint8_t k_zip_stored[] = {
+    0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x8a, 0x1e,
+    0x48, 0x4e, 0x27, 0x00, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x67, 0x72,
+    0x69, 0x64, 0x2e, 0x78, 0x79, 0x7a, 0x30, 0x2e, 0x35, 0x20, 0x30, 0x2e, 0x35, 0x20, 0x31, 0x30,
+    0x0d, 0x0a, 0x31, 0x2e, 0x35, 0x20, 0x30, 0x2e, 0x35, 0x20, 0x32, 0x30, 0x0d, 0x0a, 0x30, 0x2e,
+    0x35, 0x20, 0x31, 0x2e, 0x35, 0x20, 0x2d, 0x33, 0x2e, 0x32, 0x35, 0x0d, 0x0a, 0x50, 0x4b, 0x01,
+    0x02, 0x14, 0x03, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x8a, 0x1e, 0x48,
+    0x4e, 0x27, 0x00, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x67, 0x72, 0x69, 0x64, 0x2e,
+    0x78, 0x79, 0x7a, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x36,
+    0x00, 0x00, 0x00, 0x4d, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static void test_xyz(void) {
+    size_t len = 0;
+    char* a = zip_first_file(k_zip_stored, sizeof(k_zip_stored), 1000, &len);
+    check(a && len == 39, "stored file");
+    free(a);
+    a = zip_first_file(k_zip_deflated, sizeof(k_zip_deflated), 1000, &len);
+    check(a && len == 39, "deflated file");
+    size_t dummy;
+    check(!zip_first_file(k_zip_deflated, sizeof(k_zip_deflated), 10, &dummy), "size limit");
+    for (size_t cut = 0; cut < sizeof(k_zip_deflated); cut++)
+        check(!zip_first_file(k_zip_deflated, cut, 1000, &dummy), "truncated archive is refused");
+
+    float z[4];
+    check(xyz_to_grid(a, len, 0, 0, 1, 2, z) == 3, "three points");
+    check(z[2] == 10 && z[3] == 20 && z[0] == -3.25f && z[1] == PROVIDER_NO_DATA_M,
+          "north row first, the missing cell is a hole");
+    check(xyz_to_grid("<html>\nnope", 11, 0, 0, 1, 2, z) == 0, "not a grid");
+    xyz_to_grid(a, len, 0, 0, 1, 2, z);
+    free(a);
+    check(fabsf(grid_sample(z, 0, 0, 1, 2, 1.0, 0.5) - 15) < 1e-4f, "half way");
+    check(fabsf(grid_sample(z, 0, 0, 1, 2, 0.01, 0.01) - 10) < 1e-4f, "flat up to the edge");
+    check(grid_sample(z, 0, 0, 1, 2, 1.5, 1.5) == PROVIDER_NO_DATA_M, "hole");
 }
 
 static void test_fill_holes(void) {
@@ -208,6 +339,9 @@ int main(void) {
     test_location();
     test_classes();
     test_tile_index();
+    test_shapefile();
+    test_drop_rules();
+    test_xyz();
     test_fill_holes();
     test_geotiff();
     printf("OK\n");

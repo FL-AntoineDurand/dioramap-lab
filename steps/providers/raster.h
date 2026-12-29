@@ -22,4 +22,18 @@ size_t raster_normalise_no_data(float* z, size_t n);
 // Returns 0, or -1 when there is no data at all or no memory.
 int raster_fill_holes(float* z, int width, int height);
 
+// Unpack the first file of a zip archive (stored or deflated). Returns
+// malloc'ed bytes, or NULL when the archive is damaged or the file is larger
+// than `max_len`.
+char* zip_first_file(const uint8_t* zip, size_t len, size_t max_len, size_t* out_len);
+
+// Read "x y z" lines into a grid of n × n cells whose south-west corner is
+// (x0, y0). North row first; cells without a line get PROVIDER_NO_DATA_M.
+// Returns the number of points inside the grid.
+size_t xyz_to_grid(const char* text, size_t len, double x0, double y0, double cell_m, int n,
+                   float* out);
+
+// Height at (x, y) in such a grid, interpolated between the cells with data.
+float grid_sample(const float* z, double x0, double y0, double cell_m, int n, double x, double y);
+
 #endif

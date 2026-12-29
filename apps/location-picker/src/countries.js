@@ -9,6 +9,21 @@
 const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
   '&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 const PDOK = 'https://service.pdok.nl';
+const BERLIN = 'https://gdi.berlin.de/services';
+// Transparent outside the city: jpeg-png8 answers JPEG where the tile is full.
+const berlinWms = (service, layer, format) => `${BERLIN}/wms/${service}?SERVICE=WMS&VERSION=1.3.0` +
+  `&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&FORMAT=${format}&TRANSPARENT=true` +
+  '&BBOX={bbox-epsg-3857}';
+
+// The Berlin address service is a plain database, not a geocoder: look up
+// "Hauptstr. 12a" as a street that starts with "Hauptstr" and a house number.
+function berlinFilter(query) {
+  const m = /^(.*?)(?:\s+(\d+)\s*([a-z])?)?(?:\s*,.*|\s+(?:\d{5}\s+)?berlin\b.*)?$/i.exec(query.trim());
+  const street = m[1].replace(/str(\.|a(ss|ß)e)?$/i, 'str').replace(/[%_\\]/g, '').replace(/'/g, "''");
+  const number = m[2] ? ` AND hnr=${m[2]}` : '';
+  const letter = m[3] ? ` AND hnr_zusatz ILIKE '${m[3]}'` : '';
+  return `str_name ILIKE '${street}%'${number}${letter}`;
+}
 
 export const COUNTRIES = {
   fr: {
@@ -75,6 +90,50 @@ export const COUNTRIES = {
         const m = /POINT\(([-\d.]+) ([-\d.]+)\)/.exec(d.centroide_ll ?? '');
         return m && { label: d.weergavenaam, lon: Number(m[1]), lat: Number(m[2]) };
       }).filter(Boolean),
+    }),
+  },
+
+  // Germany: Berlin only, so far.
+  de: {
+    center: [13.4, 52.51],
+    zoom: 10,
+    extent: [13.08, 52.33, 13.77, 52.68],
+    plan: {
+      type: 'raster',
+      tiles: [berlinWms('k5_farbe', 'k5_farbe', 'image/png')],
+      tileSize: 256,
+      minzoom: 10,
+      maxzoom: 19,
+      bounds: [13.08, 52.33, 13.77, 52.68],
+      attribution: '&copy; Geoportal Berlin &mdash; K5',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [berlinWms('truedop_2025_sommer', 'truedop_2025_sommer_rgb', 'image/vnd.jpeg-png8')],
+      tileSize: 256,
+      minzoom: 10,
+      maxzoom: 20,
+      bounds: [13.08, 52.33, 13.77, 52.68],
+      attribution: '&copy; Geoportal Berlin &mdash; TrueDOP 2025',
+    },
+    geocode: (q, limit) => ({
+      // More than `limit`: a street without a number matches all its houses.
+      url: `${BERLIN}/wfs/adressen_berlin?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
+           `&TYPENAMES=adressen_berlin:adressen_berlin&SRSNAME=EPSG:4326&COUNT=${limit * 25}` +
+           '&OUTPUTFORMAT=application/json&SORTBY=str_name,hnr' +
+           `&CQL_FILTER=${encodeURIComponent(berlinFilter(q))}`,
+      parse: (json) => {
+        const numbered = /\d/.test(q);
+        const seen = new Map();
+        for (const f of json.features ?? []) {
+          const p = f.properties;
+          const house = numbered ? ` ${p.hnr}${p.hnr_zusatz ?? ''}` : '';
+          const label = `${p.str_name}${house}, ${p.plz} Berlin-${p.ort_name}`;
+          const [lon, lat] = f.geometry.coordinates;
+          if (!seen.has(label)) seen.set(label, { label, lon, lat });
+        }
+        return [...seen.values()].slice(0, limit);
+      },
     }),
   },
 };

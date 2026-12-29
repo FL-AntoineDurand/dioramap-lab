@@ -17,12 +17,12 @@ static const provider_tile_index_t k_indexes[] = {
 };
 
 // BAG keeps the whole life of a building; these states mean "not standing".
-static const char* const k_not_standing[] = {
-    "Pand gesloopt",               // demolished
-    "Niet gerealiseerd pand",      // never built
-    "Pand ten onrechte opgevoerd", // recorded by mistake
-    "Bouwvergunning verleend",     // permit granted, not started
-    NULL,
+static const provider_drop_rule_t k_not_standing[] = {
+    {"status", "Pand gesloopt"},               // demolished
+    {"status", "Niet gerealiseerd pand"},      // never built
+    {"status", "Pand ten onrechte opgevoerd"}, // recorded by mistake
+    {"status", "Bouwvergunning verleend"},     // permit granted, not started
+    {NULL, NULL},
 };
 
 // AHN numbers civil structures (bridges, quays) 26, outside the ASPRS range.
@@ -132,8 +132,7 @@ const provider_t provider_nl_ahn = {
                   .label = "PDOK BAG buildings",
                   .url = KADASTER "bag/ogc/v2/collections/pand/items",
                   .page_size = 1000,
-                  .status_property = "status",
-                  .drop_status = k_not_standing},
+                  .drop = k_not_standing},
     .parcels = {.fetch = driver_ogc_features,
                 .label = "PDOK cadastral parcels",
                 .url = KADASTER "brk-kadastrale-kaart/ogc/v1/collections/perceel/items",
