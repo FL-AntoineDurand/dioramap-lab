@@ -265,10 +265,10 @@ def bent_row(lengths, bend, width, eave, ridge, deg=0, overhang=0.4):
     return out
 
 
-def patchy_bent_row(name, lengths, width, eave, rise, dormer, deg=0):
-    """Bent row whose inner roof sides have bare patches in the scan, with a dormer
-    cutting through the inner eave of the middle wing. `dormer`: width, height of its
-    roof over the eave, shift along the eave."""
+def dormer_row(name, lengths, width, eave, rise, dormer, deg=0, patchy=False):
+    """Bent row with a dormer cutting through the inner eave of the middle wing.
+    `dormer`: width, height of its roof over the eave, shift along the eave. `patchy`:
+    the inner roof sides have bare patches in the scan."""
     row = bent_row(lengths, 45, width, eave, eave + width / 2 * rise, deg, overhang=0.0)
     c = np.array(row[1].body.exterior.coords)[:-1]
     along = (c[2] - c[3]) / np.linalg.norm(c[2] - c[3])
@@ -278,7 +278,7 @@ def patchy_bent_row(name, lengths, width, eave, rise, dormer, deg=0):
     at = (c[2] + c[3]) / 2 - out * (depth / 2 - 0.02) + along * shift
     turn = math.degrees(math.atan2(out[1], out[0]))
     top = flat(depth, w, eave + up, at=tuple(at), deg=turn, overhang=0.1)
-    weak = solid(unary_union([b.faces[0][0] for b in row]).difference(top.eaves))
+    weak = solid(unary_union([b.faces[0][0] for b in row]).difference(top.eaves)) if patchy else None
     return House(name, row + [top], weak=weak)
 
 
@@ -311,7 +311,8 @@ def catalogue():
         House("courtyard", courtyard(22, 7, 3.2, 5.6)),
         House("lean-to", [gable(8, 12, 4.6, 7.4), shed(3, 8, 2.4, 3.8, at=(5.5, 0))]),
         House("bent-row", bent_row([9, 7, 8], 45, 8, 3.2, 6.6, deg=10)),
-        patchy_bent_row("patchy-roof", [7.5, 7.5, 8.0], 7.6, 3.6, 0.92, (2.4, 1.2, 0.1), deg=35),
+        dormer_row("patchy-roof", [7.5, 7.5, 8.0], 7.6, 3.6, 0.92, (2.4, 1.2, 0.1), deg=35, patchy=True),
+        dormer_row("eave-dormer", [8.5, 7.0, 7.5], 8.0, 3.3, 0.95, (1.8, 1.1, -0.2), deg=65),
         House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
     ]
     return {h.name: h for h in H}
@@ -326,9 +327,9 @@ def random_patchy(count, seed):
         w, inner = pick(7, 8.5), pick(3.4, 5)
         mitre = w * math.tan(math.radians(22.5))
         name = f"patchy-{seed}-{k:02d}"
-        out[name] = patchy_bent_row(name, [pick(4, 7) + mitre / 2, inner + mitre, pick(4, 7) + mitre / 2], w,
+        out[name] = dormer_row(name, [pick(4, 7) + mitre / 2, inner + mitre, pick(4, 7) + mitre / 2], w,
                                     pick(3, 4.5), pick(0.85, 1.0),
-                                    (inner - pick(1.2, 2.0), pick(0.9, 1.5), pick(-0.25, 0.25)), pick(0, 90))
+                                    (inner - pick(1.2, 2.0), pick(0.9, 1.5), pick(-0.25, 0.25)), pick(0, 90), patchy=True)
     return out
 
 

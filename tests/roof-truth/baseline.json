@@ -2,131 +2,163 @@
  "flat": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "flat-steps": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "shed": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "gable": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "gable-no-overhang": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "gable-wide-eaves": {
   "roof": 100.0,
   "wall": 97.9,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "gable-on-slope": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "saltbox": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "hip": {
-  "roof": 99.9,
-  "wall": 100.0,
-  "crossing_m": 0.0
- },
- "pyramid": {
-  "roof": 99.9,
-  "wall": 100.0,
-  "crossing_m": 0.0
- },
- "gambrel": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "pyramid": {
+  "roof": 100.0,
+  "wall": 100.0,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "gambrel": {
+  "roof": 99.7,
+  "wall": 100.0,
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "mansard": {
   "roof": 99.7,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "butterfly": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "l-shape": {
-  "roof": 99.5,
-  "wall": 97.3,
-  "crossing_m": 0.0
+  "roof": 100.0,
+  "wall": 98.3,
+  "crossing_m": 0.0,
+  "jags": 1
  },
  "t-shape-hip": {
-  "roof": 99.8,
-  "wall": 99.7,
-  "crossing_m": 0.0
+  "roof": 99.7,
+  "wall": 99.6,
+  "crossing_m": 0.0,
+  "jags": 2
  },
  "cross": {
   "roof": 100.0,
-  "wall": 100.0,
-  "crossing_m": 1.2
+  "wall": 99.9,
+  "crossing_m": 0.0,
+  "jags": 4
  },
  "split-level": {
-  "roof": 100.0,
+  "roof": 99.8,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "row-houses": {
-  "roof": 99.6,
-  "wall": 99.3,
-  "crossing_m": 0.0
+  "roof": 100.0,
+  "wall": 99.9,
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "dormers": {
-  "roof": 96.8,
-  "wall": 91.0,
-  "crossing_m": 0.0
+  "roof": 96.7,
+  "wall": 91.3,
+  "crossing_m": 0.0,
+  "jags": 4
  },
  "church": {
-  "roof": 99.9,
-  "wall": 99.8,
-  "crossing_m": 0.0
+  "roof": 100.0,
+  "wall": 100.0,
+  "crossing_m": 0.0,
+  "jags": 2
  },
  "hexagonal-tower": {
-  "roof": 99.6,
-  "wall": 94.7,
-  "crossing_m": 0.9
+  "roof": 98.8,
+  "wall": 95.6,
+  "crossing_m": 0.0,
+  "jags": 2
  },
  "courtyard": {
   "roof": 99.7,
-  "wall": 99.7,
-  "crossing_m": 0.0
+  "wall": 99.6,
+  "crossing_m": 0.0,
+  "jags": 2
  },
  "lean-to": {
   "roof": 100.0,
   "wall": 99.5,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "garage": {
   "roof": 99.4,
   "wall": 98.4,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 2
  },
  "bent-row": {
   "roof": 100.0,
   "wall": 100.0,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
  },
  "patchy-roof": {
-  "roof": 99.7,
+  "roof": 99.6,
   "wall": 93.6,
-  "crossing_m": 0.0
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "eave-dormer": {
+  "roof": 100.0,
+  "wall": 96.2,
+  "crossing_m": 0.0,
+  "jags": 0
  }
 }

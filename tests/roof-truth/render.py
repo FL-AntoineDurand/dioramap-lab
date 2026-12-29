@@ -8,6 +8,7 @@ from surface import flats
 
 COLOURS = {"roof": (205, 92, 66), "wall": (200, 196, 184), "ground": (120, 130, 110)}
 W, H, TITLE = 520, 400, 34
+FINE = 2        # drawn this much larger, then reduced, so that pixels do not look like jagged edges
 SUN = np.array([0.35, -0.5, 0.79])
 
 
@@ -25,22 +26,23 @@ def camera(points, azimuth=-55, elevation=32):
 
 def draw(points, colours, cam, size=2):
     centre, right, up, away, scale = cam
+    w, h, scale, size = FINE * W, FINE * H, FINE * scale, FINE * size
     v = points - centre
-    x, y, depth = (W / 2 + v @ right * scale).astype(int), (H / 2 - v @ up * scale).astype(int), v @ away
+    x, y, depth = (w / 2 + v @ right * scale).astype(int), (h / 2 - v @ up * scale).astype(int), v @ away
     grid = [(dx, dy) for dx in range(size) for dy in range(size)]
     x, y = (np.concatenate([a + g[k] for g in grid]) for k, a in enumerate((x, y)))
     depth, colours = np.tile(depth, len(grid)), np.tile(colours, (len(grid), 1))
-    ok = (x >= 0) & (x < W) & (y >= 0) & (y < H)
+    ok = (x >= 0) & (x < w) & (y >= 0) & (y < h)
     order = np.flatnonzero(ok)[np.argsort(-depth[ok], kind="stable")]   # near drawn last
-    img = np.full((H, W, 3), 250, "u1")
+    img = np.full((h, w, 3), 250, "u1")
     img[y[order], x[order]] = colours[order]
-    return Image.fromarray(img)
+    return Image.fromarray(img).resize((W, H), Image.LANCZOS)
 
 
 def paint(faces, cam):
     pts, cols = [np.zeros((0, 3))], [np.zeros((0, 3), "u1")]
     for i, f in enumerate(faces):
-        p = f.sample(0.8 / cam[4])
+        p = f.sample(1.6 / cam[4] / FINE)
         if len(p):
             light = (0.55 + 0.45 * abs(f.n @ SUN)) * (0.9 + 0.2 * (i * 0.618 % 1))
             pts.append(p)

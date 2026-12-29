@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-close-shape",
-  "step_version": 2,
+  "step_version": 3,
   "summary": "Turns the roof outlines and the walls of a building into one closed shape: no gaps, and no wall that cuts through another. The plan is divided into cells by full lines, each cell gets one roof or nothing, and roofs, walls and floor are read off the cells. Neighbouring faces share their corners, so the result is closed whatever the input.",
   "phases": [
     {"id": "A", "name": "Read", "description": "Roof outlines, and walls with the roof edge that carries each of them. Outlines thinner than 0.35 m are ignored. Roofs less than 1.7 m apart in plan form one block. The floor of a block is the ground plane most of its walls stand on, else level at its lowest wall."},
@@ -9,8 +9,9 @@
     {"id": "C", "name": "Cells", "description": "The lines cut a rectangle around the building into convex cells that share their corners (v7-plan-cells)."},
     {"id": "D", "name": "Votes", "description": "Samples in each cell vote for the highest roof that covers them. A roof that has run past its wall is an overhang and does not count. A lower roof is carried on under the overhang of a higher one, and gaps up to 0.6 m between two outlines are filled. The cell takes the majority. In a gap between outlines up to 4 m wide with no laser point more than 1 m below the roofs around, the vote for nothing counts for a tenth."},
     {"id": "E", "name": "Simplify", "description": "A cell changes roof when that removes more wall area (weight 0.2) than it moves roof area away from where the laser saw it. Connected cells of an unseen gap (see D) are filled together with the roofs around, when that costs less than the walls of the gap. Then slivers and roof pieces under 0.3 m2 join a neighbour, shapes under 1 m2 are dropped and enclosed holes under 3 m2 are filled."},
+    {"id": "E2", "name": "Straighten", "description": "A jog is a connected piece up to 4 m2 of a roof, or of the space beside it, cut off by one line or by two that cross. It goes to the other side when that costs less: each corner of a roof outline costs 0.15 m2, and each metre of outline that follows no input edge costs 0.2 m2, next to the votes and walls of E. No roof loses or gains more than a quarter of its area this way. The overhangs are then straightened the same way, together with their roof, and those under 0.05 m2 or 6 cm wide are dropped."},
     {"id": "F", "name": "Corners", "description": "Every plan corner gets one 3D corner per height in use, heights within 5 cm being one. Where two roofs cross along a cell edge, the edge is split there."},
-    {"id": "G", "name": "Faces", "description": "Cells of one roof are merged into one face, wall pieces on one line and side too. Edges walked both ways disappear, the others are chained into outlines and holes. Corners less than 5 cm apart are joined and corners on a straight edge dropped, in all faces at once, which keeps the shape closed."}
+    {"id": "G", "name": "Faces", "description": "Cells of one roof are merged into one face, wall pieces on one line and side too. Edges walked both ways disappear, the others are chained into outlines and holes. Corners less than 5 cm apart are joined into the one that turns the edges least, and corners on a straight edge dropped, in all faces at once, which keeps the shape closed."}
   ],
   "parameters": [],
   "reads": ["lidar-positions", "per-building-records", "building-local-frames", "wall-detect-roof-graph"],

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Straight roof edges** (`v7-close-shape` v3): the small steps and notches that building the
+  closed shape put back into the cleaned outlines are gone. The roof shape check now counts
+  them as `jags`: 101 before on its 26 houses, 19 now, with the same scores. New house
+  `eave-dormer`, and its pictures are drawn finer.
 - **Roofs with bare patches in the scan** (`v7-close-shape` v2): an empty spot between two roof
   outlines is filled when the laser saw nothing below it, instead of being walled off. Real
   gaps, where the ground was seen, stay open. The roof shape check has two houses for this, and

@@ -226,6 +226,48 @@ static void test_unseen_gap(void) {
     n_laser = 0;
 }
 
+// Short jogs along an eave go, a wing that is really there stays.
+static void test_jogs(void) {
+    const double notch[] = {0, 0, 4, 0, 4, 0.65, 4.65, 0.65, 4.65, 0, 12, 0, 12, 8, 0, 8};
+    const double bump[] = {0, 0, 4, 0, 4, -0.65, 4.65, -0.65, 4.65, 0, 12, 0, 12, 8, 0, 8};
+    const double wing[] = {0, 0, 4, 0, 4, -2, 7, -2, 7, 0, 12, 0, 12, 8, 0, 8};
+    const double* outlines[] = {notch, bump, wing};
+    for (int k = 0; k < 3; k++) {
+        reset();
+        roof(0, 0, 3, outlines[k], 8);
+        run();
+        CHECK(open_edges() == 0);
+        CHECK(count(V7_CS_WALL) == (k == 2 ? 8 : 4));
+        CHECK_CLOSE(area(V7_CS_ROOF), k == 2 ? 102 : 96, 1e-6);
+    }
+}
+
+// An eave that stops short of one corner goes on to it.
+static void test_overhang_corner(void) {
+    const double xy[] = {-0.5, -0.5, 9.4, -0.5, 9.4, 0, 10, 0, 10, 8, -0.5, 8};
+    reset();
+    roof(0, 0, 3, xy, 6);
+    wall(0, 0, 3, 0, 8, 3, 0);
+    wall(9.5, 0, 3, 0, 0, 3, 0);
+    wall(9.5, 8, 3, 9.5, 0, 3, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK_CLOSE(area(V7_CS_ROOF) + area(V7_CS_OVERHANG), 10.5 * 8.5, 1e-6);
+}
+
+// A dormer has many corners for its size, and stays all the same.
+static void test_small_dormer(void) {
+    const double side[] = {0, 0, 12, 0, 12, 5, 0, 5};
+    reset();
+    roof(0, 0.8, 3, side, 4);
+    flat_roof(5, 0, 6.2, 1.5, 4.2);   // back to where the roof side is as high
+    wall(12, 0, 3, 0, 0, 3, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_ROOF) == 2);
+    CHECK_CLOSE(volume(), 12 * 5 * 5 + 1.8 * 0.6, 1e-6);
+}
+
 // Two flat roofs side by side: one wall between them, no wall inside.
 static void test_two_heights(void) {
     reset();
@@ -344,6 +386,9 @@ int main(void) {
     test_gable_with_eaves();
     test_gap_and_overlap();
     test_unseen_gap();
+    test_jogs();
+    test_overhang_corner();
+    test_small_dormer();
     test_two_heights();
     test_crossing_heights();
     test_courtyard();
