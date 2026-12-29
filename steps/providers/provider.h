@@ -68,6 +68,9 @@ typedef struct provider_elevation {
     // Side of a cell. Also used by driver_wcs_1_0_geotiff, which then reads the
     // model at this size and resamples it here.
     double cell_m;
+    // Survey classes that lie on the terrain, before the class map; ends with 0
+    // (driver_lidar_ground).
+    uint8_t ground[4];
 } provider_elevation_t;
 
 // Leave out the features whose `property` is `value`.
@@ -205,6 +208,7 @@ void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n);
 extern const provider_t provider_fr_ign;
 extern const provider_t provider_nl_ahn;
 extern const provider_t provider_de_be;
+extern const provider_t provider_de_sn;
 extern const provider_t provider_be_vlg;
 
 #endif

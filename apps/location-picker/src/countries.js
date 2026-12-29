@@ -4,7 +4,9 @@
 // the engine's country providers (steps/providers/). To add a country, add an
 // entry here; the rest of the picker does not name any.
 //
-// geocode(query, limit) → { url, parse(json) → [{ label, lon, lat }] }
+// geocode(query, limit) → { url, parse(json) → [{ label, lon, lat }] }, or null
+// when the service cannot look up such a query. With `text: true`, parse gets the
+// answer as text.
 
 const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
   '&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
@@ -28,6 +30,37 @@ function berlinFilter(query) {
   const number = m[2] ? ` AND hnr=${m[2]}` : '';
   const letter = m[3] ? ` AND hnr_zusatz ILIKE '${m[3]}'` : '';
   return `str_name ILIKE '${street}%'${number}${letter}`;
+}
+
+const GEOSN = 'https://geodienste.sachsen.de';
+const saxonWms = (service, layers) => `${GEOSN}/${service}/guest?SERVICE=WMS&VERSION=1.3.0` +
+  `&REQUEST=GetMap&LAYERS=${layers}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png` +
+  '&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
+
+const xmlText = (s) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// "Hauptstr. 12a, 01445 Radebeul" → street, number and town. The Saxon service
+// is the land register: it takes seconds without a house number.
+export function saxonQuery(query) {
+  const m = /^(.*?\S)\s+(\d+)\s*([a-z])?(?:[\s,]+(?:\d{5}\s*)?(\D*))?$/i.exec(query.trim());
+  if (!m) return null;
+  return {
+    street: m[1].replace(/(s)tr(\.|asse)?$/i, '$1traße'),
+    number: m[2] + (m[3] ?? '').toLowerCase(),
+    town: (m[4] ?? '').trim(),
+  };
+}
+
+function saxonFilter({ street, number, town }) {
+  const like = (property, text) => '<fes:PropertyIsLike wildCard="*" singleChar="?" escapeChar="!">' +
+    `<fes:ValueReference>ave:${property}</fes:ValueReference>` +
+    `<fes:Literal>${xmlText(text)}</fes:Literal></fes:PropertyIsLike>`;
+  const clean = (text) => text.replace(/[*?!]/g, '');
+  const address = like('lagebeztxt', `${clean(street)} ${number}*`);
+  return '<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" ' +
+    'xmlns:ave="http://repository.gdi-de.org/schemas/adv/produkt/alkis-vereinfacht/2.0">' +
+    (town ? `<fes:And>${address}${like('gemeinde', `*${clean(town)}*`)}</fes:And>` : address) +
+    '</fes:Filter>';
 }
 
 export const COUNTRIES = {
@@ -132,8 +165,8 @@ export const COUNTRIES = {
     }),
   },
 
-  // Germany: Berlin only, so far.
-  de: {
+  // Germany is mapped state by state; 'de' stands for all of them (REGIONS).
+  'de-be': {
     center: [13.4, 52.51],
     zoom: 10,
     extent: [13.08, 52.33, 13.77, 52.68],
@@ -175,15 +208,77 @@ export const COUNTRIES = {
       },
     }),
   },
+
+  // Saxony
+  'de-sn': {
+    center: [13.4, 51.05],
+    zoom: 8,
+    extent: [11.87, 50.17, 15.04, 51.69],
+    plan: {
+      type: 'raster',
+      tiles: [saxonWms('wms_geosn_webatlas-sn', 'Vegetation,Siedlung,Gewaesser,Verkehr,' +
+                       'Administrative_Einheiten,Beschriftung')],
+      tileSize: 512,
+      minzoom: 7,
+      maxzoom: 19,
+      bounds: [11.87, 50.17, 15.04, 51.69],
+      attribution: '&copy; Geodaten Sachsen',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [saxonWms('wms_geosn_dop-rgb', 'sn_dop_020')],
+      tileSize: 512,
+      minzoom: 9,
+      maxzoom: 20,
+      bounds: [11.87, 50.17, 15.04, 51.69],
+      attribution: '&copy; Geodaten Sachsen',
+    },
+    geocode: (q, limit) => {
+      const wanted = saxonQuery(q);
+      return wanted && {
+        url: `${GEOSN}/aaa/public_alkis/vereinf/wfs?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
+             `&TYPENAMES=ave:Flurstueck&SRSNAME=urn:ogc:def:crs:EPSG::4258&COUNT=${limit * 4}` +
+             `&FILTER=${encodeURIComponent(saxonFilter(wanted))}`,
+        text: true,
+        parse: (gml) => {
+          const out = [];
+          const doc = new DOMParser().parseFromString(gml, 'text/xml');
+          if (!doc.getElementsByTagNameNS('*', 'FeatureCollection').length) {
+            throw new Error('not a feature collection');
+          }
+          for (const parcel of doc.getElementsByTagNameNS('*', 'Flurstueck')) {
+            const text = (name) => parcel.getElementsByTagNameNS('*', name)[0]?.textContent ?? '';
+            // The filter also finds number 127 for 12.
+            const address = text('lagebeztxt');
+            if (new RegExp(` ${wanted.number}\\d`, 'i').test(address)) continue;
+            const v = text('posList').trim().split(/\s+/).map(Number);
+            const middle = (k) => {
+              const c = v.filter((_, i) => i % 2 === k);
+              return (Math.min(...c) + Math.max(...c)) / 2;
+            };
+            out.push({
+              label: `${address.replace(/, Ortsteil.*/, '')}, ${text('gemeinde').replace(/^Stadt /, '')}`,
+              lon: middle(1),
+              lat: middle(0),
+            });
+          }
+          return out.slice(0, limit);
+        },
+      };
+    },
+  },
 };
+
+/** Names that stand for several entries above. */
+const REGIONS = { de: ['de-be', 'de-sn'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {
-  const list = [...new Set(ids)];
+  const list = [...new Set(ids.flatMap((id) => REGIONS[id] ?? id))];
   for (const id of list) {
     if (!COUNTRIES[id]) {
       throw new Error(`DioramapLocationPicker: unknown country "${id}" ` +
-                      `(known: ${Object.keys(COUNTRIES).join(', ')})`);
+                      `(known: ${[...Object.keys(COUNTRIES), ...Object.keys(REGIONS)].join(', ')})`);
     }
   }
   if (list.length === 0) throw new Error('DioramapLocationPicker: `countries` is empty');

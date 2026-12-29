@@ -17,6 +17,8 @@ Deploy mechanics live in `v3/deploy/README.md`.
 - `laz_extract_*` take a class of points to leave out (`LAZ_DROP_NONE` for none).
 - zlib is now used directly; it already came with libtiff.
 - Provider `be-vlg`; terrain driver for WCS 1.0.0.
+- Provider `de-sn`. `laz_build_sparse` takes the largest point spacing wanted (0 for every level),
+  and `laz_ground_sums` adds up ground heights in a grid.
 
 ## 0.3.0 — 2026-11-25 (failure reports end to end; extension seams)
 

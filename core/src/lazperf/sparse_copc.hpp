@@ -29,6 +29,10 @@ struct SparseSegment {
     const char* data;
 };
 
+// First octree level whose points are at most max_spacing_m apart, given their
+// spacing at the root. Every level when max_spacing_m is 0.
+int depth_for_spacing(double root_spacing, double max_spacing_m);
+
 // Seekable, read-only view of a sparse container as the original file.
 // Reading a byte that was not kept gives end-of-file.
 class SparseStreambuf : public std::streambuf {

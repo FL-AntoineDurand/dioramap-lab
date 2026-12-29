@@ -14,14 +14,14 @@
 **Dioramap Lab** is a C engine and browser lab for turning **open aerial LiDAR point
 clouds** into **3D building models (LoD2 roof reconstruction)** and **3D scenes of real
 places** you can embed in any web page. Give it an address in France, the
-Netherlands, Flanders, Brussels or Berlin: it downloads the
+Netherlands, Flanders, Brussels, Berlin or Saxony: it downloads the
 **COPC** LiDAR tiles, orthophotos, elevation and cadastre on demand, co-registers them,
 classifies ground and vegetation, removes shadows from the photo, and streams the scene
 to a three.js viewer over WebSocket. Give it a building: it segments the **roof
 planes**, builds the roof topology and outlines, regularizes them and detects walls.
 
 It covers **France** (IGN LiDAR HD), the **Netherlands** (AHN), **Flanders and Brussels** in
-Belgium and, in Germany, the city of **Berlin**. Each country, or region, is one descriptor behind a common [provider layer](docs/plan/PLAN-PROVIDERS.md); more are on the
+Belgium and, in Germany, **Berlin** and **Saxony**. Each country, or region, is one descriptor behind a common [provider layer](docs/plan/PLAN-PROVIDERS.md); more are on the
 [roadmap](#roadmap).
 
 > **Status: research release (v0.1).** Maintained on a best-effort basis. APIs and
@@ -227,14 +227,14 @@ on re-runs thanks to the cache):
   --produce model-score-postwall,closed-roof-graph --output-dir out/
 ```
 
-**Stream a 3D scene of any French, Dutch, Flemish or Berlin address into the lab UI:**
+**Stream a 3D scene of any covered address into the lab UI:**
 
 ```bash
 ./build/dioramap-processor serve --pipelines-dir pipelines/smoke   # ws://127.0.0.1:7801
 cd apps/lab-ui && npm ci && npm run dev                      # http://127.0.0.1:5181
 ```
 
-`--providers fr-ign` (or `nl-ahn`, `be-vlg`, `de-be`, or a comma-separated list) limits the server to some countries; the
+`--providers fr-ign` (or `nl-ahn`, `be-vlg`, `de-be`, `de-sn`, or a comma-separated list) limits the server to some countries; the
 default is all of them.
 
 The server listens on `127.0.0.1` with no authentication by default. To expose it,

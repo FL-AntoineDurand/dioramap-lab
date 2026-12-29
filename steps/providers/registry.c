@@ -12,10 +12,7 @@
 
 // To add a country: write its descriptor file, then list it here.
 static const provider_t* const g_providers[] = {
-    &provider_fr_ign,
-    &provider_nl_ahn,
-    &provider_de_be,
-    &provider_be_vlg,
+    &provider_fr_ign, &provider_nl_ahn, &provider_de_be, &provider_de_sn, &provider_be_vlg,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
