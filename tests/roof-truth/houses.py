@@ -341,6 +341,8 @@ def catalogue():
         dormer_row("patchy-roof", [7.5, 7.5, 8.0], 7.6, 3.6, 0.92, (2.4, 1.2, 0.1), deg=35, patchy=True),
         dormer_row("eave-dormer", [8.5, 7.0, 7.5], 8.0, 3.3, 0.95, (1.8, 1.1, -0.2), deg=65),
         House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
+        House("tall-flat", [flat(5.4, 5.4, 9, deg=10)]),
+        House("turret", [flat(10, 12, 6, deg=20), flat(4, 4, 12, at=(3, 4), deg=20)]),
         with_wings("farmhouse", gable, 9, 14, 5.4, 8.4, 20, 0.3,
                    [(0, "hip", 5, 6, 3.6, 1.8, 0.1, 0.2), (1, "shed", 5, 4, 2.8, 1.2, -0.15, 0.2),
                     (3, "flat", 5, 5, 3.0, 0, 0.1, 0)]),

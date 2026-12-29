@@ -46,7 +46,7 @@ are not objects.
 | seed 1, 24 houses, used for tuning | 70 of 71 | 1 |
 | seeds 201 and 202, 48 houses, never tuned on | 154 of 159 | 2 |
 
-With `v7-close-shape` v5, merged the same day, the last row becomes 155 of 159 with 3 false boxes.
+With `v7-close-shape` v6, merged the same day, the last row becomes 155 of 159 with 4 false boxes.
 
 Tops are 2 cm off (median, worst 5 cm). Boxes are about 10 cm too wide, and overlap the
 true outline by 62%.

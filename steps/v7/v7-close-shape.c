@@ -354,7 +354,7 @@ static const step_write_t v7_close_shape_writes[] = {
 
 const step_def_t v7_close_shape_def = {
     .name             = "v7-close-shape",
-    .version          = 5,  // v5: the laser points decide which roof goes where, not the outlines
+    .version          = 6,  // v6: a roof on tall walls is no longer given away
     .reads            = v7_close_shape_reads,
     .n_reads          = sizeof(v7_close_shape_reads) / sizeof(v7_close_shape_reads[0]),
     .writes           = v7_close_shape_writes,

@@ -55,9 +55,9 @@ the scores very little (`gable-wide-eaves`).
 
 ## The houses
 
-`houses.py` builds 31 of them: common roofs (flat, shed, gable, hip, mansard and so on),
+`houses.py` builds 33 of them: common roofs (flat, shed, gable, hip, mansard and so on),
 combined volumes (L, T, cross, row houses, lean-to, church, wings at several heights), and
-difficult cases (wide eaves, sloping ground, dormers, courtyard, round towers, a dormer cutting
+difficult cases (wide eaves, sloping ground, dormers, courtyard, small tall blocks, round towers, a dormer cutting
 through an eave, a roof with bare patches in the scan). `scan.py` flies a simulated laser over each one, with three
 overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
 Walls are only hit where a real scanner would hit them.

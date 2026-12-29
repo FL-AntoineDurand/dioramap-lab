@@ -5,8 +5,11 @@
 - **Chimneys and other rooftop objects** (new step `v7-rooftop-objects`, artifact `rooftop-objects`):
   laser points above the finished roof are grouped, and each group gets a box, purple in the lab
   UI. Branches and pieces of roof that the model missed are told apart and kept in layers of their
-  own. On 48 synthetic houses it was not tuned on, it finds 155 of 159 objects, with 3 false boxes
+  own. On 48 synthetic houses it was not tuned on, it finds 155 of 159 objects, with 4 false boxes
   (`tests/roof-truth/rooftop.py`).
+- **Small tall buildings no longer vanish** (`v7-close-shape` v6): a flat roof on tall walls could
+  be dropped from the closed building shape, alone or as part of a larger house. The roof shape
+  check has two houses for this.
 - **Fewer lost roofs in the closed building shape** (`v7-close-shape` v5): the laser points now
   decide which roof goes where, and the outlines only where an edge can run. On 80 new random
   synthetic houses roofs go from 98.0 to 98.5 and walls from 94.9 to 95.6.

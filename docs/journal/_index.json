@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 202,
+  "total": 203,
   "categoryCounts": {
     "design": 16,
     "development": 78,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 18,
+    "bugfix": 19,
     "benchmark": 10,
     "experiment": 10
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 163,
+    "concluded": 164,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 43,
+    "v7": 44,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -166,7 +166,7 @@
     "lambert": 1,
     "normals": 4,
     "pca": 8,
-    "walls": 4,
+    "walls": 5,
     "arena": 2,
     "pure-thesis": 1,
     "radon": 2,
@@ -286,7 +286,7 @@
     "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 13,
+    "synthetic": 14,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -484,7 +484,7 @@
     "pvgis": 1,
     "feasibility": 1,
     "eave": 1,
-    "close-shape": 8,
+    "close-shape": 9,
     "watertight": 3,
     "overhang": 2,
     "scoring": 2,
@@ -590,6 +590,25 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-small-tall-roofs-vanished",
+      "date": "2026-12-29",
+      "title": "Small tall roofs vanished — their walls cost more than the roof",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "walls",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-laser-points-choose-the-roof"
+      ],
+      "path": "2026/12/2026-12-29-small-tall-roofs-vanished.md"
+    },
     {
       "id": "2026-12-29-rooftop-objects",
       "date": "2026-12-29",
