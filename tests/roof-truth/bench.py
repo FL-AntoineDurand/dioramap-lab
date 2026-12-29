@@ -21,8 +21,8 @@ import numpy as np
 
 import render
 import watertight
-from graph import read_flats
-from houses import House, catalogue, flat, gable, random_houses, random_patchy, random_wings
+from graph import read_buildings
+from houses import House, catalogue, flat, gable, random_houses, random_patchy, random_rows, random_wings
 from scan import scan, write_case
 from score import score
 from straight import jags
@@ -38,6 +38,7 @@ JAGS_DROP = 2       # short roof sides it may gain
 
 
 def run_house(job):
+    """[(name, scores, picture)]: one entry, or one per house of a row."""
     house, args = job
     name, out = house.name, Path(args.out) / house.name
     spec = write_case(house, out, args.seed)
@@ -51,14 +52,20 @@ def run_house(job):
                              "--cache-dir", str(out / "cache")], stdout=log, stderr=log).returncode
     seconds = time.time() - t
     if rc:
-        return name, {"error": f"pipeline exit code {rc}, see {out / 'log'}"}, None
-    model = read_flats(out / "out" / f"{ARTIFACT}.bin")
-    s = score(flats(house.faces), model)
-    s["seconds"] = seconds
-    s["closed"] = watertight.check(house, model)
-    s["jags"] = jags(flats(house.faces), model, house.rounds)
-    title = f"{name}:  roof {s['roof']['score']:.0f},  walls {s['wall']['score']:.0f}"
-    return name, s, render.row(house, scan(house, args.seed), model, title)
+        return [(name, {"error": f"pipeline exit code {rc}, see {out / 'log'}"}, None)]
+    units = getattr(house, "units", [house])
+    models = list(read_buildings(out / "out" / f"{ARTIFACT}.bin"))
+    if len(models) != len(units):
+        return [(name, {"error": f"{len(models)} buildings in the model instead of {len(units)}"}, None)]
+    done = []
+    for unit, model in zip(units, models):
+        s = score(flats(unit.faces), model)
+        s["seconds"] = seconds
+        s["closed"] = watertight.check(unit, model)
+        s["jags"] = jags(flats(unit.faces), model, unit.rounds)
+        title = f"{unit.name}:  roof {s['roof']['score']:.0f},  walls {s['wall']['score']:.0f}"
+        done.append((unit.name, s, render.row(unit, scan(house, args.seed), model, title)))
+    return done
 
 
 def summary(results):
@@ -212,6 +219,7 @@ def main():
     ap.add_argument("--random", type=int, metavar="N", help="score N random houses, without baseline")
     ap.add_argument("--patchy", action="store_true", help="with --random: bent rows with bare patches in the scan")
     ap.add_argument("--wings", action="store_true", help="with --random: houses with wings and round towers at several heights")
+    ap.add_argument("--rows", action="store_true", help="with --random: rows of three to five houses, each with a model of its own")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -221,11 +229,11 @@ def main():
         return self_test()
     if not args.bin or not args.out:
         ap.error("--bin and --out are required")
-    if (args.patchy or args.wings) and not args.random:
-        ap.error("--patchy and --wings go with --random")
+    if (args.patchy or args.wings or args.rows) and not args.random:
+        ap.error("--patchy, --wings and --rows go with --random")
     if args.random and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
-    make = random_patchy if args.patchy else random_wings if args.wings else random_houses
+    make = random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows else random_houses
     houses = make(args.random, args.seed) if args.random else catalogue()
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)
@@ -233,7 +241,7 @@ def main():
         ap.error(f"unknown house: {', '.join(sorted(unknown))}")
     Path(args.out).mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(args.jobs) as pool:
-        done = list(pool.map(run_house, [(houses[n], args) for n in names]))
+        done = [d for row in pool.map(run_house, [(houses[n], args) for n in names]) for d in row]
     results = {n: s for n, s, _ in done}
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
     worse = report(results, baseline)

@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 208,
+  "total": 209,
   "categoryCounts": {
     "benchmark": 11,
-    "bugfix": 22,
+    "bugfix": 23,
     "development": 79,
     "experiment": 10,
     "design": 16,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 169,
+    "concluded": 170,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,19 +25,19 @@
     "export": 2,
     "real-data": 4,
     "large-buildings": 1,
-    "v7": 51,
+    "v7": 52,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
     "cache": 2,
-    "synthetic": 18,
+    "synthetic": 19,
     "scoring": 4,
     "tower": 2,
     "hip": 2,
     "close-shape": 10,
     "votes": 2,
     "outlines": 3,
-    "footprint": 4,
+    "footprint": 5,
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
@@ -70,7 +70,7 @@
     "ground-truth": 6,
     "skip-wall-planes": 1,
     "design": 10,
-    "roof": 2,
+    "roof": 3,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
@@ -511,7 +511,7 @@
     "pvgis": 1,
     "feasibility": 1,
     "outline": 1,
-    "terraced-houses": 1
+    "terraced-houses": 2
   },
   "milestones": [
     {
@@ -620,6 +620,26 @@
         "2026-12-29-lod2-benchmark-files"
       ],
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
+    },
+    {
+      "id": "2026-12-29-each-point-to-its-nearest-building",
+      "date": "2026-12-29",
+      "title": "Houses in a row — each laser point goes to its nearest building",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "roof",
+        "footprint",
+        "terraced-houses",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-outline-from-the-contour",
+        "2026-02-26-row-houses-v6-breakthrough"
+      ],
+      "path": "2026/12/2026-12-29-each-point-to-its-nearest-building.md"
     },
     {
       "id": "2026-12-29-outline-from-the-contour",

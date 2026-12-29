@@ -14,7 +14,8 @@
 //                                       boundary uses it to flag last-
 //                                       return points)
 //         number-of-returns           (U8×N, optional — flag 3; same)
-//         cadastre-buildings-geojson  (FeatureCollection, single Polygon)
+//         cadastre-buildings-geojson  (FeatureCollection, one Polygon, plus one per
+//         entry of the spec's optional `neighbours`)
 //         canonical-location          (JSON: {bbox_l93, lat, lon, ...})
 //
 // Bridge from bench-v2's "real" test-case files into the v3 step contract.
@@ -185,6 +186,37 @@ static char* resolve_data_path(const char* spec_path, const char* data_file) {
 
 // ── exec ──────────────────────────────────────────────────────────────
 
+// GeoJSON feature of one footprint, back in L93 (the inverse of the
+// building-importer's transform). Grows `box` (xmin, ymin, xmax, ymax).
+static json_t* footprint_feature(json_t* footprint, double cx, double cy, double box[4]) {
+    json_t* ring = json_array();
+    size_t i;
+    json_t* v;
+    json_array_foreach(footprint, i, v) {
+        if (!json_is_object(v)) continue;
+        const double x = cx + json_number_value(json_object_get(v, "x"));
+        const double y = cy - json_number_value(json_object_get(v, "z"));
+        box[0] = fmin(box[0], x);
+        box[1] = fmin(box[1], y);
+        box[2] = fmax(box[2], x);
+        box[3] = fmax(box[3], y);
+        json_t* xy = json_array();
+        json_array_append_new(xy, json_real(x));
+        json_array_append_new(xy, json_real(y));
+        json_array_append_new(ring, xy);
+    }
+    json_t* coords = json_array();
+    json_array_append_new(coords, ring);
+    json_t* geom = json_object();
+    json_object_set_new(geom, "type", json_string("Polygon"));
+    json_object_set_new(geom, "coordinates", coords);
+    json_t* feat = json_object();
+    json_object_set_new(feat, "type", json_string("Feature"));
+    json_object_set_new(feat, "geometry", geom);
+    json_object_set_new(feat, "properties", json_object());
+    return feat;
+}
+
 static int exec_fn(step_context_t* ctx) {
     const char* params_str = step_get_params(ctx);
     if (!params_str) {
@@ -342,37 +374,15 @@ bin_ok:
         json_decref(spec); json_decref(params);
         return -1;
     }
-    json_t* outer_ring = json_array();
-    size_t nf = json_array_size(footprint);
-    double xmin = INFINITY, ymin = INFINITY, xmax = -INFINITY, ymax = -INFINITY;
-    for (size_t i = 0; i < nf; i++) {
-        json_t* v = json_array_get(footprint, i);
-        if (!json_is_object(v)) continue;
-        double vx = json_number_value(json_object_get(v, "x"));
-        double vz = json_number_value(json_object_get(v, "z"));
-        // Inverse of the building-importer's footprint local transform.
-        double lx = vx + cx;
-        double ly = -vz + cy;
-        if (lx < xmin) xmin = lx;
-        if (lx > xmax) xmax = lx;
-        if (ly < ymin) ymin = ly;
-        if (ly > ymax) ymax = ly;
-        json_t* xy = json_array();
-        json_array_append_new(xy, json_real(lx));
-        json_array_append_new(xy, json_real(ly));
-        json_array_append_new(outer_ring, xy);
-    }
-    json_t* coords = json_array();
-    json_array_append_new(coords, outer_ring);
-    json_t* geom = json_object();
-    json_object_set_new(geom, "type", json_string("Polygon"));
-    json_object_set_new(geom, "coordinates", coords);
-    json_t* feat = json_object();
-    json_object_set_new(feat, "type", json_string("Feature"));
-    json_object_set_new(feat, "geometry", geom);
-    json_object_set_new(feat, "properties", json_object());
+    double box[4] = {INFINITY, INFINITY, -INFINITY, -INFINITY};
     json_t* features = json_array();
-    json_array_append_new(features, feat);
+    json_array_append_new(features, footprint_feature(footprint, cx, cy, box));
+    // Optional: the footprints of the buildings next to it, in the same frame.
+    size_t ni;
+    json_t* other;
+    json_array_foreach(json_object_get(spec, "neighbours"), ni, other)
+        if (json_array_size(other) >= 3)
+            json_array_append_new(features, footprint_feature(other, cx, cy, box));
     json_t* fc = json_object();
     json_object_set_new(fc, "type", json_string("FeatureCollection"));
     json_object_set_new(fc, "features", features);
@@ -404,7 +414,7 @@ bin_ok:
                       "\"cell_size_m\":%d,"
                       "\"source\":\"v7-load-real-test-case\"}",
                       lat, lng, 50, cx, cy,
-                      xmin - 5.0, ymin - 5.0, xmax + 5.0, ymax + 5.0, 1);
+                      box[0] - 5.0, box[1] - 5.0, box[2] + 5.0, box[3] + 5.0, 1);
     if (nb < 0 || (size_t)nb >= sizeof(buf)) {
         json_decref(spec); json_decref(params);
         return -1;
@@ -446,7 +456,7 @@ static const step_write_t writes_arr[] = {
 
 const step_def_t v7_load_real_test_case_def = {
     .name = "v7-load-real-test-case",
-    .version = 4,  // v4: invalidate stale 12B-header cache; v3: also emit scan-angles, return-numbers, number-of-returns
+    .version = 5,  // v5: neighbours; v4: invalidate stale 12B-header cache; v3: also emit scan-angles, return-numbers, number-of-returns
     .reads = NULL,
     .n_reads = 0,
     .writes = writes_arr,

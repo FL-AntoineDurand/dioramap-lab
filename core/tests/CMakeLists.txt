@@ -322,6 +322,13 @@ add_executable(coords_test coords_test.c)
 target_link_libraries(coords_test PRIVATE dioramap_coords)
 add_test(NAME coords_test COMMAND coords_test)
 
+# Which building a laser point belongs to, in a row of houses.
+add_executable(extract_buildings_test extract_buildings_test.c)
+target_include_directories(extract_buildings_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/../steps/buildings)
+target_link_libraries(extract_buildings_test PRIVATE dioramap_runner jansson m)
+add_test(NAME extract_buildings_test COMMAND extract_buildings_test)
+
 # Country providers (steps/providers/) and reading COPC tiles by byte range.
 add_executable(providers_test providers_test.c)
 target_link_libraries(providers_test PRIVATE dioramap_providers dioramap_coords m)

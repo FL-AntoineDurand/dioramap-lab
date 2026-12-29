@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Houses in a row no longer run over their neighbours** (`extract-buildings` v6): a laser point
+  outside a footprint goes to the nearest building only. On 48 new synthetic houses in rows, roofs go
+  from 52 to 97 and walls from 34 to 90. The roof shape check has two rows of houses, and
+  `--random N --rows` makes more.
 - **Large roofs with too few known corners keep their outline** (`v7-boundary-polygons-2` v7): when
   the outline covers less than half of a roof's points, it is taken from the contour of the points, if the points fill it.
   The middle house of a terraced row in Berlin gets its roof. Synthetic houses keep their scores.

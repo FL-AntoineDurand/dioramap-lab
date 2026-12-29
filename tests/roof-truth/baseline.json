@@ -220,5 +220,47 @@
   "wall": 97.2,
   "crossing_m": 0.0,
   "jags": 1
+ },
+ "flat-row-0": {
+  "roof": 99.2,
+  "wall": 99.7,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "flat-row-1": {
+  "roof": 96.5,
+  "wall": 98.6,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "flat-row-2": {
+  "roof": 98.9,
+  "wall": 99.5,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "gable-row-0": {
+  "roof": 100.0,
+  "wall": 53.0,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "gable-row-1": {
+  "roof": 97.7,
+  "wall": 65.4,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "gable-row-2": {
+  "roof": 100.0,
+  "wall": 63.9,
+  "crossing_m": 0.0,
+  "jags": 0
+ },
+ "gable-row-3": {
+  "roof": 98.0,
+  "wall": 84.3,
+  "crossing_m": 0.0,
+  "jags": 2
  }
 }

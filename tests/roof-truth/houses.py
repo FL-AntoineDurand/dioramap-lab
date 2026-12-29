@@ -288,6 +288,48 @@ def bent_row(lengths, bend, width, eave, ridge, deg=0, overhang=0.4):
     return out
 
 
+class Row(House):
+    """Houses side by side, sharing the walls between them. Each one has a footprint and
+    a model of its own, so each block is also a house in `units`."""
+    def __init__(self, name, blocks):
+        super().__init__(name, blocks)
+        self.units = [House(f"{name}-{k}", [b]) for k, b in enumerate(blocks)]
+
+
+def house_row(name, kind, widths, depth, eaves, rise, deg=0, overhang=0.3, setback=None):
+    """Row along x: `kind` "flat", or "gable" with the ridges along the row. `setback` moves
+    each house to the back by that much."""
+    t, x, blocks = math.radians(deg), -sum(widths) / 2, []
+    for k, (w, eave) in enumerate(zip(widths, eaves)):
+        cx, cy = x + w / 2, (setback or [0] * len(widths))[k]
+        at = (math.cos(t) * cx - math.sin(t) * cy, math.sin(t) * cx + math.cos(t) * cy)
+        # _rect starts at the lower left: its four sides face -y, +x, +y, -x.
+        if kind == "flat":
+            blocks.append(flat(w, depth, eave, at=at, deg=deg))
+        else:
+            ends = [overhang if k == 0 else 1e-6, overhang if k == len(widths) - 1 else 1e-6]
+            blocks.append(gable(depth, w, eave, eave + rise, at=at, deg=deg + 90,
+                                overhang=[ends[1], overhang, ends[0], overhang]))
+        x += w
+    return Row(name, blocks)
+
+
+def random_rows(count, seed):
+    """Random rows of three to five houses, flat or gabled, level or stepped."""
+    rng = np.random.default_rng(seed)
+    pick = lambda lo, hi: float(rng.uniform(lo, hi))
+    out = {}
+    for k in range(count):
+        n = int(rng.integers(3, 6))
+        base, step = pick(3.5, 9), (0.0, pick(0.4, 1.0), pick(1, 3))[k % 3]
+        eaves = [base + (step * float(rng.integers(0, 3))) for _ in range(n)]
+        back = [pick(0, 2) for _ in range(n)] if k % 4 == 3 else None
+        name = f"row-{seed}-{k:02d}"
+        out[name] = house_row(name, ("flat", "gable")[k % 2], [pick(5, 12) for _ in range(n)], pick(8, 12),
+                              eaves, pick(2.5, 4.5), pick(0, 90), pick(0.1, 0.5), back)
+    return out
+
+
 def dormer_row(name, lengths, width, eave, rise, dormer, deg=0, patchy=False):
     """Bent row with a dormer cutting through the inner eave of the middle wing.
     `dormer`: width, height of its roof over the eave, shift along the eave. `patchy`:
@@ -378,6 +420,8 @@ def catalogue():
         House("silo", [dome(3.2, 8.0)]),
         House("cone-turret", [gable(9, 13, 5.2, 8.2, deg=20, overhang=0.3), cone(1.3, 6.8, 10.0, at=(2.0, 7.6))]),
         House("dome-on-hall", [flat(13, 16, 5.0, deg=15), dome(4.0, 5.6)]),
+        house_row("flat-row", "flat", [9, 7, 10], 11, [6.5, 6.5, 6.5], 0, deg=15),
+        house_row("gable-row", "gable", [8, 6.5, 9, 7], 9.5, [5.0, 5.0, 6.8, 5.6], 3.4, deg=55, setback=[0, 0, 1.2, 0]),
         House("church-apse", [gable(8, 16, 6, 10, deg=80, overhang=0.2), cone(3.4, 5.0, 7.6, at=(-7.9, 1.4))]),
     ]
     return {h.name: h for h in H}
