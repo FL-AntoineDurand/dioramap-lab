@@ -34,7 +34,7 @@ def scan(house, seed=1):
     rng = np.random.default_rng(seed)
     faces = flats(house.faces)
     x0, y0, x1, y1 = np.array(house.outline.bounds) + [-MARGIN_M, -MARGIN_M, MARGIN_M, MARGIN_M]
-    top = max(f.outer[:, 2].max() for f in faces) + 5
+    top = max([f.outer[:, 2].max() for f in faces] + [t.top for t in house.things]) + 5
     gn = np.array([-house.slope[0], -house.slope[1], 1.0])
     out = []
     for sid, mean in STRIPS:
@@ -58,6 +58,10 @@ def scan(house, seed=1):
                 t = f.hit(origin, ray)
                 cls[t < best] = BUILDING
                 best = np.minimum(best, t)
+            for thing in house.things:
+                t = thing.hit(origin, ray, rng)
+                cls[t < best] = thing.cls
+                best = np.minimum(best, t)
             p = origin + best[:, None] * ray
             p += rng.normal(0, RANGE_NOISE_M, len(p))[:, None] * ray
             p[:, :2] += rng.normal(0, PLAN_NOISE_M, (len(p), 2))
@@ -68,6 +72,12 @@ def scan(house, seed=1):
     pos[bad, 2] += rng.uniform(0.3, 2.0, bad.sum())
     wrong = rng.random(len(pos)) < WRONG_CLASS
     cls[wrong & (cls == BUILDING)] = HIGH_VEGETATION
+    if house.blur is not None:
+        rng = np.random.default_rng(seed + 55)
+        offset, spread = house.blur
+        for sid, _ in STRIPS:
+            pos[strip == sid, :2] += rng.normal(0, offset, 2)
+        pos[:, :2] += rng.normal(0, spread, (len(pos), 2))
     if house.weak is not None:
         rng = np.random.default_rng(seed + 77)
         keep, share = zip(*PATCH_KEEP)

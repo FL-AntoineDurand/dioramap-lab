@@ -85,6 +85,8 @@ class Face:
 class House:
     def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None):
         """`weak`: plan region where the roof reflects badly and loses most of its points."""
+        self.things = []        # what stands on or hangs over the roof (rooftop.py): scanned, not part of the shape
+        self.blur = None        # (strip offset, spread of single points) in plan, metres: a scan less exact than usual
         self.name, self.blocks, self.slope, self.weak = name, blocks, slope, weak
         self.faces = self._roofs() + self._walls()
         self.outline = unary_union([b.eaves for b in blocks])

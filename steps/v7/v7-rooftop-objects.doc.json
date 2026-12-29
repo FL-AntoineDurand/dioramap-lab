@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "step": "v7-rooftop-objects",
+  "step_version": 1,
+  "summary": "Finds what stands on a finished roof (chimneys, air conditioning units, vents) from the laser points that the closed building shape does not explain, and puts an upright box around each. The shape itself is not changed.",
+  "phases": [
+    {"id": "A", "name": "Points", "description": "Keeps the points above a roof that are at least minHeightM away from every face of the shape. Ground, vegetation, water and noise classes are left out. Unclassified points stay: many real chimneys are not classed as building."},
+    {"id": "B", "name": "Groups", "description": "Links points closer than 0.6 m in plan (up to 1.2 m in sparse scans) and 1.2 m in height. Groups under minPoints are dropped."},
+    {"id": "C", "name": "Boxes", "description": "The box is turned like the roof below it, or freely when that makes it a quarter smaller. A few stray points do not widen it. The top is the 90% quantile of the heights, and the box reaches down to the lowest roof height below it."},
+    {"id": "D", "name": "Kinds", "description": "See-through: the laser reached the roof below the box at half the usual rate or more, or the points well inside it lie at mixed heights, or it starts more than 2.5 m above the roof. Roof part: larger than maxAreaM2, sloping top, points spread over the height as on a wall, or points in the plane of a roof beside them. Everything else is an object."},
+    {"id": "E", "name": "Objects in the shape", "description": "A level roof of the shape up to 8 m2 with a lower roof all around it is an object that the shape already carries."}
+  ],
+  "parameters": [
+    {"name": "minHeightM", "default": 0.3, "description": "Points closer to the shape than this belong to it. Solar panels and roof windows stay below."},
+    {"name": "minPoints", "default": 5, "description": "Laser points a group needs."},
+    {"name": "maxAreaM2", "default": 15.0, "description": "A larger box is a piece of roof."}
+  ],
+  "reads": ["lidar-positions", "lidar-classifications", "per-building-records", "building-local-frames", "closed-roof-graph"],
+  "writes": [
+    {"name": "rooftop-objects", "description": "One item per building: u32 schema (1), u32 count, then 80 bytes per box: u32 id, u32 kind (0 object, 1 roof part, 2 see-through, 3 object already in the shape), u32 plane id of the roof below, u32 points, f64 centre x, y, z_base, z_top, size along the angle, size across it, angle in radians from +x, height above the roof."}
+  ],
+  "open_questions": [
+    "The box says that something stands there, not what it is.",
+    "Objects outside the roof outline, such as a chimney up a gable wall, are not looked for.",
+    "Where the shape is wrong next to a higher wall, a piece of roof can be taken for an object."
+  ]
+}
