@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Harder houses in the roof shape check**: four with wings at several heights or a round tower,
+  and `--random N --wings` makes more. They show what the first 27 hid: round towers and the
+  corners of small hipped wings are still wrong.
 - **No more slits in the closed building shape** (`v7-close-shape` v4): a wall narrower than 5 cm
   could end up as a line without surface, and left an edge open from the floor to the roof. It
   happened on 2 of 36 random synthetic houses.

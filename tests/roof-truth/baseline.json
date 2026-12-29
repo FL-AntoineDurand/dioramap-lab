@@ -160,5 +160,29 @@
   "wall": 96.2,
   "crossing_m": 0.0,
   "jags": 0
+ },
+ "farmhouse": {
+  "roof": 100.0,
+  "wall": 99.9,
+  "crossing_m": 0.0,
+  "jags": 6
+ },
+ "hip-wings": {
+  "roof": 98.3,
+  "wall": 81.9,
+  "crossing_m": 0.0,
+  "jags": 8
+ },
+ "round-tower": {
+  "roof": 91.0,
+  "wall": 78.1,
+  "crossing_m": 0.0,
+  "jags": 19
+ },
+ "manor": {
+  "roof": 97.6,
+  "wall": 95.4,
+  "crossing_m": 0.0,
+  "jags": 30
  }
 }

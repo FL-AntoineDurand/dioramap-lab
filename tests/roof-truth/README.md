@@ -11,7 +11,7 @@ buildings, so a score on them cannot be trusted.
 ```bash
 pip install -r tests/roof-truth/requirements.txt
 python3 tests/roof-truth/bench.py --self-test                                      # checks the scorer, ~10 s
-python3 tests/roof-truth/bench.py --bin build/dioramap-processor --out /tmp/roof --jobs 4   # ~1 min
+python3 tests/roof-truth/bench.py --bin build/dioramap-processor --out /tmp/roof --jobs 4   # ~2 min
 ```
 
 The second command prints one line per house, compares it with `baseline.json`, exits
@@ -23,8 +23,10 @@ cross or more jags, and writes to `--out`:
 - `scores.json`: every number.
 
 Use `--only gable,hip` for a few houses, and `--random 24 --seed 7` for houses that no change
-was tuned on (add `--patchy` for bent rows whose roof lost most of its points). When a change is an improvement, run once more
-with `--save-baseline` and commit `baseline.json` with it.
+was tuned on. With `--random`, add `--patchy` for bent rows whose roof lost most of its points,
+or `--wings` for houses with two to four wings or round towers at several heights. When a
+change is an improvement, run once more with `--save-baseline` and commit `baseline.json`
+with it.
 
 ## What is measured
 
@@ -53,9 +55,10 @@ the scores very little (`gable-wide-eaves`).
 
 ## The houses
 
-`houses.py` builds 27 of them: common roofs (flat, shed, gable, hip, mansard and so on),
-combined volumes (L, T, cross, row houses, lean-to, church), and difficult cases (wide
-eaves, sloping ground, dormers, courtyard, a dormer cutting through an eave, a roof with bare patches in the scan). `scan.py` flies a simulated laser over each one, with three
+`houses.py` builds 31 of them: common roofs (flat, shed, gable, hip, mansard and so on),
+combined volumes (L, T, cross, row houses, lean-to, church, wings at several heights), and
+difficult cases (wide eaves, sloping ground, dormers, courtyard, round towers, a dormer cutting
+through an eave, a roof with bare patches in the scan). `scan.py` flies a simulated laser over each one, with three
 overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
 Walls are only hit where a real scanner would hit them.
 
