@@ -118,5 +118,15 @@
   "roof": 99.4,
   "wall": 98.4,
   "crossing_m": 0.0
+ },
+ "bent-row": {
+  "roof": 100.0,
+  "wall": 100.0,
+  "crossing_m": 0.0
+ },
+ "patchy-roof": {
+  "roof": 99.7,
+  "wall": 93.6,
+  "crossing_m": 0.0
  }
 }

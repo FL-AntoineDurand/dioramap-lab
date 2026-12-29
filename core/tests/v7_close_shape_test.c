@@ -84,11 +84,14 @@ static void wall(double ax, double ay, double az, double bx, double by, double b
 
 // ─── output ─────────────────────────────────────────────────────────
 
+static const double* laser = NULL;   // laser points, for the tests that need them
+static size_t n_laser = 0;
+
 static v7_cs_outputs_t out;
 
 static void run(void) {
     v7_cs_outputs_free(&out);
-    CHECK(v7_cs_compute(planes, n_in, polygons, n_in, &out) == 0);
+    CHECK(v7_cs_compute(planes, n_in, polygons, n_in, laser, n_laser, &out) == 0);
 }
 
 // Number of edges not walked as often one way as the other. 0 for a closed shape.
@@ -193,6 +196,34 @@ static void test_gap_and_overlap(void) {
         CHECK_CLOSE(volume(), 6 * 10 * 4.5, 0.1);
         CHECK(count(V7_CS_ROOF) == 2 && count(V7_CS_WALL) == 4);
     }
+}
+
+// A 1.5 m gap between two outlines is roof where the laser saw nothing in it,
+// and stays open where it saw the ground, or without laser points to tell.
+static void test_unseen_gap(void) {
+    static double seen[3 * 4000];
+    for (int k = 0; k < 3; k++) {
+        reset();
+        flat_roof(0, 0, 4, 8, 3);
+        flat_roof(5.5, 0, 10, 8, 3);
+        wall(0, 0, 3, 0, 8, 3, 0);
+        n_laser = 0;
+        for (double x = -1.9; x < 12; x += 0.3)
+            for (double y = -1.9; y < 10; y += 0.3) {
+                const bool roofs = y > 0 && y < 8 && ((x > 0 && x < 4) || (x > 5.5 && x < 10));
+                const bool gap = y > 0 && y < 8 && x >= 4 && x <= 5.5;
+                if (gap && k == 0) continue;
+                seen[3 * n_laser] = x;
+                seen[3 * n_laser + 1] = y;
+                seen[3 * n_laser++ + 2] = roofs ? 3 : 0;
+            }
+        laser = k == 2 ? NULL : seen;
+        run();
+        CHECK(open_edges() == 0);
+        CHECK_CLOSE(volume(), k == 0 ? 10 * 8 * 3 : 8.5 * 8 * 3, 0.1);
+    }
+    laser = NULL;
+    n_laser = 0;
 }
 
 // Two flat roofs side by side: one wall between them, no wall inside.
@@ -312,6 +343,7 @@ int main(void) {
     test_box_without_walls();
     test_gable_with_eaves();
     test_gap_and_overlap();
+    test_unseen_gap();
     test_two_heights();
     test_crossing_heights();
     test_courtyard();

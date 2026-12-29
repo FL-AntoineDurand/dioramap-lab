@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Roofs with bare patches in the scan** (`v7-close-shape` v2): an empty spot between two roof
+  outlines is filled when the laser saw nothing below it, instead of being walled off. Real
+  gaps, where the ground was seen, stay open. The roof shape check has two houses for this, and
+  `--random N --patchy` makes more.
 - **Missing roof sides found again**: a steep mansard side is no longer mixed with the wall on
   the opposite side of the house (`v7-hemisphere-segment` v4), an outline that crosses itself
   is untangled instead of dropped (`v7-boundary-polygons-2` v6), and a wall the LiDAR did not

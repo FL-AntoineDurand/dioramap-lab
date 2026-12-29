@@ -1,19 +1,19 @@
 {
   "generated": "2026-12-28T17:00:00.000Z",
-  "total": 193,
+  "total": 194,
   "categoryCounts": {
     "design": 16,
     "development": 76,
     "finding": 25,
     "idea": 31,
     "review": 14,
-    "bugfix": 15,
+    "bugfix": 16,
     "benchmark": 8,
     "experiment": 8
   },
   "statusCounts": {
     "proposed": 32,
-    "concluded": 154,
+    "concluded": 155,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
@@ -28,7 +28,7 @@
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 34,
+    "v7": 35,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
@@ -286,7 +286,7 @@
     "lod2": 2,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 5,
+    "synthetic": 6,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -398,7 +398,7 @@
     "rotating-calipers": 1,
     "multi-resolution": 2,
     "coarse-to-fine": 1,
-    "dormer": 2,
+    "dormer": 3,
     "free-improvement": 1,
     "sobel": 2,
     "canny": 2,
@@ -484,12 +484,15 @@
     "pvgis": 1,
     "feasibility": 1,
     "eave": 1,
-    "close-shape": 1,
+    "close-shape": 2,
     "watertight": 1,
     "overhang": 1,
     "scoring": 1,
     "mansard": 1,
-    "hip": 1
+    "hip": 1,
+    "votes": 1,
+    "valley": 1,
+    "sparse-points": 1
   },
   "milestones": [
     {
@@ -578,6 +581,28 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-29-roof-gaps-nobody-saw",
+      "date": "2026-12-29",
+      "title": "Roof gaps nobody saw — an empty spot without ground points is not open air",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "votes",
+        "valley",
+        "sparse-points",
+        "dormer",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-missing-roof-sides",
+        "2026-12-28-closed-building-shape"
+      ],
+      "path": "2026/12/2026-12-29-roof-gaps-nobody-saw.md"
+    },
     {
       "id": "2026-12-28-missing-roof-sides",
       "date": "2026-12-28",

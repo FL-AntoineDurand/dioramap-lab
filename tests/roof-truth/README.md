@@ -23,7 +23,7 @@ cross, and writes to `--out`:
 - `scores.json`: every number.
 
 Use `--only gable,hip` for a few houses, and `--random 24 --seed 7` for houses that no change
-was tuned on. When a change is an improvement, run once more
+was tuned on (add `--patchy` for bent rows whose roof lost most of its points). When a change is an improvement, run once more
 with `--save-baseline` and commit `baseline.json` with it.
 
 ## What is measured
@@ -52,9 +52,9 @@ the scores very little (`gable-wide-eaves`).
 
 ## The houses
 
-`houses.py` builds 24 of them: common roofs (flat, shed, gable, hip, mansard and so on),
+`houses.py` builds 26 of them: common roofs (flat, shed, gable, hip, mansard and so on),
 combined volumes (L, T, cross, row houses, lean-to, church), and difficult cases (wide
-eaves, sloping ground, dormers, courtyard). `scan.py` flies a simulated laser over each one, with three
+eaves, sloping ground, dormers, courtyard, a roof with bare patches in the scan). `scan.py` flies a simulated laser over each one, with three
 overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
 Walls are only hit where a real scanner would hit them.
 
