@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **No more slits in the closed building shape** (`v7-close-shape` v4): a wall narrower than 5 cm
+  could end up as a line without surface, and left an edge open from the floor to the roof. It
+  happened on 2 of 36 random synthetic houses.
 - **Straight roof edges** (`v7-close-shape` v3): the small steps and notches that building the
   closed shape put back into the cleaned outlines are gone. The roof shape check now counts
   them as `jags`: 101 before on its 26 houses, 19 now, with the same scores. New house
