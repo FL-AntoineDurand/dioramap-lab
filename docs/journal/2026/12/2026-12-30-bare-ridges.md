@@ -69,5 +69,6 @@ Seeds 31 to 53 also served to choose the 4 m, seeds 61, 63 and 353 were only loo
 
 ## Still open
 
-- A small wing that lost most of its points still loses roofs: its planes are not found at all.
+- A small wing that lost most of its points still loses roofs. (Corrected later that day: most of them do have a plane, see
+  `2026-12-30-roofs-over-bare-places`.)
 - The real building's front is only a little cleaner. What is left there is small roofs, not a ridge.

@@ -26,6 +26,14 @@
 #define BEYOND_M       0.35    // how far beyond the edge something must be seen
 #define TOWER_GAP_M    0.6     // the edge this close to a tower is hidden by it
 #define LAID_M         0.45    // between points laid on a bare place
+#define CARRY_M        4.0     // furthest that a roof goes on over a bare place beside it
+#define CARRY_LAID_M   0.3     // between points laid there
+#define EDGE_M         0.3     // from there to the first thing seen, at least
+#define EDGE_SURE      0.1     // how much the edge of such a place counts
+#define LIMIT_M        1.0     // a side seen over this length is not crossed
+#define STRAIGHT_M     2.0     // nor is one this long without anything seen beyond it,
+#define STRAIGHT_OFF_M 0.08    // when it is this straight and runs along or across the slope
+#define LIMIT_SLACK_M  0.2     // by more than this
 #define MAX_LAID       40000.0 // points at most, further apart on a very large roof
 #define NEAR_M         0.4     // the contour counts this close to a point of the roof
 #define TOWER_EDGE_M   0.1     // points this far outside a tower are still on it
@@ -466,8 +474,8 @@ static void drop_short(bool* see, int n, int shortest) {
 
 // Leave out the samples that show no edge. Returns how many are left; gap[i]
 // is the hidden length after the i-th of them. see[] is false where the contour
-// is known to be no edge.
-static int keep_seen(vec_t* p, double* gap, double* sure, int n, double h, const around_t* w, bool* see) {
+// is known to be no edge, laid[] true along a place that the roof was carried over.
+static int keep_seen(vec_t* p, double* gap, double* sure, int n, double h, const around_t* w, bool* see, const bool* laid) {
     int first = -1, m = 0;
     for (int i = 0; i < n; i++) {
         const vec_t d = sub(p[(i + 1) % n], p[(i + n - 1) % n]);
@@ -475,7 +483,7 @@ static int keep_seen(vec_t* p, double* gap, double* sure, int n, double h, const
 const double far = 2.0 * BEYOND_M, d_seen = w->scan ? seen_beyond(w->scan, p[i], (vec_t){d.y / len, -d.x / len}, far, w->own) : 0.0;
         if (d_seen >= far) see[i] = false;
         const double more = fmax(0.0, d_seen - BEYOND_M) / DOUBT_M;
-        sure[i] = 1.0 / (1.0 + more * more);
+        sure[i] = (laid[i] ? EDGE_SURE : 1.0) / (1.0 + more * more);
         if (in_tower(w, p[i], TOWER_GAP_M)) see[i] = false;
         if (!see[i]) first = i;
     }
@@ -508,14 +516,12 @@ static int cmp_vec(const void* a, const void* b) {
     return p->x != q->x ? (p->x > q->x) - (p->x < q->x) : (p->y > q->y) - (p->y < q->y);
 }
 
-// Where the laser saw nothing at all between points of one roof, or a tower
-// hides it, the roof may go on. Lay points there, at most `room`, so that the contour takes the bare
-// place in. Returns how many, or -1.
-static int lay_bare(const vec_t* p, size_t n, const around_t* w, double step, vec_t* out, size_t room) {
-    vec_t* q = (vec_t*)safe_malloc_array(n, sizeof(*q));
-    vec_t* hull = (vec_t*)safe_malloc_array(2 * n + 2, sizeof(*hull));
-    int made = -1;
-    if (!q || !hull) goto done;
+// Convex hull of n points, counter-clockwise. The caller frees it. Returns its
+// length, or -1 when out of memory.
+static int hull_of(const vec_t* p, size_t n, vec_t** out) {
+    vec_t* q = (vec_t*)safe_malloc_array(n + 1, sizeof(*q));
+    vec_t* hull = *out = (vec_t*)safe_malloc_array(2 * n + 2, sizeof(*hull));
+    if (!q || !hull) { free(q); return -1; }
     memcpy(q, p, n * sizeof(*q));
     qsort(q, n, sizeof(*q), cmp_vec);
     size_t h = 0;
@@ -532,29 +538,122 @@ static int lay_bare(const vec_t* p, size_t n, const around_t* w, double step, ve
         }
         h--;                    // the last one starts the other half
     }
-    made = 0;
-    double y0 = INFINITY, y1 = -INFINITY;
-    for (size_t i = 0; i < h; i++) { y0 = fmin(y0, hull[i].y); y1 = fmax(y1, hull[i].y); }
+    free(q);
+    return (int)h;
+}
+
+// Where a line at height y runs through a convex ring.
+static bool across(const vec_t* hull, int h, double y, double* x0, double* x1) {
+    *x0 = INFINITY; *x1 = -INFINITY;
+    for (int i = 0; i < h; i++) {
+        const vec_t a = hull[i], b = hull[(i + 1) % h];
+        if ((a.y > y) == (b.y > y)) continue;
+        const double x = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x);
+        *x0 = fmin(*x0, x); *x1 = fmax(*x1, x);
+    }
+    return *x0 < *x1;
+}
+
+// Where the laser saw nothing at all between points of one roof, or a tower
+// hides it, the roof may go on. Lay points there, at most `room`, so that the contour takes the bare
+// place in. Returns how many.
+static int lay_bare(const vec_t* hull, int h, const around_t* w, double step, vec_t* out, size_t room) {
+    int made = 0;
+    double y0 = INFINITY, y1 = -INFINITY, x0, x1;
+    for (int i = 0; i < h; i++) { y0 = fmin(y0, hull[i].y); y1 = fmax(y1, hull[i].y); }
     for (double y = y0 + 0.5 * step; y < y1; y += step) {
-        double x0 = INFINITY, x1 = -INFINITY;
-        for (size_t i = 0; i < h; i++) {
-            const vec_t a = hull[i], b = hull[(i + 1) % h];
-            if ((a.y > y) == (b.y > y)) continue;
-            const double x = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x);
-            x0 = fmin(x0, x); x1 = fmax(x1, x);
-        }
+        across(hull, h, y, &x0, &x1);
         for (double x = x0 + 0.5 * step; x < x1 && (size_t)made < room; x += step)
             if (!seen_near(w, (vec_t){x, y}, 2.0 * BEYOND_M)) out[made++] = (vec_t){x, y};
     }
-done:
-    free(q);
-    free(hull);
     return made;
 }
 
-// Points of the roof without the stray ones, plus points on the bare places in
-// it. Those of the roof come first; *n_own becomes their number.
-static vec_t* gather(const double* xy, size_t* n_own, const around_t* w, size_t* n_all) {
+// A line that a roof does not cross: out . p <= off.
+typedef struct limit { vec_t out; double off; } limit_t;
+
+static bool within(const limit_t* l, int n, vec_t p) {
+    for (int k = 0; k < n; k++)
+        if (dot(p, l[k].out) > l[k].off + LIMIT_SLACK_M) return false;
+    return true;
+}
+
+// The laser sees something everywhere: the roof, or what is next to it. So a
+// roof does not end where its points stop, but where something else was seen.
+// Beside a roof, between the roofs of its building, lay points on the bare
+// places that it can reach without crossing one of its own sides. *out is
+// allocated. Returns how many, 0 when there is no such place, -1 when out of memory.
+static int carry_on(const vec_t* own, int h, const around_t* w, const limit_t* limit, int n_limits, vec_t** out) {
+    *out = NULL;
+    if (!w->scan || !w->scan->n_house) return 0;
+    double x0 = INFINITY, x1 = -INFINITY, y0 = INFINITY, y1 = -INFINITY;
+    for (int i = 0; i < h; i++) {
+        x0 = fmin(x0, own[i].x - CARRY_M); x1 = fmax(x1, own[i].x + CARRY_M);
+        y0 = fmin(y0, own[i].y - CARRY_M); y1 = fmax(y1, own[i].y + CARRY_M);
+    }
+    const double step = fmax(CARRY_LAID_M, sqrt((x1 - x0) * (y1 - y0) / MAX_LAID));
+    if (step > WHEEL_M) return 0;
+    const int nx = (int)((x1 - x0) / step) + 1, ny = (int)((y1 - y0) / step) + 1;
+    const size_t cells = (size_t)nx * (size_t)ny;
+    enum { BARE = 1, REACHED = 2, INSIDE = 4 };
+    int made = -1, n_todo = 0, beyond = 0;
+    vec_t* all = NULL;
+    uint8_t* at = (uint8_t*)safe_calloc_array(cells, 1);
+    int* todo = (int*)safe_malloc_array(cells, sizeof(int));
+    double* way = (double*)safe_calloc_array(cells, sizeof(double));     // from the roof
+    if (!at || !todo || !way) goto done;
+    const int g = hull_of((const vec_t*)(const void*)w->scan->house, w->scan->n_house, &all);
+    if (g < 0) goto done;
+    for (int j = 0; j < ny; j++) {
+        double a0, a1, b0, b1;
+        const double y = y0 + (j + 0.5) * step;
+        const bool mine = across(own, h, y, &a0, &a1), any = across(all, g, y, &b0, &b1);
+        for (int i = 0; i < nx && any; i++) {
+            const vec_t p = {x0 + (i + 0.5) * step, y};
+            const bool in = mine && p.x > a0 && p.x < a1;
+            if ((!in && (p.x < b0 || p.x > b1 || !within(limit, n_limits, p))) || seen_near(w, p, 2.0 * BEYOND_M)) continue;
+            at[j * nx + i] = in ? BARE | REACHED | INSIDE : BARE;
+            if (in) todo[n_todo++] = j * nx + i;
+        }
+    }
+    for (int t = 0; t < n_todo; t++) {
+        const int i = todo[t] % nx, j = todo[t] / nx;
+        for (int b = -1; b <= 1; b++)
+            for (int a = -1; a <= 1; a++) {
+                const int q = (j + b) * nx + i + a;
+                if (i + a < 0 || i + a >= nx || j + b < 0 || j + b >= ny || at[q] != BARE) continue;
+                way[q] = way[todo[t]] + step * hypot(a, b);
+                if (way[q] > CARRY_M) continue;
+                at[q] |= REACHED;
+                todo[n_todo++] = q;
+                beyond++;
+            }
+    }
+    made = 0;
+    if (!beyond) goto done;
+    *out = (vec_t*)safe_malloc_array(cells, sizeof(**out));
+    if (!*out) { made = -1; goto done; }
+    for (int j = 0; j < ny; j++)
+        for (int i = 0; i < nx; i++) {
+            const vec_t p = {x0 + (i + 0.5) * step, y0 + (j + 0.5) * step};
+            bool lay = at[j * nx + i] & REACHED, edge = false;
+            for (int b = -1; b <= 1 && !lay && !edge; b++)
+                for (int a = -1; a <= 1 && !edge; a++)
+                    edge = i + a >= 0 && i + a < nx && j + b >= 0 && j + b < ny && (at[(j + b) * nx + i + a] & (REACHED | INSIDE)) == REACHED;
+            if (lay || (edge && within(limit, n_limits, p) && !seen_near(w, p, EDGE_M))) (*out)[made++] = p;
+        }
+done:
+    free(all);
+    free(at);
+    free(todo);
+    free(way);
+    return made;
+}
+
+// Points of the roof without the stray ones, with room for points on the bare
+// places in it, which follow them. *n_own and *n_laid become their numbers,
+// *hull the hull around the first, of *h points.
+static vec_t* gather(const double* xy, size_t* n_own, const around_t* w, size_t* n_laid, vec_t** hull, int* h) {
     double x0 = INFINITY, x1 = -INFINITY, y0 = INFINITY, y1 = -INFINITY;
     for (size_t i = 0; i < *n_own; i++) {
         x0 = fmin(x0, xy[2 * i]); x1 = fmax(x1, xy[2 * i]);
@@ -569,29 +668,26 @@ static vec_t* gather(const double* xy, size_t* n_own, const around_t* w, size_t*
         const vec_t q = {xy[2 * i], xy[2 * i + 1]};
         if (!w->scan || !is_stray(w->scan, q, w->own)) p[n++] = q;
     }
-    const int laid = room && n >= MIN_POINTS ? lay_bare(p, n, w, step, p + n, room) : 0;
-    if (laid < 0) { free(p); return NULL; }
     *n_own = n;
-    *n_all = n + (size_t)laid;
+    *n_laid = 0;
+    if (n < MIN_POINTS) return p;
+    *h = hull_of(p, n, hull);
+    if (*h < 0) { free(p); return NULL; }
+    if (room) *n_laid = (size_t)lay_bare(*hull, *h, w, step, p + n, room);
     return p;
 }
 
-int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro_scan_t* scan,
-                  const v7_ro_disc_t* hidden, size_t n_hidden, double** out, size_t* n_out) {
-    *out = NULL;
-    *n_out = 0;
-    if (n < MIN_POINTS) return 0;
-    const around_t w = {scan, own, hidden, n_hidden};
+// Outline around all[0 .. n_all), of which the first n are on the roof and the
+// others laid. `carried` when those also lie beside it. *limits are the sides that
+// were seen well, or without a scan the straight ones, *n_limits of them, or NULL.
+static int draw(const vec_t* all, size_t n, size_t n_all, bool carried, double angle, const around_t* w,
+                double** out, size_t* n_out, limit_t** limits, int* n_limits) {
     int rc = -1;
-    size_t n_all = 0;
     v7_ro_scan_t at = {0};
     vec_t *ring = NULL, *p = NULL, *corner = NULL;
     double *gap = NULL, *ang = NULL;
     int *from = NULL, *id = NULL;
     side_t* side = NULL;
-    vec_t* all = gather(xy, &n, &w, &n_all);
-    if (!all) goto done;
-    if (n < MIN_POINTS) { rc = 0; goto done; }
     if (v7_ro_scan_init(&at, &all[0].x, NULL, n_all) != 0) goto done;
     ring = (vec_t*)safe_malloc_array(2 * (4 * n_all + 4), sizeof(*ring));
     id = (int*)safe_malloc_array(4 * n_all + 4, sizeof(int));
@@ -612,13 +708,13 @@ int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro
     const double h = length / n_even;
     const size_t room = (size_t)n_even + 2;
     p = (vec_t*)safe_malloc_array(room, 3 * sizeof(*p));
-    gap = (double*)safe_malloc_array(room, 6 * sizeof(double));
+    gap = (double*)safe_malloc_array(room, 7 * sizeof(double));
     ang = (double*)safe_malloc_array(room, 2 * sizeof(double));
     from = (int*)safe_malloc_array(room, 5 * sizeof(int));
     side = (side_t*)safe_malloc_array(room, sizeof(*side));
     corner = (vec_t*)safe_malloc_array(room, 8 * sizeof(*corner));
     if (!p || !gap || !ang || !from || !side || !corner) goto done;
-    bool* see = (bool*)(void*)from;
+    bool *see = (bool*)(void*)from, *laid = (bool*)(void*)(from + room);
     {
         double done_len = 0.0;
         for (int i = 0, k = 0; i < n_even; i++) {
@@ -631,15 +727,17 @@ int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro
             // Only what is close to a point of the roof counts: the wheel cuts
             // across inner corners and over bare places.
             see[i] = ((size_t)id[k] < n && t * len < NEAR_M) || ((size_t)id[(k + 1) % n_ring] < n && (1.0 - t) * len < NEAR_M);
+            laid[i] = carried && !see[i] && ((size_t)id[k] >= n || (size_t)id[(k + 1) % n_ring] >= n);
+            see[i] = see[i] || laid[i];
         }
     }
     if (isnan(angle)) angle = box_angle(p, n_even);
     double* sure = gap + 5 * room;
-    const int m = keep_seen(p, gap, sure, n_even, h, &w, see);
+    const int m = keep_seen(p, gap, sure, n_even, h, w, see, laid);
 
     // The first corner is not known: try three places to start.
     vec_t *turned = p + room, *best_p = p + 2 * room;
-    double *turned_gap = gap + room, *best_gap = gap + 2 * room, *buf = gap + 3 * room, *turned_sure = gap + 4 * room;
+    double *turned_gap = gap + room, *best_gap = gap + 2 * room, *buf = gap + 3 * room, *turned_sure = gap + 4 * room, *best_sure = gap + 6 * room;
     int *to = from + room, *best_from = from + 2 * room, *best_to = from + 3 * room;
     double least = INFINITY;
     int n_sides = 0, far = 0;
@@ -656,6 +754,7 @@ int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro
         n_sides = k;
         memcpy(best_p, turned, (size_t)(m + 1) * sizeof(*p));
         memcpy(best_gap, turned_gap, (size_t)m * sizeof(double));
+        memcpy(best_sure, turned_sure, (size_t)m * sizeof(double));
         memcpy(best_from, from, (size_t)k * sizeof(int));
         memcpy(best_to, to, (size_t)k * sizeof(int));
         memcpy(ang + room, ang, (size_t)k * sizeof(double));
@@ -671,6 +770,23 @@ int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro
         for (int i = s->from - 1; i < s->from + 3 && i < s->to; i++) s->hid0 = fmax(s->hid0, best_gap[(i + m) % m]);
         for (int i = s->to - 3 < s->from ? s->from : s->to - 3; i <= s->to; i++) s->hid1 = fmax(s->hid1, best_gap[i % m]);
         place_side(s, best_p, m, buf);
+    }
+    if (limits) {
+        *limits = (limit_t*)safe_malloc_array((size_t)n_sides + 1, sizeof(**limits));
+        if (!*limits) goto done;
+        *n_limits = 0;
+        for (int k = 0; k < n_sides; k++) {
+            double seen = 0.0, sum = 0.0, sum2 = 0.0;
+            const int from_k = side[k].from, n_k = side[k].to - from_k + 1;
+            for (int i = from_k; i < from_k + n_k - 1; i++) seen += h * best_sure[i];
+            for (int i = from_k; i < from_k + n_k; i++) {
+                const double d = dot(best_p[i % m], side[k].out) - side[k].off;
+                sum += d / n_k;
+                sum2 += d * d / n_k;
+            }
+            const bool along = fabs(sin(2.0 * (ang[room + (size_t)k] - angle))) < 1e-6;
+            if (w->scan ? seen >= LIMIT_M : along && seen >= STRAIGHT_M && sum2 - sum * sum <= STRAIGHT_OFF_M * STRAIGHT_OFF_M) (*limits)[(*n_limits)++] = (limit_t){side[k].out, side[k].off};
+        }
     }
     int n_corners = n_sides >= 2 ? meet(side, n_sides, best_p, m, buf, corner) : 0;
     n_corners = untangle(corner, n_corners, corner + 2 * room);
@@ -688,7 +804,6 @@ int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro
     rc = 0;
 done:
     v7_ro_scan_free(&at);
-    free(all);
     free(ring);
     free(id);
     free(p);
@@ -697,5 +812,63 @@ done:
     free(from);
     free(side);
     free(corner);
+    return rc;
+}
+
+int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro_scan_t* scan,
+                  const v7_ro_disc_t* hidden, size_t n_hidden, double** out, size_t* n_out) {
+    *out = NULL;
+    *n_out = 0;
+    if (n < MIN_POINTS) return 0;
+    const around_t w = {scan, own, hidden, n_hidden};
+    int rc = -1, h = 0, n_limits = 0;
+    size_t n_laid = 0;
+    vec_t *hull = NULL, *more = NULL, *both = NULL;
+    limit_t *limits = NULL, *straight = NULL, *both_limits = NULL;
+    vec_t* all = gather(xy, &n, &w, &n_laid, &hull, &h);
+    if (!all) goto done;
+    if (n < MIN_POINTS) { rc = 0; goto done; }
+    if (draw(all, n, n + n_laid, false, angle, &w, out, n_out, &limits, &n_limits) != 0) goto done;
+    int n_more = *n_out ? carry_on(hull, h, &w, limits, n_limits, &more) : 0;
+    if (n_more < 0) goto done;
+    if (n_more) {
+        // The place may also lie in the shadow of a wall. Then the points of the
+        // roof stop in a straight line along or across its slope, which they
+        // hardly ever do at a bare place.
+        const around_t alone = {NULL, own, hidden, n_hidden};
+        double* unused = NULL;
+        size_t n_unused = 0;
+        int n_straight = 0;
+        const int bad = draw(all, n, n, false, angle, &alone, &unused, &n_unused, &straight, &n_straight);
+        free(unused);
+        free(more);
+        more = NULL;
+        both_limits = (limit_t*)safe_malloc_array((size_t)(n_limits + n_straight) + 1, sizeof(*both_limits));
+        if (bad || !both_limits) goto done;
+        memcpy(both_limits, limits, (size_t)n_limits * sizeof(*limits));
+        memcpy(both_limits + n_limits, straight, (size_t)n_straight * sizeof(*limits));
+        n_more = carry_on(hull, h, &w, both_limits, n_limits + n_straight, &more);
+        if (n_more < 0) goto done;
+    }
+    if (n_more) {               // again, with the bare places beside it
+        both = (vec_t*)safe_malloc_array(n + (size_t)n_more, sizeof(*both));
+        if (!both) goto done;
+        memcpy(both, all, n * sizeof(*both));
+        memcpy(both + n, more, (size_t)n_more * sizeof(*both));
+        free(*out);
+        *out = NULL;
+        *n_out = 0;
+        if (draw(both, n, n + (size_t)n_more, true, angle, &w, out, n_out, NULL, NULL) != 0) goto done;
+    }
+    rc = 0;
+done:
+    free(all);
+    free(hull);
+    free(more);
+    free(both);
+    free(limits);
+    free(straight);
+    free(both_limits);
+    if (rc != 0) { free(*out); *out = NULL; *n_out = 0; }
     return rc;
 }

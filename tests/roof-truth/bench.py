@@ -221,6 +221,7 @@ def main():
     ap.add_argument("--wings", action="store_true", help="with --random: houses with wings and round towers at several heights")
     ap.add_argument("--rows", action="store_true", help="with --random: rows of three to five houses, each with a model of its own")
     ap.add_argument("--bare", action="store_true", help="with --random: N plain houses and N with wings, with bare places along ridges, hips and valleys")
+    ap.add_argument("--one-side", action="store_true", help="scan every house from one side only, so that walls cast a shadow; without baseline")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -232,11 +233,13 @@ def main():
         ap.error("--bin and --out are required")
     if (args.patchy or args.wings or args.rows or args.bare) and not args.random:
         ap.error("--patchy, --wings, --rows and --bare go with --random")
-    if args.random and args.save_baseline:
+    if (args.random or args.one_side) and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
     make = (random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows
             else random_bare if args.bare else random_houses)
     houses = make(args.random, args.seed) if args.random else catalogue()
+    for house in houses.values():
+        house.one_side = args.one_side
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)
     if unknown:
@@ -245,7 +248,7 @@ def main():
     with ProcessPoolExecutor(args.jobs) as pool:
         done = [d for row in pool.map(run_house, [(houses[n], args) for n in names]) for d in row]
     results = {n: s for n, s, _ in done}
-    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
+    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() and not args.one_side else {}
     worse = report(results, baseline)
     Path(args.out, "scores.json").write_text(json.dumps(results, indent=1))
     rows = [r for *_, r in done if r]

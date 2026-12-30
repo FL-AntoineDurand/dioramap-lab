@@ -1,8 +1,8 @@
 {
   "generated": "2026-12-30T12:32:24.659Z",
-  "total": 220,
+  "total": 221,
   "categoryCounts": {
-    "development": 82,
+    "development": 83,
     "design": 17,
     "benchmark": 14,
     "bugfix": 27,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 181,
+    "concluded": 182,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,8 +22,8 @@
     "close-shape": 13,
     "ridges": 1,
     "walls": 9,
-    "synthetic": 21,
-    "v7": 62,
+    "synthetic": 22,
+    "v7": 63,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
@@ -51,9 +51,9 @@
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "wings": 1,
+    "wings": 2,
     "closed-shape": 1,
-    "outlines": 4,
+    "outlines": 5,
     "corners": 3,
     "rows": 1,
     "speed": 1,
@@ -529,7 +529,9 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1
+    "feasibility": 1,
+    "bare-places": 1,
+    "shadows": 1
   },
   "milestones": [
     {
@@ -618,6 +620,27 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-roofs-over-bare-places",
+      "date": "2026-12-30",
+      "title": "A roof ends where the laser saw something else, not where its points stop",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "outlines",
+        "bare-places",
+        "shadows",
+        "wings",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-bare-ridges",
+        "2026-12-30-whole-sides"
+      ],
+      "path": "2026/12/2026-12-30-roofs-over-bare-places.md"
+    },
     {
       "id": "2026-12-30-bare-ridges",
       "date": "2026-12-30",

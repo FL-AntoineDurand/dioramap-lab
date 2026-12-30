@@ -105,7 +105,8 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
     uint32_t n = 0, stride = 0;
     rg_plane_record_t* planes = NULL;
     outline_t* o = NULL;
-    double* xy = NULL;
+    double *xy = NULL, *house = NULL;
+    v7_ro_scan_t near = *scan;
     uint8_t* tlv = NULL;
     if (rg_reader_open(&r, bytes, len) != 0) goto done;
     if (rg_reader_section(&r, RG_SECT_PLANES, &sect, &slen) == 0) rg_section_header(sect, slen, &n, &stride);
@@ -113,9 +114,20 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
     planes = (rg_plane_record_t*)safe_calloc_array((size_t)n + 1, sizeof(*planes));
     o = (outline_t*)safe_calloc_array((size_t)n + 1, sizeof(*o));
     xy = (double*)safe_malloc_array((size_t)b->n_pts + 1, 2 * sizeof(double));
-    if (!planes || !o || !xy) goto done;
+    house = (double*)safe_malloc_array((size_t)b->n_pts + 1, 2 * sizeof(double));
+    if (!planes || !o || !xy || !house) goto done;
     if (n) memcpy(planes, sect + RG_SECTION_HEADER_BYTES, (size_t)n * sizeof(*planes));
     const double angle = main_angle(planes, n);
+    near.house = house;
+    for (uint32_t k = 0; k < b->n_pts; k++) {
+        if (b->owner[k] < 0 || b->gidx[k] >= n_positions) continue;
+        bool roof = false;
+        for (uint32_t i = 0; i < n && !roof; i++)
+            roof = planes[i].id == (uint32_t)b->owner[k] && rg_plane_is_roof_candidate(&planes[i]) && fabs(planes[i].normal[2]) >= 0.05;
+        if (!roof) continue;
+        house[2 * near.n_house] = positions[3 * (size_t)b->gidx[k]];
+        house[2 * near.n_house++ + 1] = positions[3 * (size_t)b->gidx[k] + 1];
+    }
     for (uint32_t i = 0; i < n; i++) {
         const rg_plane_record_t* p = &planes[i];
         if (!rg_plane_is_roof_candidate(p) || fabs(p->normal[2]) < 0.05) continue;
@@ -129,7 +141,7 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
         outline_t* q = &o[n_out];
         *q = (outline_t){.plane = p->id, .normal = {p->normal[0], p->normal[1], p->normal[2]}, .d = p->d};
         if (v7_ro_outline(xy, m, slope_of(p) < FLAT_SLOPE ? angle : atan2(p->normal[1], p->normal[0]), first_owner + (int)p->id,
-                          scan, towers, n_towers, &q->xy, &q->n) != 0) goto done;
+                          &near, towers, n_towers, &q->xy, &q->n) != 0) goto done;
         if (q->n) n_out++;
     }
     static const uint32_t REPLACED[] = {RG_SECT_CORNERS, RG_SECT_EDGES, RG_SECT_POLYGON_PATHS, RG_SECT_POLYGON_HOLES};
@@ -141,6 +153,7 @@ done:
     free(o);
     free(planes);
     free(xy);
+    free(house);
     free(tlv);
     rg_writer_free(&w);
     return rc;
@@ -287,7 +300,7 @@ static const step_write_t v7_roof_outlines_writes[] = {
 
 const step_def_t v7_roof_outlines_def = {
     .name             = "v7-roof-outlines",
-    .version          = 1,
+    .version          = 2,  // v2: a roof goes on over the bare places beside it
     .reads            = v7_roof_outlines_reads,
     .n_reads          = sizeof(v7_roof_outlines_reads) / sizeof(v7_roof_outlines_reads[0]),
     .writes           = v7_roof_outlines_writes,
