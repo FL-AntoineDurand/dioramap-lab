@@ -225,5 +225,27 @@
         ]
       }
     ]
+  },
+  {
+    "id": "canada",
+    "name": "Canada",
+    "intro": "Laser surveys come from a national archive, photos from each province, so provinces are covered one by one.",
+    "regions": [
+      {
+        "name": "Ontario",
+        "provider": "ca-on-15, ca-on-16, ca-on-17, ca-on-18",
+        "survey": "national archive of regional surveys since 2016, the newest at the place",
+        "density": "7 to 50, mostly 13 to 25",
+        "layers": "Ontario photos (16 to 20 cm, taken in spring before the leaves), terrain from the laser points; no building outlines nor parcels yet",
+        "note": "The photo server is slow: a first scene can take one to three minutes.",
+        "places": [
+          { "id": "ca-ottawa", "title": "Ottawa, Parliament Hill", "lat": 45.4250, "lon": -75.7000, "radius": 170, "camera": { "from": 150, "distance": 1.8, "at": [0, 0, 20] } },
+          { "id": "ca-cn-tower", "title": "Toronto, the CN Tower", "lat": 43.6422, "lon": -79.3875, "radius": 200, "camera": { "from": 150, "distance": 3.2, "at": [0, 0, 190], "tilt": 18 } },
+          { "id": "ca-kingston", "title": "Kingston, the City Hall", "lat": 44.2298, "lon": -76.4808, "radius": 120, "camera": { "from": 130 } },
+          { "id": "ca-niagara", "title": "Niagara Falls, the Horseshoe Fall", "lat": 43.0790, "lon": -79.0785, "radius": 200, "camera": { "from": 45, "hour": 9.5 } },
+          { "id": "ca-thunder-bay", "title": "Thunder Bay, houses drawn as models", "lat": 48.4300, "lon": -89.2350, "radius": 60, "buildings": true, "camera": {} }
+        ]
+      }
+    ]
   }
 ]

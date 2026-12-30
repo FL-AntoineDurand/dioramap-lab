@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland and New Zealand (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand and Ontario in Canada (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe, New Zealand the first south of the equator.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province, Ontario first.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -198,6 +198,7 @@ requests (§10).
 | **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
 | **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Building outlines and parcels, open | Open, credit required [10] | Done, see §12 |
 | **New Zealand** | Region by region, almost all of the country, LAZ, mostly 7 to 25 pts/m² | RGB and infrared, 5 to 40 cm, open | National, open | CC BY 4.0 | Done, see §12 |
+| **Canada** | National archive of regional surveys, 1 km COPC tiles, 7 to 50 pts/m² | By province. Ontario: RGB and infrared, 16 to 20 cm, open | National outlines in one 7 GB file; no parcels | Open Government Licences | Ontario done, see §12 |
 | **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | NAIP, RGB and infrared, 0.6 m | USA Structures; no national parcel map | 3DEP on AWS: US public domain [12] | Done, see §12 |
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
 | **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
@@ -240,7 +241,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P15 | `de-rp` (Rhineland-Palatinate), photos from partial reads of JPEG 2000 files | done: eleven places inspected, two viewed; roofs of all 35 buildings at seven addresses |
 | P16 | `ch-swisstopo` (Switzerland, Liechtenstein), LAS files, greenness instead of infrared | done: twelve places inspected, two viewed; roofs of all 43 buildings at nine addresses |
 | P17 | `nz-linz` (New Zealand), photos and terrain from partial reads of GeoTIFF files, southern summer | done: 13 places inspected, six viewed; roofs of all 31 buildings at eleven addresses. Picker entry missing |
-| P18 | Next countries, from the archive where possible (§12) | open |
+| P18 | `ca-on-15` to `ca-on-18` (Ontario), tiles found by name in a bucket, photos from an ArcGIS image service | done: twelve places inspected, seven viewed; models of buildings seen at three addresses. Outlines and picker entry missing |
+| P19 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -494,6 +496,29 @@ Invercargill, Russell, Milford Sound, and Geraldine between river and fields. A 
 - Six photo surveys of 2025 and 2026 have raw 16-bit tones and are left out. Older ones cover all but 0.4% of the photographed area.
 - Where no survey shows the open sea, the surroundings are white.
 - At the edge of a survey a scene shows only the part that this survey covers.
+
+**Canada** has one archive of laser surveys, CanElevation, kept by Natural Resources Canada, but each province has its own photos. So
+there is one descriptor per province and UTM zone; Ontario spans zones 15 to 18. Tables in `ca-on.c` list the surveys, newest
+first, each with its bounds and the pattern of its file names. `tools/providers/ca-surveys.py` writes the tables again.
+
+- `driver_s3_tiles`: tiles are 1 km COPC files named after their south-west corner. The driver lists the bucket for the columns of
+  tiles under the scene, so it needs no index file. The files of Ottawa are named in the local grid (MTM zone 9) while their points are in
+  UTM: `name_epsg` says so.
+- `driver_arcgis_image`: one request returns the four bands, for colour and infrared at once. The province has a catalogue per
+  period of flights: the newest that covers the place comes first, older ones fill what it does not show.
+
+**Checked in Ontario** (2026-12-30): Ottawa, Toronto, Hamilton, Kingston, London, Sudbury, Thunder Bay, Niagara Falls, Stratford,
+Peterborough, Bracebridge and Kenora, and the classes of the laser points in 22 more towns. A first scene takes 28 to 173 s, most of
+it waiting for the photos.
+
+**Known limits in Ontario**
+
+- The photo service is slow and uneven: the same request takes 2 to 60 s, and sometimes fails and is tried again.
+- No building outlines and no parcels. Models of buildings (`viewer-buildings`) need laser points marked as buildings, which
+  surveys such as those of Ottawa, London, Windsor, Barrie, Sarnia and Bracebridge do not have. `v7-from-address` finds nothing without outlines.
+- The photos are taken in spring, before the leaves: trees are brown, and some have few leaves to tell them from other things.
+- At the edge of a survey a scene shows only the part that this survey covers.
+- The location picker has no entry for it.
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

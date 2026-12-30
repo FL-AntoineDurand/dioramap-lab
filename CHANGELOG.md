@@ -23,6 +23,11 @@
   its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
   On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer
   hedges and trees become roofs.
+- **Canada: Ontario** (`ca-on-15` to `ca-on-18`): 1 km laser tiles of the national archive, photos of the province (16 to
+  20 cm, with near infrared), terrain from the laser points. There are no building outlines or parcels, so
+  `viewer-buildings` makes its models from laser points marked as buildings, where the survey has them. Not in the location picker yet.
+- New shared drivers: tiles found by their name in a public S3 bucket, and photos in four bands from an ArcGIS image service.
+- The border of the United States follows the Rainy River more closely near Fort Frances.
 - **New Zealand** (`nz-linz`), almost all of it: the laser surveys of the regional councils, photos of 5 to 40 cm with near
   infrared, the national 1 m terrain, LINZ building outlines and parcels; roofs too. Not in the location picker yet: the official
   background map needs a key.
