@@ -24,7 +24,8 @@ cross or more jags, and writes to `--out`:
 
 Use `--only gable,hip` for a few houses, and `--random 24 --seed 7` for houses that no change
 was tuned on. With `--random`, add `--patchy` for bent rows whose roof lost most of its points,
-or `--wings` for houses with two to four wings or round towers at several heights. When a
+`--wings` for houses with two to four wings or round towers at several heights, or `--rows` for
+houses side by side. When a
 change is an improvement, run once more with `--save-baseline` and commit `baseline.json`
 with it.
 
@@ -55,14 +56,18 @@ the scores very little (`gable-wide-eaves`).
 
 ## The houses
 
-`houses.py` builds 37 of them: common roofs (flat, shed, gable, hip, mansard and so on),
+`houses.py` builds 39 of them: common roofs (flat, shed, gable, hip, mansard and so on),
 combined volumes (L, T, cross, row houses, lean-to, church, wings at several heights), and
 difficult cases (wide eaves, sloping ground, dormers, courtyard, small tall blocks, round towers, a dormer cutting
-through an eave, a roof with bare patches in the scan, a silo, a turret, a dome, a half-round end). `scan.py` flies a simulated laser over each one, with three
+through an eave, a roof with bare patches in the scan, a silo, a turret, a dome, a half-round end),
+and two rows of houses side by side. `scan.py` flies a simulated laser over each one, with three
 overlapping strips, oblique beams, noise, outliers and some wrongly classed points.
 Walls are only hit where a real scanner would hit them.
 
-Limits: no neighbouring buildings, and curved roofs only as cones and domes, made of so many flat
+In `flat-row` and `gable-row` every house has a footprint and a model of its own, and is scored
+on its own, walls it shares with the next house included.
+
+Limits: curved roofs only as cones and domes, made of so many flat
 sides that they are within a few centimetres of round. Trees and chimneys are in a check of their own:
 
 ## Chimneys and other rooftop objects

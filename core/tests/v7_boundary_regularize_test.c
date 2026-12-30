@@ -1846,6 +1846,121 @@ static void test_plane_type_routing(void) {
     run_plane_type_case(RG_PLANE_TYPE_UNCLASSIFIED, true, true, false);  // treated as roof
 }
 
+// ─── shortcuts of the scoring: same value, to the last bit ──────────
+
+static uint32_t rnd_state = 12345u;
+static double rnd(double lo, double hi) { return lo + (hi - lo) * mulberry32_next(&rnd_state); }
+
+static void test_wsd_shortcuts_are_exact(void) {
+    fprintf(stderr, "== test_wsd_shortcuts_are_exact\n");
+    enum { N_OWN = 300, N_NEAR = 120, N_PTS = N_OWN + N_NEAR, N = 14 };
+    static double u[N_PTS], v[N_PTS], w[N_PTS], still_dist[N_PTS];
+    static uint64_t still_odd[N_PTS], odd[N_PTS];
+    static wsd_last_t last;
+    for (int k = 0; k < N_PTS; k++) { u[k] = rnd(-6, 6); v[k] = rnd(-6, 6); w[k] = rnd(-0.1, 1); }
+    wsd_points_t pts = { u, v, w, N_OWN, u + N_OWN, v + N_OWN, w + N_OWN, N_NEAR };
+    last.still_dist = still_dist; last.still_odd = still_odd; last.odd = odd;
+    wsd_memo_t* memo = (wsd_memo_t*)calloc(WSD_MEMO_SIZE, sizeof *memo);
+    CHECK(memo != NULL);
+    if (!memo) return;
+
+    double U[N], V[N];
+    for (int k = 0; k < N; k++) {
+        double a = 2 * M_PI * k / N, r = k % 2 ? 5 : 3.5;
+        U[k] = r * cos(a); V[k] = r * sin(a);
+    }
+    U[1] = U[0]; V[1] = V[0];     // a side of length zero
+    V[3] = V[2];                  // a level side
+    int wrong = 0, not_zero = 0;
+    for (int round = 0; round < 400; round++) {
+        // One, two or six corners try several places, then go back; every
+        // few rounds a move is kept, and once a corner disappears.
+        int n = round < 300 ? N : N - 1, n_moving = round % 9 == 8 ? 6 : 1 + round % 2;
+        double U0[N], V0[N];
+        memcpy(U0, U, sizeof U); memcpy(V0, V, sizeof V);
+        int at = (int)rnd(0, n);
+        for (int trial = 0; trial < 6; trial++) {
+            for (int q = 0; q < n_moving; q++) {
+                int k = (at + q * (round % 3 + 1)) % n;
+                U[k] = U0[k] + rnd(-1, 1); V[k] = V0[k] + rnd(-1, 1);
+            }
+            for (int twice = 0; twice < 2; twice++) {
+                double got  = wsd_eval(7, &pts, &last, round % 4 ? memo : NULL, U, V, (uint32_t)n);
+                double want = wsd_from_scratch(&pts, U, V, (uint32_t)n);
+                if (memcmp(&got, &want, sizeof got) != 0) wrong++;
+                if (got > 0) not_zero++;
+            }
+        }
+        if (round % 5) { memcpy(U, U0, sizeof U); memcpy(V, V0, sizeof V); }
+    }
+    CHECK(wrong == 0);
+    CHECK(not_zero == 4800);
+    free(memo);
+}
+
+static void test_far_pairs_are_inactive(void) {
+    fprintf(stderr, "== test_far_pairs_are_inactive\n");
+    const pair_cost_fn_t fns[3] = { pair_hcop_cost, pair_vcop_cost, pair_collinear_cost };
+    int cut = 0, wrong = 0;
+    for (int k = 0; k < 30000; k++) {
+        double p[4][3], reach = rnd(0.01, 3);
+        for (int c = 0; c < 4; c++) for (int x = 0; x < 3; x++) p[c][x] = rnd(-reach, reach);
+        const double two_sigma_sq = 0.02, huge = 1.0e6;
+        // The squared residual itself, read through the clamped shape far below its limit.
+        double sq   = fns[k % 3](p[0], p[1], p[2], p[3], huge, 3) * huge;
+        double cost = fns[k % 3](p[0], p[1], p[2], p[3], two_sigma_sq, 0);
+        double full = saturate(sq, two_sigma_sq, 0);
+        if (cost == 1.0 && full < 1.0) cut++;
+        if ((cost < R7_ACTIVE_THRESH) != (full < R7_ACTIVE_THRESH)) wrong++;
+        if (cost < R7_ACTIVE_THRESH && fabs(cost - full) > 1e-9) wrong++;
+    }
+    CHECK(wrong == 0);
+    CHECK(cut > 1000);
+}
+
+// A city block has hundreds of roofs, and each may need new corners. Room for
+// only 64 of them in all used to stop the whole program.
+static void test_many_roofs_get_new_corners(void) {
+    fprintf(stderr, "== test_many_roofs_get_new_corners\n");
+    enum { ROOFS = 72, SIDE = 9, PTS = ROOFS * SIDE * SIDE };
+    static v7_br_input_plane_t        planes[ROOFS];
+    static v7_br_input_corner_t       corners[ROOFS * 4];
+    static v7_br_input_polygon_path_t paths[ROOFS];
+    static uint32_t plane_ids[ROOFS], ids[ROOFS * 4];
+    static float    pos[PTS * 3];
+    static int16_t  owner[PTS];
+    size_t k = 0;
+    for (uint32_t r = 0; r < ROOFS; r++) {
+        // The outline is a 4 m square, the points also cover a gable-shaped
+        // piece beyond one side, which only a new corner can take in.
+        const double x0 = 20.0 * r, X[4] = { 0, 4, 4, 0 }, Z[4] = { 0, 0, 4, 4 };
+        planes[r] = mk_flat_plane(r, 5.0);
+        plane_ids[r] = r;
+        for (uint32_t c = 0; c < 4; c++) {
+            ids[4*r + c] = 4*r + c;
+            corners[4*r + c] = mk_corner(4*r + c, x0 + X[c], 5, Z[c], &plane_ids[r], 1, NULL, 0);
+        }
+        paths[r] = (v7_br_input_polygon_path_t){ .plane_id = r, .corner_ids = &ids[4*r], .n_corners = 4 };
+        for (int i = 0; i < SIDE; i++) for (int j = 0; j < SIDE; j++, k++) {
+            double z = 0.5 * i, reach = z < 4 ? 4 + 1.5 * (2 - fabs(z - 2)) : 4;
+            pos[3*k] = (float)(x0 + reach * j / (SIDE - 1)); pos[3*k + 1] = 5; pos[3*k + 2] = (float)z;
+            owner[k] = (int16_t)r;
+        }
+    }
+    v7_br_params_t params; v7_br_params_default(&params);
+    params.max_iterations  = 33;            // the 12th round adds corners
+    params.use_joint_moves = false;
+    v7_br_outputs_t out; v7_br_outputs_init(&out);
+    int rc = v7_br_compute(planes, ROOFS, corners, ROOFS * 4, NULL, 0, paths, ROOFS, NULL, 0, NULL, 0,
+                           pos, PTS, owner, NULL, 0.12, &params, &out);
+    CHECK(rc == 0);
+    CHECK(out.n_polygon_paths == ROOFS);
+    size_t more = 0;  // a later round may drop one again
+    for (size_t p = 0; p < out.n_polygon_paths; p++) more += out.polygon_paths[p].n_corners > 4;
+    CHECK(more > 64);
+    v7_br_outputs_free(&out);
+}
+
 int main(void) {
     test_null_params_rejected();
     test_all_null_zero_counts_noop();
@@ -1880,6 +1995,9 @@ int main(void) {
     test_t7_folded_ridge_tie_refuses();
     test_t7_growth_and_oom();
     test_plane_type_routing();
+    test_many_roofs_get_new_corners();
+    test_wsd_shortcuts_are_exact();
+    test_far_pairs_are_inactive();
     fprintf(stderr, "\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

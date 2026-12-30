@@ -103,11 +103,12 @@ def write_case(house, folder, seed=1):
     # Real building outlines are slightly off, so the pipeline never gets a perfect one.
     rng = np.random.default_rng(seed + 1000)
     dx, dy = rng.uniform(-0.4, 0.4, 2)
-    ring = np.array(house.outline.simplify(0.01).exterior.coords)[:-1]
+    rings = [[{"x": x + dx, "z": -(y + dy)} for x, y in np.array(o.simplify(0.01).exterior.coords)[:-1]]
+             for o in ([u.outline for u in house.units] if hasattr(house, "units") else [house.outline])]
     spec = folder / f"{house.name}.json"
     spec.write_text(json.dumps({
         "type": "real", "id": house.name, "dataFile": f"{house.name}.bin",
-        "footprint": [{"x": x + dx, "z": -(y + dy)} for x, y in ring],
+        "footprint": rings[0], "neighbours": rings[1:],
         "metadata": {"l93_center": {"x": 0, "y": 0}},
     }))
     return spec

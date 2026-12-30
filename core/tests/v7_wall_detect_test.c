@@ -51,6 +51,8 @@ typedef struct {
     v7_wd_input_ring_t rings[8];
     size_t n_rings;
     double ring_pts[8][8 * 3];
+    v7_wd_shared_edge_t shared[4];
+    size_t n_shared;
     float pos[3 * MAX_PTS];
     int32_t owner[MAX_PTS];
     size_t n_pts;
@@ -110,7 +112,7 @@ static void reset(void) { memset(&fx, 0, sizeof(fx)); }
 static v7_wd_outputs_t run(void) {
     v7_wd_params_t params; v7_wd_params_default(&params);
     v7_wd_outputs_t out;
-    const int rc = v7_wd_compute(fx.planes, fx.n_planes, fx.rings, fx.n_rings, fx.pos, fx.n_pts,
+    const int rc = v7_wd_compute(fx.planes, fx.n_planes, fx.rings, fx.n_rings, fx.shared, fx.n_shared, fx.pos, fx.n_pts,
                                  fx.owner, 0.12, 100, 1000, &params, &out);
     CHECK(rc == 0);
     CHECK(out.n_wall_corners == 4 * out.n_wall_planes);
@@ -139,7 +141,7 @@ static void test_bad_and_empty_inputs(void) {
     fprintf(stderr, "== test_bad_and_empty_inputs\n");
     v7_wd_params_t params; v7_wd_params_default(&params);
     v7_wd_outputs_t out;
-    CHECK(v7_wd_compute(NULL, 0, NULL, 0, NULL, 0, NULL, 0.12, 0, 0, &params, &out) == -1);
+    CHECK(v7_wd_compute(NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0.12, 0, 0, &params, &out) == -1);
     reset();
     add_ground(0, 0, 0, 0);
     out = run();                       // no roof at all
@@ -190,6 +192,30 @@ static void test_overhang_from_points(void) {
     CHECK(find_wall(&out, 0, -1, -0.6) >= 0);
     CHECK_CLOSE(total_area(&out), 2 * (6.8 + 4.8) * 5.0, 0.5);
     v7_wd_outputs_free(&out);
+}
+
+// The same house with a neighbour at x = 0, whose footprint is 0.3 m off. That
+// wall gets no overhang. One that is shared along less than half of the eave, or
+// lies further away, changes nothing.
+static void test_shared_wall_has_no_overhang(void) {
+    fprintf(stderr, "== test_shared_wall_has_no_overhang\n");
+    const struct { v7_wd_shared_edge_t edge; double wall; } cases[] = {
+        {{-0.3, 6, -0.3, 0}, 0.0}, {{-0.3, 0, -0.3, 2}, -0.6}, {{-2, 0, -2, 6}, -0.6}, {{-3, 0, 3, 0}, -0.6}};
+    for (size_t i = 0; i < 4; i++) {
+        reset();
+        add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+        add_ground(0, 0, 8, 6);
+        for (double y = 0.5; y < 4.0; y += 0.25)
+            for (double z = 0.8; z < 5.2; z += 0.5) add_point(7.4, y, z, -1);
+        fx.shared[0] = cases[i].edge;
+        fx.n_shared = 1;
+        v7_wd_outputs_t out = run();
+        CHECK(out.n_wall_planes == 4);
+        CHECK(find_wall(&out, -1, 0, cases[i].wall) >= 0);
+        CHECK(find_wall(&out, 1, 0, 7.4) >= 0);
+        CHECK(find_wall(&out, 0, 1, 5.4) >= 0);
+        v7_wd_outputs_free(&out);
+    }
 }
 
 // Nothing seen under the eaves: the default overhang applies.
@@ -289,6 +315,7 @@ int main(void) {
     test_bad_and_empty_inputs();
     test_box_without_overhang();
     test_overhang_from_points();
+    test_shared_wall_has_no_overhang();
     test_default_overhang();
     test_next_roof_side_is_not_ground();
     test_no_wall_under_ridge();

@@ -48,7 +48,9 @@
 // it doesn't need the polygon to be exact — it needs to KNOW where the
 // roof is, then look around. We collect every lidar point within
 // `buffer_m` (default 5 m) of the footprint in the horizontal plane
-// (PIP-inside ∪ ≤ buffer_m to any polygon edge). All points are listed
+// (PIP-inside ∪ ≤ buffer_m to any polygon edge), unless another footprint
+// is nearer to it: in a row of houses, the roof and the street front next
+// door would otherwise become part of this one. All points are listed
 // undifferentiated in `point_indices` — candidates that want the
 // "definitely inside" subset can re-run PIP locally with the footprint
 // (which is right there in the same record).
@@ -298,6 +300,68 @@ static int pack_record(const double* footprint, uint32_t n_verts,
 }
 
 // ---------------------------------------------------------------------------
+// All footprints
+// ---------------------------------------------------------------------------
+
+typedef struct footprint {
+    double*  xyz;      // open ring; z is 0 until the points of the building are known
+    uint32_t n;
+    double   box[4];   // xmin, ymin, xmax, ymax
+} footprint_t;
+
+static void free_footprints(footprint_t* fps, size_t n) {
+    for (size_t i = 0; i < n; i++) free(fps[i].xyz);
+    free(fps);
+}
+
+// Every outer ring, in file order. Polygon → coords[0]; MultiPolygon → coords[i][0].
+static int read_footprints(json_t* features, footprint_t** out, size_t* n_out) {
+    size_t cap = 0;
+    const size_t nf = json_array_size(features);
+    for (size_t fi = 0; fi < nf; fi++) {
+        json_t* geom = json_object_get(json_array_get(features, fi), "geometry");
+        const char* type = json_string_value(json_object_get(geom, "type"));
+        json_t* coords = json_object_get(geom, "coordinates");
+        if (!type || !json_is_array(coords)) continue;
+        const bool multi = strcmp(type, "MultiPolygon") == 0;
+        if (!multi && strcmp(type, "Polygon") != 0) continue;
+        const size_t np = multi ? json_array_size(coords) : 1;
+        for (size_t pi = 0; pi < np; pi++) {
+            json_t* ring = json_array_get(multi ? json_array_get(coords, pi) : coords, 0);
+            if (!json_is_array(ring)) continue;
+            uint32_t n = 0;
+            double* xyz = footprint_doubles(ring, 0.0, &n);
+            if (!xyz || n < 3) { free(xyz); continue; }
+            if (*n_out == cap) {
+                cap = cap ? cap * 2 : 16;
+                footprint_t* nw = realloc(*out, cap * sizeof(footprint_t));
+                if (!nw) { free(xyz); return -1; }
+                *out = nw;
+            }
+            footprint_t* f = &(*out)[(*n_out)++];
+            f->xyz = xyz;
+            f->n = n;
+            footprint_bbox_xy(xyz, n, &f->box[0], &f->box[1], &f->box[2], &f->box[3]);
+        }
+    }
+    return 0;
+}
+
+// True when another building is nearer to (x, y) than `d2`, the squared distance
+// to footprint `self`.
+static bool nearer_to_another(const footprint_t* fps, size_t n, size_t self,
+                              double x, double y, double d2) {
+    const double d = sqrt(d2);
+    for (size_t i = 0; i < n; i++) {
+        const double* b = fps[i].box;
+        if (i == self || x < b[0] - d || y < b[1] - d || x > b[2] + d || y > b[3] + d) continue;
+        if (point_in_poly(fps[i].xyz, fps[i].n, x, y) ||
+            dist_to_polygon_xy_squared(fps[i].xyz, fps[i].n, x, y) < d2) return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
 // Main exec
 // ---------------------------------------------------------------------------
 
@@ -338,174 +402,138 @@ static int exec_fn(step_context_t* ctx) {
     // record (centroid xyz + bbox_min xyz + bbox_max xyz). Fixed-stride
     // ARRAY_INLINE — same length as `records`.
     double* frames = NULL;
+    footprint_t* fps = NULL;
+    size_t n_fps = 0;
 
-    size_t nf = json_array_size(features);
-    for (size_t fi = 0; fi < nf; fi++) {
-        json_t* f = json_array_get(features, fi);
-        if (!json_is_object(f)) continue;
-        json_t* geom = json_object_get(f, "geometry");
-        if (!json_is_object(geom)) continue;
-        const char* gtype = json_string_value(json_object_get(geom, "type"));
-        json_t* coords = json_object_get(geom, "coordinates");
-        if (!gtype || !json_is_array(coords)) continue;
+    if (read_footprints(features, &fps, &n_fps) != 0) goto out_fail;
 
-        // Outer rings to walk. Polygon → coords[0]; MultiPolygon → coords[i][0].
-        size_t n_rings = 0;
-        json_t* rings[64];
-        if (strcmp(gtype, "Polygon") == 0) {
-            json_t* r = json_array_get(coords, 0);
-            if (json_is_array(r) && n_rings < 64) rings[n_rings++] = r;
-        } else if (strcmp(gtype, "MultiPolygon") == 0) {
-            size_t np = json_array_size(coords);
-            for (size_t pi = 0; pi < np && n_rings < 64; pi++) {
-                json_t* poly = json_array_get(coords, pi);
-                if (!json_is_array(poly)) continue;
-                json_t* r = json_array_get(poly, 0);
-                if (json_is_array(r)) rings[n_rings++] = r;
+    for (size_t fi = 0; fi < n_fps; fi++) {
+        double* footprint = fps[fi].xyz;
+        const uint32_t n_verts = fps[fi].n;
+
+        // Footprint xy bbox (L93) — used to compute the expanded
+        // prefilter window (footprint + buffer_m on every side).
+        const double bxmin = fps[fi].box[0] - params.buffer_m;
+        const double bymin = fps[fi].box[1] - params.buffer_m;
+        const double bxmax = fps[fi].box[2] + params.buffer_m;
+        const double bymax = fps[fi].box[3] + params.buffer_m;
+        const double buffer2 = params.buffer_m * params.buffer_m;
+
+        // Walk all points. Accept iff PIP-inside OR within buffer_m of
+        // any footprint edge. Track collected-point xy bbox so the
+        // record carries the actual extent of the included cloud
+        // (which can exceed the footprint bbox by buffer_m).
+        uint32_t* idx_buf = NULL;
+        size_t idx_cap = 0;
+        uint32_t idx_count = 0;
+        double zmin = INFINITY, zmax = -INFINITY;
+        double pt_xmin = INFINITY, pt_ymin = INFINITY;
+        double pt_xmax = -INFINITY, pt_ymax = -INFINITY;
+        // Centroid accumulator → emitted in building-local-frames
+        // alongside the bbox (Phase 5.1c). Used by every downstream v7
+        // step that does building-local geometry (kd-tree build,
+        // coordinate-frame shift before F32 cast, plane equation
+        // re-translation).
+        double cx_sum = 0.0, cy_sum = 0.0, cz_sum = 0.0;
+
+        for (size_t pi = 0; pi < n_points; pi++) {
+            double px = positions[3 * pi];
+            double py = positions[3 * pi + 1];
+            if (px < bxmin || px > bxmax || py < bymin || py > bymax) continue;
+            bool inside = point_in_poly(footprint, n_verts, px, py);
+            if (!inside) {
+                // Boundary-proximity test. The xy bbox prefilter
+                // already cut points that can't be within buffer_m of
+                // the footprint, but the bbox is rectangular and the
+                // buffer is round — the per-edge distance test is
+                // what makes "5 m around the polygon" precise.
+                const double d2 = dist_to_polygon_xy_squared(footprint, n_verts, px, py);
+                if (d2 > buffer2) continue;
+                if (nearer_to_another(fps, n_fps, fi, px, py, d2)) continue;
             }
+            if (idx_count == idx_cap) {
+                size_t nc = idx_cap ? idx_cap * 2 : 256;
+                uint32_t* nw = realloc(idx_buf, nc * sizeof(uint32_t));
+                if (!nw) {
+                    free(idx_buf);
+                    idx_buf = NULL;
+                    break;
+                }
+                idx_buf = nw;
+                idx_cap = nc;
+            }
+            idx_buf[idx_count++] = (uint32_t)pi;
+            double pz = positions[3 * pi + 2];
+            if (pz < zmin) zmin = pz;
+            if (pz > zmax) zmax = pz;
+            if (px < pt_xmin) pt_xmin = px;
+            if (py < pt_ymin) pt_ymin = py;
+            if (px > pt_xmax) pt_xmax = px;
+            if (py > pt_ymax) pt_ymax = py;
+            cx_sum += px;
+            cy_sum += py;
+            cz_sum += pz;
+        }
+        if (!idx_buf) continue; // OOM during walk → drop ring, keep going
+        if (idx_count < params.min_points) {
+            free(idx_buf);
+            continue;
         }
 
-        for (size_t ri = 0; ri < n_rings; ri++) {
-            json_t* ring = rings[ri];
+        // ground_z = min-z of collected points. With the buffer this
+        // typically includes some street/sidewalk hits near the
+        // building, which is closer to the true ground than min-z of
+        // strict-PIP would have given (roof points overhang the
+        // walls; strict-PIP would miss the wall-base hits).
+        double ground_z = zmin;
+        for (uint32_t i = 0; i < n_verts; i++) footprint[3 * i + 2] = ground_z;
 
-            // Footprint in raw L93 with provisional z=0 — patched
-            // to the inlier min-z once the PIP scan completes.
-            uint32_t n_verts = 0;
-            double* footprint = footprint_doubles(ring, 0.0, &n_verts);
-            if (!footprint || n_verts < 3) {
-                free(footprint);
-                continue;
-            }
+        // bbox xy reflects the actual collected-point extent (may
+        // exceed the footprint bbox by up to buffer_m on each side
+        // due to the boundary-proximity points).
+        double bbox6[6];
+        bbox6[0] = pt_xmin;
+        bbox6[1] = pt_ymin;
+        bbox6[2] = zmin;
+        bbox6[3] = pt_xmax;
+        bbox6[4] = pt_ymax;
+        bbox6[5] = zmax;
 
-            // Footprint xy bbox (L93) — used to compute the expanded
-            // prefilter window (footprint + buffer_m on every side).
-            double fxmin, fymin, fxmax, fymax;
-            footprint_bbox_xy(footprint, n_verts, &fxmin, &fymin, &fxmax, &fymax);
-            const double bxmin = fxmin - params.buffer_m;
-            const double bymin = fymin - params.buffer_m;
-            const double bxmax = fxmax + params.buffer_m;
-            const double bymax = fymax + params.buffer_m;
-            const double buffer2 = params.buffer_m * params.buffer_m;
-
-            // Walk all points. Accept iff PIP-inside OR within buffer_m of
-            // any footprint edge. Track collected-point xy bbox so the
-            // record carries the actual extent of the included cloud
-            // (which can exceed the footprint bbox by buffer_m).
-            uint32_t* idx_buf = NULL;
-            size_t idx_cap = 0;
-            uint32_t idx_count = 0;
-            double zmin = INFINITY, zmax = -INFINITY;
-            double pt_xmin = INFINITY, pt_ymin = INFINITY;
-            double pt_xmax = -INFINITY, pt_ymax = -INFINITY;
-            // Centroid accumulator → emitted in building-local-frames
-            // alongside the bbox (Phase 5.1c). Used by every downstream v7
-            // step that does building-local geometry (kd-tree build,
-            // coordinate-frame shift before F32 cast, plane equation
-            // re-translation).
-            double cx_sum = 0.0, cy_sum = 0.0, cz_sum = 0.0;
-
-            for (size_t pi = 0; pi < n_points; pi++) {
-                double px = positions[3 * pi];
-                double py = positions[3 * pi + 1];
-                if (px < bxmin || px > bxmax || py < bymin || py > bymax) continue;
-                bool inside = point_in_poly(footprint, n_verts, px, py);
-                if (!inside) {
-                    // Boundary-proximity test. The xy bbox prefilter
-                    // already cut points that can't be within buffer_m of
-                    // the footprint, but the bbox is rectangular and the
-                    // buffer is round — the per-edge distance test is
-                    // what makes "5 m around the polygon" precise.
-                    if (dist_to_polygon_xy_squared(footprint, n_verts, px, py)
-                        > buffer2) continue;
-                }
-                if (idx_count == idx_cap) {
-                    size_t nc = idx_cap ? idx_cap * 2 : 256;
-                    uint32_t* nw = realloc(idx_buf, nc * sizeof(uint32_t));
-                    if (!nw) {
-                        free(idx_buf);
-                        free(footprint);
-                        idx_buf = NULL;
-                        break;
-                    }
-                    idx_buf = nw;
-                    idx_cap = nc;
-                }
-                idx_buf[idx_count++] = (uint32_t)pi;
-                double pz = positions[3 * pi + 2];
-                if (pz < zmin) zmin = pz;
-                if (pz > zmax) zmax = pz;
-                if (px < pt_xmin) pt_xmin = px;
-                if (py < pt_ymin) pt_ymin = py;
-                if (px > pt_xmax) pt_xmax = px;
-                if (py > pt_ymax) pt_ymax = py;
-                cx_sum += px;
-                cy_sum += py;
-                cz_sum += pz;
-            }
-            if (!idx_buf) continue; // OOM during walk → drop ring, keep going
-            if (idx_count < params.min_points) {
+        // Pack record.
+        if (n_records == cap_records) {
+            size_t nc = cap_records ? cap_records * 2 : 16;
+            ring_record_buf_t* nw = realloc(records, nc * sizeof(ring_record_buf_t));
+            double* nfr = realloc(frames, nc * 9 * sizeof(double));
+            if (!nw || !nfr) {
+                free(nw); free(nfr);
                 free(idx_buf);
-                free(footprint);
-                continue;
-            }
-
-            // ground_z = min-z of collected points. With the buffer this
-            // typically includes some street/sidewalk hits near the
-            // building, which is closer to the true ground than min-z of
-            // strict-PIP would have given (roof points overhang the
-            // walls; strict-PIP would miss the wall-base hits).
-            double ground_z = zmin;
-            for (uint32_t i = 0; i < n_verts; i++) footprint[3 * i + 2] = ground_z;
-
-            // bbox xy reflects the actual collected-point extent (may
-            // exceed the footprint bbox by up to buffer_m on each side
-            // due to the boundary-proximity points).
-            double bbox6[6];
-            bbox6[0] = pt_xmin;
-            bbox6[1] = pt_ymin;
-            bbox6[2] = zmin;
-            bbox6[3] = pt_xmax;
-            bbox6[4] = pt_ymax;
-            bbox6[5] = zmax;
-
-            // Pack record.
-            if (n_records == cap_records) {
-                size_t nc = cap_records ? cap_records * 2 : 16;
-                ring_record_buf_t* nw = realloc(records, nc * sizeof(ring_record_buf_t));
-                double* nfr = realloc(frames, nc * 9 * sizeof(double));
-                if (!nw || !nfr) {
-                    free(nw); free(nfr);
-                    free(idx_buf);
-                    free(footprint);
-                    goto out_fail;
-                }
-                records = nw;
-                frames = nfr;
-                cap_records = nc;
-            }
-            if (pack_record(footprint, n_verts, idx_buf, idx_count, bbox6, ground_z,
-                            &records[n_records]) != 0) {
-                free(idx_buf);
-                free(footprint);
                 goto out_fail;
             }
-            // Stash centroid + bbox in the parallel frames buffer.
-            double inv = 1.0 / (double)idx_count;
-            frames[n_records * 9 + 0] = cx_sum * inv;
-            frames[n_records * 9 + 1] = cy_sum * inv;
-            frames[n_records * 9 + 2] = cz_sum * inv;
-            frames[n_records * 9 + 3] = bbox6[0]; // xmin
-            frames[n_records * 9 + 4] = bbox6[1]; // ymin
-            frames[n_records * 9 + 5] = bbox6[2]; // zmin
-            frames[n_records * 9 + 6] = bbox6[3]; // xmax
-            frames[n_records * 9 + 7] = bbox6[4]; // ymax
-            frames[n_records * 9 + 8] = bbox6[5]; // zmax
-            n_records++;
-
-            free(idx_buf);
-            free(footprint);
+            records = nw;
+            frames = nfr;
+            cap_records = nc;
         }
+        if (pack_record(footprint, n_verts, idx_buf, idx_count, bbox6, ground_z,
+                        &records[n_records]) != 0) {
+            free(idx_buf);
+            goto out_fail;
+        }
+        // Stash centroid + bbox in the parallel frames buffer.
+        double inv = 1.0 / (double)idx_count;
+        frames[n_records * 9 + 0] = cx_sum * inv;
+        frames[n_records * 9 + 1] = cy_sum * inv;
+        frames[n_records * 9 + 2] = cz_sum * inv;
+        frames[n_records * 9 + 3] = bbox6[0]; // xmin
+        frames[n_records * 9 + 4] = bbox6[1]; // ymin
+        frames[n_records * 9 + 5] = bbox6[2]; // zmin
+        frames[n_records * 9 + 6] = bbox6[3]; // xmax
+        frames[n_records * 9 + 7] = bbox6[4]; // ymax
+        frames[n_records * 9 + 8] = bbox6[5]; // zmax
+        n_records++;
+
+        free(idx_buf);
     }
+    free_footprints(fps, n_fps);
     json_decref(root);
 
     // --- pack the array-inline blob via blob_push (8-byte-aligned framing).
@@ -553,6 +581,8 @@ static int exec_fn(step_context_t* ctx) {
     return rc;
 
 out_fail:
+    free_footprints(fps, n_fps);
+    json_decref(root);
     if (records) {
         for (size_t k = 0; k < n_records; k++) free(records[k].bytes);
         free(records);
@@ -598,7 +628,8 @@ const step_def_t extract_buildings_def = {
     //     mandatory because the writes set changed.
     // v5: per-building-records is now called extracted-buildings, because
     //     v7-round-parts writes per-building-records from it.
-    .version = 5,
+    // v6: a point outside the footprint goes to the nearest building only.
+    .version = 6,
     .reads = reads_arr,
     .n_reads = sizeof(reads_arr) / sizeof(reads_arr[0]),
     .writes = writes_arr,

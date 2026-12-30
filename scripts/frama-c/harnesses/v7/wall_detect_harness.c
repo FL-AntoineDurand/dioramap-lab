@@ -39,7 +39,7 @@ int main(void) {
     v7_wd_params_t params;
     v7_wd_params_default(&params);
     v7_wd_outputs_t out;
-    (void)v7_wd_compute(planes, 2, rings, 1, positions, N_PTS, owner,
+    (void)v7_wd_compute(planes, 2, rings, 1, NULL, 0, positions, N_PTS, owner,
                         /*point_plane_dist_threshold=*/0.1, 2, N_CORNERS, &params, &out);
     v7_wd_outputs_free(&out);
     return 0;

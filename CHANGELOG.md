@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Very large buildings no longer stop the processor** (`v7-boundary-regularize`): a building that
+  needed more than 64 new corners aborted the whole program. The room now grows with the number of
+  roofs. Closing such a building (`v7-close-shape`) takes minutes instead of tens of minutes, with the
+  same result.
+- **Old, dense blocks no longer take minutes** (`v7-boundary-regularize`): the clean-up of the outlines
+  skips work that cannot change its answer, and gives the same result to the byte. A block in Roeselare
+  goes from 53 to 10 seconds.
+- **Houses in a row no longer run over their neighbours** (`extract-buildings` v6): a laser point
+  outside a footprint goes to the nearest building only. On 48 new synthetic houses in rows, roofs go
+  from 52 to 97 and walls from 34 to 90. The wall that two houses share has no overhang
+  (`v7-wall-detect` v5), which brings walls to 94. The roof shape check has two rows of houses, and
+  `--random N --rows` makes more.
 - **Large roofs with too few known corners keep their outline** (`v7-boundary-polygons-2` v7): when
   the outline covers less than half of a roof's points, it is taken from the contour of the points, if the points fill it.
   The middle house of a terraced row in Berlin gets its roof. Synthetic houses keep their scores.

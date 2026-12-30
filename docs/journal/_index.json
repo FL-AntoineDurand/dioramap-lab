@@ -1,10 +1,10 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 208,
+  "total": 212,
   "categoryCounts": {
     "benchmark": 11,
-    "bugfix": 22,
-    "development": 79,
+    "bugfix": 25,
+    "development": 80,
     "experiment": 10,
     "design": 16,
     "finding": 25,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 169,
+    "concluded": 173,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,19 +25,19 @@
     "export": 2,
     "real-data": 4,
     "large-buildings": 1,
-    "v7": 51,
+    "v7": 55,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
     "cache": 2,
-    "synthetic": 18,
+    "synthetic": 19,
     "scoring": 4,
     "tower": 2,
     "hip": 2,
-    "close-shape": 10,
+    "close-shape": 11,
     "votes": 2,
     "outlines": 3,
-    "footprint": 4,
+    "footprint": 6,
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
@@ -49,12 +49,12 @@
     "clustering": 4,
     "round-parts": 1,
     "dome": 1,
-    "walls": 5,
+    "walls": 6,
     "jags": 1,
-    "overhang": 3,
+    "overhang": 4,
     "watertight": 3,
     "ablation": 2,
-    "regularize": 1,
+    "regularize": 3,
     "classify": 2,
     "boundary-regularize": 14,
     "boundary-classify": 3,
@@ -70,7 +70,7 @@
     "ground-truth": 6,
     "skip-wall-planes": 1,
     "design": 10,
-    "roof": 2,
+    "roof": 3,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
@@ -511,7 +511,11 @@
     "pvgis": 1,
     "feasibility": 1,
     "outline": 1,
-    "terraced-houses": 1
+    "terraced-houses": 3,
+    "performance": 2,
+    "dense-blocks": 1,
+    "belgium": 1,
+    "lod2-contest": 1
   },
   "milestones": [
     {
@@ -620,6 +624,83 @@
         "2026-12-29-lod2-benchmark-files"
       ],
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
+    },
+    {
+      "id": "2026-12-29-very-large-buildings",
+      "date": "2026-12-29",
+      "title": "Very large buildings — no abort, and a faster closing step",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "close-shape",
+        "performance",
+        "lod2-contest",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-old-dense-blocks-finish"
+      ],
+      "path": "2026/12/2026-12-29-very-large-buildings.md"
+    },
+    {
+      "id": "2026-12-29-old-dense-blocks-finish",
+      "date": "2026-12-29",
+      "title": "Old, dense blocks — the outline clean-up finishes, with the same result",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "performance",
+        "dense-blocks",
+        "belgium",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-each-point-to-its-nearest-building"
+      ],
+      "path": "2026/12/2026-12-29-old-dense-blocks-finish.md"
+    },
+    {
+      "id": "2026-12-29-shared-walls-have-no-overhang",
+      "date": "2026-12-29",
+      "title": "Houses in a row — the wall they share has no overhang",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "walls",
+        "overhang",
+        "footprint",
+        "terraced-houses",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-each-point-to-its-nearest-building"
+      ],
+      "path": "2026/12/2026-12-29-shared-walls-have-no-overhang.md"
+    },
+    {
+      "id": "2026-12-29-each-point-to-its-nearest-building",
+      "date": "2026-12-29",
+      "title": "Houses in a row — each laser point goes to its nearest building",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "roof",
+        "footprint",
+        "terraced-houses",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-outline-from-the-contour",
+        "2026-02-26-row-houses-v6-breakthrough"
+      ],
+      "path": "2026/12/2026-12-29-each-point-to-its-nearest-building.md"
     },
     {
       "id": "2026-12-29-outline-from-the-contour",

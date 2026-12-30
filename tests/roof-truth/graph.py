@@ -51,8 +51,13 @@ def read_planes(path):
 
 def read_flats(path):
     """All live polygons of the artifact (roofs, walls, floor), as Flat objects."""
-    out = []
+    return [f for building in read_buildings(path) for f in building]
+
+
+def read_buildings(path):
+    """The same, as one list per building."""
     for section in sections(path):
+        out = []
         planes = {}
         for r in inline_items(section[PLANES]):
             pid, flags = struct.unpack_from("<IH", r, 0)
@@ -69,4 +74,4 @@ def read_flats(path):
         for pid, outer in rings[PATHS]:
             kind, overhang = planes[pid]
             out.append(Flat(kind, outer, [h for p, h in rings[HOLES] if p == pid], overhang))
-    return out
+        yield out
