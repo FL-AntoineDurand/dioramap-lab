@@ -37,6 +37,11 @@ const saxonWms = (service, layers) => `${GEOSN}/${service}/guest?SERVICE=WMS&VER
   `&REQUEST=GetMap&LAYERS=${layers}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png` +
   '&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
 
+const SAARLAND = 'https://geoportal.saarland.de';
+const saarlandWms = (service, layer, format) => `${SAARLAND}/freewms/${service}?SERVICE=WMS` +
+  `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
+  `&FORMAT=image/${format}&TRANSPARENT=true&BBOX={bbox-epsg-3857}`;
+
 const xmlText = (s) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // "Hauptstr. 12a, 01445 Radebeul" → street, number and town. The Saxon service
@@ -357,10 +362,47 @@ export const COUNTRIES = {
       };
     },
   },
+
+  // Saarland
+  'de-sl': {
+    center: [6.95, 49.38],
+    zoom: 9,
+    extent: [6.35, 49.11, 7.41, 49.65],
+    plan: {
+      type: 'raster',
+      tiles: [saarlandWms('karte_sl', 'atkissl', 'png')],
+      tileSize: 512,
+      minzoom: 8,
+      maxzoom: 13, // closer views of the service show roads only
+      bounds: [6.35, 49.11, 7.41, 49.65],
+      attribution: '&copy; GeoBasis DE/LVGL-SL',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [saarlandWms('truedop', 'sl_dop20_rgb', 'png')],
+      tileSize: 512,
+      minzoom: 9,
+      maxzoom: 20,
+      bounds: [6.35, 49.11, 7.41, 49.65],
+      attribution: '&copy; GeoBasis DE/LVGL-SL',
+    },
+    geocode: (q, limit) => ({
+      // The service knows all of Germany and cannot be told to look here only.
+      url: `${SAARLAND}/mapbender/geoportal/gaz_geom_mobile.php?outputFormat=json&resultTarget=web` +
+           `&searchEPSG=4326&maxResults=50&searchText=${encodeURIComponent(q)}`,
+      parse: (json) => (json.geonames ?? []).map((g) => ({
+        label: g.title.replace(/ \((Haus|Ort|Straße)\)$/, ''),
+        lon: (Number(g.minx) + Number(g.maxx)) / 2,
+        lat: (Number(g.miny) + Number(g.maxy)) / 2,
+        postcode: /\b\d{5}\b/.exec(g.title)?.[0] ?? '',
+      })).filter((r) => /^66/.test(r.postcode) && r.lon > 6.35 && r.lon < 7.41 && r.lat < 49.65)
+        .slice(0, limit).map(({ label, lon, lat }) => ({ label, lon, lat })),
+    }),
+  },
 };
 
 /** Names that stand for several entries above. */
-const REGIONS = { de: ['de-be', 'de-sn'] };
+const REGIONS = { de: ['de-be', 'de-sn', 'de-sl'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {

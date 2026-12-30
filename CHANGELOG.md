@@ -101,6 +101,8 @@
 - **Estonia is covered** (`ee-maa`): surveys of 2020-2023 (about 27 points per m² in towns, 3 in
   the country), photos of the Land and Spatial Development Board, ETAK buildings, cadastral units.
   The location picker has it as `'ee'`.
+- **Saarland is the third German state** (`de-sl`): the 2025 survey, thinned by the state to
+  4 points per m², photos of 2026, ALKIS buildings and parcels. The picker's `'de'` includes it.
 - Berlin and Estonia also leave out class 18, high noise, where a survey marks it.
 - **Terrain from the point cloud**, for places without a terrain service: the engine averages the
   ground points, and reads the tiles only as deep as that needs.

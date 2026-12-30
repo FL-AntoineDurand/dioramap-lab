@@ -47,6 +47,10 @@ static void test_places(void) {
     expect_place(51.0519, 13.7416, "de-sn", "Dresden");
     expect_place(51.3397, 12.3731, "de-sn", "Leipzig");
     expect_place(51.4825, 11.9700, NULL, "Halle, next to Saxony");
+    expect_place(49.2354, 6.9960, "de-sl", "Saarbruecken, inside the French rectangle");
+    expect_place(49.4736, 6.3697, "de-sl", "Perl");
+    expect_place(49.1886, 6.9003, "fr-ign", "Forbach, next to Saarbruecken");
+    expect_place(49.2190, 6.9210, "fr-ign", "Schoeneck, across the street from Saarbruecken");
     expect_place(59.4372, 24.7453, "ee-maa", "Tallinn");
     expect_place(58.3806, 26.7224, "ee-maa", "Tartu");
     expect_place(57.8050, 23.2450, "ee-maa", "Ruhnu, an island far from the coast");
@@ -95,7 +99,7 @@ static void test_enable(void) {
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
     check(strcmp(names, "France, Netherlands, Germany (Berlin), Germany (Saxony), "
-                        "Estonia, Belgium (Flanders, Brussels)") == 0,
+                        "Germany (Saarland), Estonia, Belgium (Flanders, Brussels)") == 0,
           names);
 }
 

@@ -63,6 +63,15 @@ shown anyway.
 
 [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0) requires the credit "Geodaten Sachsen".
 
+**Saarland** (`geoportal.saarland.de`, `open-lidar-data.s3.amazonaws.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning 2025** (point cloud; terrain is computed from it) | LVGL, COPC copy by Flai in Open LiDAR Data | dl-de/by-2-0 |
+| **DOP20** (orthophotos, RGB and infrared), **ALKIS** (buildings, parcels) | LVGL | no limitation stated by the services; credited the same way |
+
+The credit is "GeoBasis DE/LVGL-SL (dl-de/by-2-0)".
+
 **Estonia** (`kaart.maaamet.ee`, `gsavalik.envir.ee`, `open-lidar-data.s3.amazonaws.com`):
 
 | Dataset | Source | Licence |
