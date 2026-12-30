@@ -346,13 +346,14 @@ static void test_r1_converges(void) {
     free(p1a); free(p1b); free(p1c); free(p1d); free(path_ids);
 }
 
-// Joint-move PRNG: seeded mulberry32 must be deterministic. Two runs
-// with the same seed on the same input should produce identical
+// Joint-move PRNG: every seed must be deterministic, also seed 0, the one the
+// pipelines use: it once drew from libc rand(), which the whole process shares.
+// Two runs with the same seed on the same input should produce identical
 // trajectories. We exercise this by checking r1_total_moves matches
 // across two runs (a stable counter modulated entirely by the PRNG +
 // cost-surface evaluation).
-static void test_joint_moves_seed_deterministic(void) {
-    fprintf(stderr, "== test_joint_moves_seed_deterministic\n");
+static void test_joint_moves_seed_deterministic(uint32_t seed) {
+    fprintf(stderr, "== test_joint_moves_seed_deterministic, seed %u\n", seed);
     v7_br_input_plane_t planes[1] = { mk_flat_plane(0, 5.0) };
     uint32_t* p1a = (uint32_t*)calloc(1, sizeof(uint32_t)); p1a[0]=0;
     uint32_t* p1b = (uint32_t*)calloc(1, sizeof(uint32_t)); p1b[0]=0;
@@ -374,7 +375,7 @@ static void test_joint_moves_seed_deterministic(void) {
     v7_br_params_t params; v7_br_params_default(&params);
     params.use_wsd_cost = false;
     params.use_joint_moves = true;
-    params.joint_move_seed = 42;
+    params.joint_move_seed = seed;
     params.joint_samples_per_edge = 20;
     params.max_iterations = 30;
 
@@ -1848,8 +1849,8 @@ static void test_plane_type_routing(void) {
 
 // ─── shortcuts of the scoring: same value, to the last bit ──────────
 
-static uint32_t rnd_state = 12345u;
-static double rnd(double lo, double hi) { return lo + (hi - lo) * mulberry32_next(&rnd_state); }
+static move_rng_t rnd_state = { .mulberry = 12345u };
+static double rnd(double lo, double hi) { return lo + (hi - lo) * move_rng_next(&rnd_state); }
 
 static void test_wsd_shortcuts_are_exact(void) {
     fprintf(stderr, "== test_wsd_shortcuts_are_exact\n");
@@ -1971,7 +1972,8 @@ int main(void) {
     test_r0b_redundant_ridge_midpoint();
     test_r1_locked_corners_stay();
     test_r1_converges();
-    test_joint_moves_seed_deterministic();
+    test_joint_moves_seed_deterministic(42);
+    test_joint_moves_seed_deterministic(0);
     test_a2_single_plane_on_ridge_dof1();
     test_a2_junction_stays_dof0();
     test_f2_coplanar_ridge_not_counted_for_dof();

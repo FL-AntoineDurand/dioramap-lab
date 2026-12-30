@@ -39,7 +39,7 @@ It covers **France** (IGN LiDAR HD), the **Netherlands** (AHN), **Estonia**,
 |---|---|
 | **Engine** (`core/`) | `dioramap-processor`: a C11 step-graph runner with a content-addressed cache, a batch CLI and a WebSocket server |
 | **Steps** (`steps/`) | the processing algorithms: data fetchers, COPC/LAZ reading, rasters, co-registration, classification, ground, shadows, and the `v7` roof reconstruction chain |
-| **Pipelines** (`pipelines/smoke/`) | JSON graphs that wire steps together, from a single slice (`viewer-pointcloud.json`) to the full scene (`viewer-full.json`) the roof chain (`v7.json`), and the roof chain from an address (`v7-from-address.json`) |
+| **Pipelines** (`pipelines/smoke/`) | JSON graphs that wire steps together, from a single slice (`viewer-pointcloud.json`) to the full scene (`viewer-full.json`), the same with a model of each building (`viewer-buildings.json`), the roof chain (`v7.json`), and the roof chain from an address (`v7-from-address.json`) |
 | **Lab UI** (`apps/lab-ui`) | the browser workbench: pick a pipeline, run it, inspect every artifact in 2D or 3D, browse the DAG and the run history |
 | **Viewer SDK** (`apps/viewer-sdk`) | an embeddable 3D viewer for one place, with sun, shadows, compass and GLB model placement |
 | **Location picker** (`apps/location-picker`) | a MapLibre address search and disc picker on each country's own basemaps |

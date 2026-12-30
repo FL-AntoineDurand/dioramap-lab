@@ -34,6 +34,11 @@ npm run build
 Outputs `dist/dioramap-viewer.js` (ES + UMD `window.DioramapViewer`). Three.js is
 bundled in (one canonical copy) so customer sites can drop a single `<script>`.
 
+## Building models
+
+`init({ …, buildings: true })` draws buildings as textured models instead of points
+([design](../../docs/plan/PLAN-BUILDING-MODELS.md)). On the dev page: `?buildings=1`.
+
 ## Public API
 
 `DioramapViewer.init({...})` — see `src/sdk.js` for the full signature, frozen

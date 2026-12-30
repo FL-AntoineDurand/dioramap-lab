@@ -228,6 +228,7 @@ target_link_libraries(dioramap_cached_compute PUBLIC
 # -----------------------------------------------------------------------------
 set(EMBEDDED_PIPELINES
     ${CMAKE_CURRENT_SOURCE_DIR}/../pipelines/smoke/viewer-full.json
+    ${CMAKE_CURRENT_SOURCE_DIR}/../pipelines/smoke/viewer-buildings.json
 )
 
 set(_EMBED_OUT ${CMAKE_BINARY_DIR}/generated/embedded_pipelines.c)
@@ -670,6 +671,18 @@ target_link_libraries(v7-roof-graph-inspect PRIVATE dioramap_steps_v7)
 add_executable(v7mv-score-vs-gt
     ${CMAKE_CURRENT_SOURCE_DIR}/../tests/v7-model-validity/tools/score-vs-gt.c)
 target_link_libraries(v7mv-score-vs-gt PRIVATE dioramap_steps_v7 jansson)
+
+# Building models for the viewer: runs the v7 steps on one building at a time
+# and caches each. See docs/plan/PLAN-BUILDING-MODELS.md.
+add_library(dioramap_steps_building_models STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/building-models-steps.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/building-model-format.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/missing-outlines.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/model-buildings.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/flag-modelled-points.c
+)
+target_link_libraries(dioramap_steps_building_models PUBLIC
+    dioramap_steps_buildings dioramap_steps_v7 dioramap_providers dioramap_coords dioramap_runner jansson m)
 endif() # DIORAMAP_V7 (dioramap_steps_v7)
 
 # B8a + B8b: shadow primitives + sun-fit + raster-domain deshadow. The
@@ -763,7 +776,7 @@ set(DIORAMAP_PROCESSOR_LIBS
 # (default). main.c gates v7's registration on the DIORAMAP_V7=1 compile def.
 set(DIORAMAP_PROCESSOR_DEFS DIORAMAP_VERSION="${PROJECT_VERSION}")
 if(DIORAMAP_V7)
-    list(APPEND DIORAMAP_PROCESSOR_LIBS dioramap_steps_v7)
+    list(APPEND DIORAMAP_PROCESSOR_LIBS dioramap_steps_building_models dioramap_steps_v7)
     list(APPEND DIORAMAP_PROCESSOR_DEFS DIORAMAP_V7=1)
 endif()
 

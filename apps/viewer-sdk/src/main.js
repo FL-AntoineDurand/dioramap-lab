@@ -8,6 +8,7 @@
 //   ?lat=<float>&lon=<float>  — pick mount location (default = Notre-Dame)
 //   ?backend=<wss-url>        — override WS URL
 //   ?radius=<m>               — override mount radius
+//   ?buildings=1              — textured building models
 //
 // Default backend is ws://<host>:7801/ — matches lab-ui's pin
 // (apps/lab-ui/src/app.js, processor's --port 7801 launch). Override
@@ -42,6 +43,7 @@ init({
   lat,
   lon,
   radius,
+  buildings: params.get('buildings') === '1',
   onReady: (sdk) => {
     window.__viewer = sdk;
     console.log('[viewer-sdk dev page] mounted; sdk on window.__viewer');

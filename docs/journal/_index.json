@@ -1,18 +1,18 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 213,
+  "total": 215,
   "categoryCounts": {
     "benchmark": 11,
-    "bugfix": 26,
+    "bugfix": 27,
     "development": 80,
     "experiment": 10,
-    "design": 16,
+    "design": 17,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 174,
+    "concluded": 176,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -23,14 +23,14 @@
     "cityjson": 2,
     "benchmark": 14,
     "export": 2,
-    "real-data": 4,
+    "real-data": 5,
     "large-buildings": 1,
-    "v7": 56,
+    "v7": 58,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
-    "cache": 2,
-    "synthetic": 19,
+    "cache": 4,
+    "synthetic": 20,
     "scoring": 4,
     "tower": 2,
     "hip": 2,
@@ -54,7 +54,7 @@
     "overhang": 4,
     "watertight": 3,
     "ablation": 2,
-    "regularize": 3,
+    "regularize": 4,
     "classify": 2,
     "boundary-regularize": 14,
     "boundary-classify": 3,
@@ -419,7 +419,7 @@
     "overfitting": 1,
     "lidar": 1,
     "material": 1,
-    "texture": 2,
+    "texture": 3,
     "splitting": 1,
     "mbr": 1,
     "shape-fitting": 2,
@@ -454,7 +454,7 @@
     "kenney": 2,
     "fastify": 1,
     "three-js": 2,
-    "viewer": 3,
+    "viewer": 4,
     "v5": 1,
     "multimodal": 1,
     "dsm": 3,
@@ -517,7 +517,11 @@
     "belgium": 1,
     "lod2-contest": 1,
     "wings": 1,
-    "closed-shape": 1
+    "closed-shape": 1,
+    "determinism": 1,
+    "random": 1,
+    "buildings": 1,
+    "identity": 1
   },
   "milestones": [
     {
@@ -606,6 +610,47 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-same-building-same-model",
+      "date": "2026-12-30",
+      "title": "Same building, same model — the outline clean-up shared its random numbers with the whole process",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "determinism",
+        "random",
+        "cache",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-building-models-in-the-viewer"
+      ],
+      "path": "2026/12/2026-12-30-same-building-same-model.md"
+    },
+    {
+      "id": "2026-12-30-building-models-in-the-viewer",
+      "date": "2026-12-30",
+      "title": "Building models in the viewer — a building is its laser points, cut on a fixed grid",
+      "category": "design",
+      "status": "concluded",
+      "tags": [
+        "viewer",
+        "buildings",
+        "cache",
+        "identity",
+        "texture",
+        "real-data",
+        "v7"
+      ],
+      "pipeline": "viewer-buildings",
+      "refs": [
+        "2026-12-30-same-building-same-model"
+      ],
+      "path": "2026/12/2026-12-30-building-models-in-the-viewer.md"
+    },
     {
       "id": "2026-12-30-walls-that-cut-corners",
       "date": "2026-12-30",

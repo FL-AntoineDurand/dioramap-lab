@@ -29,6 +29,7 @@ import { describeError } from './error-messages.js';
  *   onRunStarted: (msg: {step_plan?: string[]}) => void,
  *   onStepStarted: (msg: {step?: string}) => void,
  *   onStepComplete: (msg: {step?: string}) => void,
+ *   onSceneReady: () => void,
  *   onRunComplete: () => void,
  *   onRunFailed: (err: import('@dioramap/protocol').DioramapError,
  *                 opts?: {onRetry?: () => void}) => void,
@@ -93,6 +94,7 @@ export function mountLoadingBar(container, { locale = 'en', issueRepo, reportIss
 
   function onRunStarted(msg) {
     clearError();
+    dropNote();
     total = (msg?.step_plan?.length ?? 0);
     completed = 0;
     fill.style.width = '0%';
@@ -111,12 +113,32 @@ export function mountLoadingBar(container, { locale = 'en', issueRepo, reportIss
     refresh();
   }
 
-  function onRunComplete() {
+  // The scene is there and only its building models are still to come: a small
+  // note at the bottom in place of the card.
+  let note = null;
+  function dropNote() {
+    note?.remove();
+    note = null;
+  }
+  function onSceneReady() {
+    if (note) return;
+    hide();
+    note = el('div', 'dioramap-loading-note', locale === 'fr' ? 'Modélisation des bâtiments…' : 'Modelling the buildings…');
+    container.appendChild(note);
+  }
+
+  function hide() {
+    if (_hideTimeout) return; // on its way
     fill.style.width = '100%';
     pctLabel.textContent = '100%';
     label.textContent = 'Ready';
     _hideTimeout = setTimeout(() => { overlay.style.opacity = '0'; }, 400);
     _removeTimeout = setTimeout(() => { overlay.classList.remove('is-visible'); }, 1000);
+  }
+
+  function onRunComplete() {
+    dropNote();
+    hide();
   }
 
   function el(tag, cls, text) {
@@ -128,6 +150,7 @@ export function mountLoadingBar(container, { locale = 'en', issueRepo, reportIss
 
   function onRunFailed(err, { onRetry } = {}) {
     clearError();
+    dropNote();
     show();
     overlay.classList.add('is-error');
     trackBg.hidden = true;
@@ -185,5 +208,5 @@ export function mountLoadingBar(container, { locale = 'en', issueRepo, reportIss
     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
   }
 
-  return { onRunStarted, onStepStarted, onStepComplete, onRunComplete, onRunFailed, dispose };
+  return { onRunStarted, onStepStarted, onStepComplete, onSceneReady, onRunComplete, onRunFailed, dispose };
 }

@@ -84,8 +84,8 @@ typedef struct v7_br_params {
 
     // Joint two-corner moves: at end of each R.1 iter, sample random
     // joint offsets on every polygon edge with both endpoints
-    // optimisable. seed=0 → non-reproducible (uses libc rand), nonzero
-    // seed enables mulberry32 PRNG for byte-stable runs.
+    // optimisable. seed=0 → the numbers of a fresh libc rand(),
+    // nonzero → mulberry32. Both repeat: the same input gives the same output.
     bool    use_joint_moves;             // true
     int32_t joint_samples_per_edge;     // 30
     uint32_t joint_move_seed;            // 0

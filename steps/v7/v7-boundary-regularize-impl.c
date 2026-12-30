@@ -1038,16 +1038,45 @@ static int ridges_incident_to(size_t ci,
     return n_out;
 }
 
-// mulberry32 PRNG step — see https://en.wikipedia.org/wiki/Mulberry32.
+// Random numbers of one call. They must not depend on anything outside the call:
+// libc rand() has one state for the whole process, so the same building came out
+// differently after other buildings, or next to one computed at the same time.
+//
+// seed 0: the additive generator of glibc rand() as a fresh process starts it, so
+// a building computed alone comes out as it always did.
+// other seeds: mulberry32, see https://en.wikipedia.org/wiki/Mulberry32.
 // Equivalent to v2's jointRng when jointMoveSeed != 0 (matches the JS
 // Math.imul-based path bit-for-bit, since uint32 multiplication wraps
 // mod 2^32 in C as well).
-static inline double mulberry32_next(uint32_t* state) {
-    if (*state == 0) {
-        return (double)rand() / (double)RAND_MAX;
+typedef struct {
+    uint32_t mulberry;    // state of mulberry32; 0 = use the additive generator
+    uint32_t last[31];    // the last 31 values of the additive generator
+    uint32_t at;          // place of the oldest one
+} move_rng_t;
+
+static uint32_t additive_next(move_rng_t* g) {
+    const uint32_t v = g->last[g->at] + g->last[(g->at + 28) % 31];
+    g->last[g->at] = v;
+    g->at = (g->at + 1) % 31;
+    return v >> 1;
+}
+
+static void move_rng_init(move_rng_t* g, uint32_t seed) {
+    g->mulberry = seed;
+    g->at = 0;
+    int64_t w = 1;
+    for (int i = 0; i < 31; i++) {
+        g->last[i] = (uint32_t)w;
+        w = w * 16807 % 2147483647;
     }
-    *state += 0x6D2B79F5u;
-    uint32_t t = *state;
+    g->at = 3;   // glibc starts from the fourth
+    for (int i = 0; i < 310; i++) additive_next(g);
+}
+
+static inline double move_rng_next(move_rng_t* g) {
+    if (g->mulberry == 0) return (double)additive_next(g) / 2147483647.0;
+    g->mulberry += 0x6D2B79F5u;
+    uint32_t t = g->mulberry;
     t = (t ^ (t >> 15)) * (t | 1u);
     t ^= t + (t ^ (t >> 7)) * (t | 61u);
     return (double)((t ^ (t >> 14))) / 4294967296.0;
@@ -2487,10 +2516,8 @@ inner_oom:
 
     // ── Joint-move infrastructure (5.7g.3) ───────────────────────
     //
-    // mulberry32: deterministic 32-bit PRNG, seeded by joint_move_seed.
-    // Returns a double in [0, 1). When seed == 0, the impl uses
-    // rand()/RAND_MAX for non-reproducible runs (matches v2 behaviour).
-    uint32_t mb_state = params->joint_move_seed;
+    move_rng_t rng;   // in [0, 1), seeded by joint_move_seed
+    move_rng_init(&rng, params->joint_move_seed);
 
     // Joint edge list: (a_ci, b_ci) pairs where both alive + DOF>0,
     // adjacent in some polygon path. Rebuilt after each topology change.
@@ -3423,11 +3450,11 @@ inner_oom:
         do {                                                                                       \
             (out)[0] = (out)[1] = (out)[2] = 0.0;                                                  \
             if ((c_st).has_axis_a) {                                                                \
-                double _s = (mulberry32_next(&mb_state) * 2.0 - 1.0) * NUDGE;                                     \
+                double _s = (move_rng_next(&rng) * 2.0 - 1.0) * NUDGE;                                     \
                 (out)[0] += _s * (c_st).axis_a[0]; (out)[1] += _s * (c_st).axis_a[1]; (out)[2] += _s * (c_st).axis_a[2]; \
             }                                                                                       \
             if ((c_st).has_axis_b) {                                                                \
-                double _s = (mulberry32_next(&mb_state) * 2.0 - 1.0) * NUDGE;                                     \
+                double _s = (move_rng_next(&rng) * 2.0 - 1.0) * NUDGE;                                     \
                 (out)[0] += _s * (c_st).axis_b[0]; (out)[1] += _s * (c_st).axis_b[1]; (out)[2] += _s * (c_st).axis_b[2]; \
             }                                                                                       \
         } while (0)

@@ -52,6 +52,7 @@ const t = (s) => s;
 
 import * as THREE from 'three';
 import { setEdlOptIn } from '../scene/create-scene.js';
+import { registerPointMesh } from '../scene/replaced-points.js';
 
 export const meta = {
   name: 'Point cloud (oriented hex discs)',
@@ -166,6 +167,8 @@ export function render(ctx, decoded) {
       object: mesh,
       layer: { id: 'discs-other', label: 'Discs (other)', path: ['Point cloud'], defaultVisible: true },
     });
+    // Building models leave out the points they stand for.
+    if (ctx.viewer) ctx.onCleanup(registerPointMesh(ctx.viewer, mesh, otherIdx));
     ctx.onCleanup(() => { mesh.geometry.dispose(); mesh.material.dispose(); mesh.customDepthMaterial?.dispose(); });
   }
 

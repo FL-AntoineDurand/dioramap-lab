@@ -228,14 +228,14 @@
   "jags": 0
  },
  "flat-row-1": {
-  "roof": 96.5,
-  "wall": 98.6,
+  "roof": 91.1,
+  "wall": 96.3,
   "crossing_m": 0.0,
   "jags": 0
  },
  "flat-row-2": {
-  "roof": 98.9,
-  "wall": 99.4,
+  "roof": 98.0,
+  "wall": 99.0,
   "crossing_m": 0.0,
   "jags": 0
  },
@@ -246,21 +246,21 @@
   "jags": 0
  },
  "gable-row-1": {
-  "roof": 97.7,
+  "roof": 98.4,
   "wall": 99.6,
   "crossing_m": 0.0,
   "jags": 0
  },
  "gable-row-2": {
   "roof": 100.0,
-  "wall": 100.0,
+  "wall": 99.7,
   "crossing_m": 0.0,
   "jags": 0
  },
  "gable-row-3": {
-  "roof": 98.0,
-  "wall": 84.3,
+  "roof": 99.5,
+  "wall": 100.0,
   "crossing_m": 0.0,
-  "jags": 2
+  "jags": 6
  }
 }

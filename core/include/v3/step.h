@@ -77,6 +77,11 @@ typedef struct step_def {
     bool streaming;
 
     step_exec_fn exec;
+
+    // Set when the params hold pipelines that exec runs with step_run_nested.
+    // The name and version of every step they list then count in the identity
+    // of this step, so that a new version of a nested step reruns it.
+    bool nested;
 } step_def_t;
 
 // Register a step. The pointer is retained; lifetime must outlive the registry
@@ -285,6 +290,41 @@ store_t* step_runner_store(step_context_t* ctx);
     ensures \result == \null || \valid(\result);
 */
 intent_map_t* step_runner_intent_map(step_context_t* ctx);
+
+// ---------------------------------------------------------------------------
+// Nested pipelines
+// ---------------------------------------------------------------------------
+
+typedef struct nested_artifact {
+    const char* name;
+    hash_t hash; // content hash of bytes that are already in the store
+} nested_artifact_t;
+
+struct pipeline;
+
+// Run the steps of `p` that `want` needs, one after the other in the calling
+// thread. Every step goes through the intent map as in a normal run, so a
+// nested run on artifacts seen before costs lookups only. `in` gives the
+// artifacts that the pipeline reads and no step of it writes; it also wins over
+// a step that writes the same name. Fills out[i] with the hash of want[i].
+//
+// With NESTED_PRIVATE only the wanted artifacts reach the store. Everything else
+// lives in memory until the run ends: the runs of a pipeline over many small
+// inputs would otherwise fill the cache with bytes nobody reads again. Nothing is
+// looked up either, so cache what you make of the result.
+//
+// Reports nothing to the client. On failure returns -1, with the reason of the
+// failing step in the v3_error sink of the thread. Stops between two steps when
+// the outer run is cancelled. May be called from threads the step has started,
+// as long as they end before exec returns.
+typedef enum nested_mode { NESTED_SHARED = 0, NESTED_PRIVATE = 1 } nested_mode_t;
+int step_run_nested(step_context_t* ctx, const struct pipeline* p, nested_mode_t mode,
+                    const nested_artifact_t* in, size_t n_in, const char* const* want,
+                    size_t n_want, hash_t* out);
+
+// Identity of a nested run, to cache something made from its results with
+// cached_compute: steps, versions, params and input hashes.
+hash_t step_nested_identity(const struct pipeline* p, const nested_artifact_t* in, size_t n_in);
 
 #ifdef __cplusplus
 }

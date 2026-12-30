@@ -56,6 +56,7 @@ const char* __asan_default_options(void) {
 #include "coord-steps.h"
 #include "copc-steps.h"
 #if DIORAMAP_V7
+#include "building-models-steps.h"
 #include "v7-steps.h"
 #endif
 #include "demo.h"
@@ -312,7 +313,7 @@ static int cmd_batch(int argc, char** argv) {
         return 1;
     }
 #if DIORAMAP_V7
-    if (v7_register_steps() != 0) {
+    if (v7_register_steps() != 0 || building_models_register_steps() != 0) {
         fprintf(stderr, "batch: v7 step registration failed\n");
         log_shutdown();
         return 1;
@@ -698,7 +699,7 @@ static int cmd_serve(int argc, char** argv) {
         classification_register_steps() != 0 || ground_register_steps() != 0 ||
         shadow_register_steps() != 0 || buildings_register_steps() != 0
 #if DIORAMAP_V7
-        || v7_register_steps() != 0
+        || v7_register_steps() != 0 || building_models_register_steps() != 0
 #endif
         ) {
         fprintf(stderr, "serve: step registration failed\n");

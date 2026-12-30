@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Buildings as textured models** (new pipeline `viewer-buildings`, new steps `model-buildings` and
+  `flag-modelled-points`): the scene of `viewer-full` plus a closed model of each building, which the viewer
+  draws with the aerial photo in place of the laser points (`buildings: true`, off by default). Each building is
+  cached by its own laser points, so scenes that overlap share the work, with or without a cadastre.
+  A step can run other steps of its own (`step_run_nested`). See `docs/plan/PLAN-BUILDING-MODELS.md`.
+- **The same building always gets the same model** (`v7-boundary-regularize` v21): its random moves
+  no longer depend on what else the processor computes. A building computed alone stays the same to the byte.
 - **Wings are no longer pinched where they meet the main roof** (`v7-close-shape` v8): a guessed wall
   that cuts through the laser points of its own roof is left out. Few houses change, but those gain a
   lot: walls of `hip-wings` go from 90 to 97, and of one new random house by 13 points.

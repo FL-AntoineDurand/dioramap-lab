@@ -28,7 +28,8 @@ extern "C" {
 typedef struct intent_map intent_map_t;
 
 // Open or create the intent map at `log_path`. The parent directory is
-// created if it doesn't exist. Returns NULL on failure.
+// created if it doesn't exist. Returns NULL on failure. A NULL path gives a map
+// that lives in memory only.
 /*@ requires log_path == \null || valid_read_string(log_path);
     assigns \nothing;
     ensures \result == \null || \valid(\result);

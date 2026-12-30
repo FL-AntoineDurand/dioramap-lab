@@ -8,7 +8,7 @@
   "main": "./src/index.js",
   "module": "./src/index.js",
   "scripts": {
-    "test": "node test/scene-state.test.js"
+    "test": "node test/scene-state.test.js && node test/buildings.test.js"
   },
   "exports": {
     ".": "./src/index.js",
@@ -17,6 +17,7 @@
     "./scene/postprocess/edl": "./src/scene/postprocess/edl.js",
     "./scene/render-context": "./src/scene/render-context.js",
     "./scene/scene-state": "./src/scene/scene-state.js",
+    "./scene/replaced-points": "./src/scene/replaced-points.js",
     "./scene/sun": "./src/scene/sun.js",
     "./utilities/leaf-sprite": "./src/utilities/leaf-sprite.js",
     "./utilities/gltf-loader": "./src/utilities/gltf-loader.js",
@@ -28,7 +29,8 @@
     "./viz/lidar-positions": "./src/viz/lidar-positions.viz.js",
     "./viz/terrain": "./src/viz/terrain.viz.js",
     "./viz/point-cloud-discs": "./src/viz/point-cloud-discs.viz.js",
-    "./viz/canopy": "./src/viz/canopy.viz.js"
+    "./viz/canopy": "./src/viz/canopy.viz.js",
+    "./viz/buildings": "./src/viz/buildings.viz.js"
   },
   "sideEffects": false,
   "files": [
