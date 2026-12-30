@@ -124,6 +124,8 @@ def check_building(faces):
             if len(set(keys)) < 3 or len(set(keys)) != len(keys):
                 out.append(f"{kind} with a corner used twice or fewer than 3 corners")
             edges.update(zip(keys, keys[1:] + keys[:1]))
+        if kind != "WallSurface" and not shapely.is_valid(shapely.Polygon(rings[0][:, :2])):
+            out.append(f"{kind} with an outline that crosses itself")
         p, n = plane(rings[0])
         off = max(np.abs((r - p) @ n).max() for r in rings)
         if off > FLAT_M:

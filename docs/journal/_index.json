@@ -1,10 +1,10 @@
 {
-  "generated": "2026-12-30T12:56:42.184Z",
-  "total": 223,
+  "generated": "2026-12-30T13:43:05.193Z",
+  "total": 224,
   "categoryCounts": {
     "development": 84,
     "design": 17,
-    "benchmark": 15,
+    "benchmark": 16,
     "bugfix": 27,
     "experiment": 10,
     "finding": 25,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 184,
+    "concluded": 185,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,14 +22,14 @@
     "close-shape": 14,
     "ridges": 1,
     "walls": 9,
-    "synthetic": 23,
-    "v7": 65,
+    "synthetic": 24,
+    "v7": 66,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
-    "real-data": 5,
+    "real-data": 6,
     "performance": 6,
     "profiling": 2,
     "shadow": 2,
@@ -38,10 +38,10 @@
     "simd": 1,
     "threads": 1,
     "lod2-contest": 3,
-    "lod2": 4,
-    "cityjson": 2,
-    "benchmark": 14,
-    "export": 2,
+    "lod2": 5,
+    "cityjson": 3,
+    "benchmark": 15,
+    "export": 3,
     "large-buildings": 1,
     "grow-refit-merge": 5,
     "tile-signals": 4,
@@ -56,6 +56,7 @@
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
+    "planes": 2,
     "closed-shape": 1,
     "corners": 3,
     "rows": 1,
@@ -76,7 +77,6 @@
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
-    "planes": 2,
     "rooftop-objects": 1,
     "chimneys": 1,
     "clustering": 4,
@@ -622,26 +622,6 @@
   ],
   "entries": [
     {
-      "id": "2026-12-30-slopes-with-few-points",
-      "date": "2026-12-30",
-      "title": "A roof counts when its points show its slope, not when it is large",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "planes",
-        "bare-places",
-        "wings",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-roof-sides-without-a-plane",
-        "2026-12-30-roofs-over-bare-places"
-      ],
-      "path": "2026/12/2026-12-30-slopes-with-few-points.md"
-    },
-    {
       "id": "2026-12-30-bare-ridges",
       "date": "2026-12-30",
       "title": "Roofs end at the ridge, also where the laser saw nothing",
@@ -747,6 +727,27 @@
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
     },
     {
+      "id": "2026-12-30-lod2-benchmark-second-run",
+      "date": "2026-12-30",
+      "title": "LoD2 benchmark — the four areas again, and mistakes of the export itself",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "lod2",
+        "cityjson",
+        "benchmark",
+        "export",
+        "real-data",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-lod2-benchmark-four-areas"
+      ],
+      "path": "2026/12/2026-12-30-lod2-benchmark-second-run.md"
+    },
+    {
       "id": "2026-12-30-roof-steps-that-ask-once",
       "date": "2026-12-30",
       "title": "Roof steps that ask each question once — four times faster, same models",
@@ -832,6 +833,26 @@
         "2026-12-30-faster-steps-on-the-processor"
       ],
       "path": "2026/12/2026-12-30-several-cores-in-one-step.md"
+    },
+    {
+      "id": "2026-12-30-slopes-with-few-points",
+      "date": "2026-12-30",
+      "title": "A roof counts when its points show its slope, not when it is large",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "bare-places",
+        "wings",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-30-roofs-over-bare-places"
+      ],
+      "path": "2026/12/2026-12-30-slopes-with-few-points.md"
     },
     {
       "id": "2026-12-30-walls-that-cut-corners",

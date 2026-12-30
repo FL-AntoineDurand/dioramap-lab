@@ -44,10 +44,12 @@ EDGE_M = 0.3                # everything else kept around it: the footprint is t
                             # and the houses next door would only cost time
 BUILDING, GROUND = 6, 2
 MOST_POINTS = 50_000        # LiDAR of a larger building is thinned out to this
-TILED_POINTS = 300_000      # above this, thinning loses whole roofs: the building is run in tiles
+TILED_POINTS = 140_000      # above this, thinning loses whole roofs: the building is run in tiles
 RETRY_POINTS = 25_000       # for a second try after a failure
 MIN_POINTS = 30             # building points needed inside a footprint
 OFF_M = 0.3                 # a LiDAR point further than this from the roof is not explained by it
+SPARSE_M2 = 1               # building points per m2 a building must have for roofs from the pipeline
+SEEN_POINTS = 5             # a roof with fewer points on it is an extrapolation
 SHED_M = 2.5                # roof height where the LiDAR says nothing
 STEEPEST = 6.0              # a "roof" steeper than this (80 degrees) is a wall
 ROOF_REACH_M = 3.0          # a roof may leave the range of LiDAR heights by this much
@@ -214,16 +216,24 @@ def model_roofs(folder, xyz, origin):
             found += [solid.Roof(q, plane) for q in solid.polygons(shape.difference(covered)) if q.area > 0.5]
         roofs += found
         covered = shapely.union_all([r.shape for r in roofs]).buffer(0.1)
-    frame = (folder / "building-local-frames.bin").read_bytes()
-    centre = np.frombuffer(frame, "<f8", 3, 8) if len(frame) >= 80 else None
     planes = []
-    if centre is not None:
-        for flags, kind, n, d in read_planes(folder / f"{ARTIFACTS[1]}.bin"):
-            if kind == "roof" and not flags & 1 and abs(n[2]) >= 1 / np.hypot(1, STEEPEST):
-                a, b = -n[0] / n[2], -n[1] / n[2]
-                far = d + n @ centre        # planes are stored around the building's centre
-                planes.append((float(a), float(b), float((far - n[0] * ox - n[1] * oy) / n[2])))
+    for flags, kind, n, d in read_planes(folder / f"{ARTIFACTS[1]}.bin"):
+        if kind == "roof" and not flags & 1 and abs(n[2]) >= 1 / np.hypot(1, STEEPEST):
+            here = float(-(d + n[0] * ox + n[1] * oy) / n[2])       # n . p + d = 0 in map coordinates
+            if lo < here < hi + 100:        # height at the origin, which may lie well outside a steep roof
+                planes.append((float(-n[0] / n[2]), float(-n[1] / n[2]), here))
     return roofs, planes
+
+
+def seen(roofs, pts):
+    """The roofs whose plane has LiDAR points on it, on this or another part of the same roof."""
+    on = Counter()
+    for r in roofs:
+        x0, y0, x1, y1 = r.shape.bounds
+        q = pts[(pts[:, 0] > x0) & (pts[:, 0] < x1) & (pts[:, 1] > y0) & (pts[:, 1] < y1)]
+        q = q[np.abs(solid.height(r.plane, q[:, :2]) - q[:, 2]) < OFF_M]
+        on[r.plane] += int(shapely.contains_xy(r.shape, q[:, 0], q[:, 1]).sum())
+    return [r for r in roofs if on[r.plane] >= SEEN_POINTS]
 
 
 def guess_height(xyz, cls, floor):
@@ -262,6 +272,7 @@ def finish(job):
             extra += [(tile, p) for p in flat]
         if (sub / "failed").exists():
             info["pipeline_failed"] = (sub / "failed").read_text()
+    roofs = seen(roofs, every[(kinds == BUILDING) | (kinds == 1)])      # some canopies are left unclassified
     if len(parts) > 1:
         info["tiles"] = len(parts)
         roofs, planes = solid.one_plane(roofs, extra, pts)
@@ -269,6 +280,8 @@ def finish(job):
         planes = [p for _, p in extra]
     if not roofs and not planes:
         info["source"] = "lidar"        # plain roofs fitted to its LiDAR
+    if len(pts) < SPARSE_M2 * footprint.area:       # outlines drawn from so few points are fiction
+        info["source"], roofs, planes = "lidar", [], [(0.0, 0.0, float(np.median(pts[:, 2])))] if len(pts) else []
     guess = len(pts) < 5
     if guess:
         info["source"] = "guess"
@@ -285,6 +298,12 @@ def finish(job):
     if not faces:
         info["source"] = "none"
         return info, []
+    error, off = misfit(faces, pts)
+    if info["source"] == "pipeline" and error > OFF_M:      # one plain roof may be much closer to the points
+        plain, whole = solid.build(here, [], floor, pts, [solid.plain_roof(pts)])
+        e, o = misfit(plain, pts) if plain else (error, off)
+        if e < error / 2 or o < off - 0.1:
+            info["source"], faces, filled = "lidar", plain, whole
     info["gap_m2"] = round(filled, 1)
     info["open_m"] = round(float(solid.open_edges(faces)), 3)
     info["roof_faces"] = sum(f.kind == "roof" for f in faces)

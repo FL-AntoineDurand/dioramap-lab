@@ -11,8 +11,8 @@ python3 tools/lod2-benchmark/lod2_benchmark.py --data lod2-benchmark --bin build
 ```
 
 This downloads the areas (380 MB) if needed and runs all four. `periurban1`, 316 buildings, takes
-5 minutes on 4 cores and is the one to try a pipeline change on (`--area periurban1`). All
-four take about 5 hours. Results are kept per building, so an interrupted run
+2 minutes on 4 cores and is the one to try a pipeline change on (`--area periurban1`). All
+four take about an hour and a half. Results are kept per building, so an interrupted run
 goes on where it stopped. Add `--redo` after a change to the pipeline. `--limit 25` tries a few
 buildings per area.
 
@@ -36,13 +36,18 @@ and no less. `solid.py` takes the roofs the pipeline found and
 4. reads roofs, walls and floor off the cells. Neighbours share their corners, so every
    building is closed.
 
+Outlines that stop just short of each other or of the footprint are joined first, or two roofs
+would share a cell. The narrow strip between an outline and the footprint follows the roof beside
+it: its LiDAR lies on the facade. Pieces under 60 cm wide join the roof next to them.
+
 Only the LiDAR inside the footprint is used, plus the ground around it. Buildings with more than
-300,000 points are run in tiles, and the parts of one roof are put back on one plane.
+140,000 points are run in tiles, and the parts of one roof are put back on one plane.
 
 `source` in the report, and in the attributes of each building, says how it was made:
 
 - `pipeline`: roofs found by the pipeline;
-- `lidar`: it found none, and the building gets plain roofs fitted to its LiDAR;
+- `lidar`: a plain roof fitted to its LiDAR, because the pipeline found none, there is less than one
+  building point per m², or the plain roof is much closer to the points;
 - `guess`: no building points at all, mostly sheds that IGN classes as vegetation. One level
   roof, at the height of the other points or 2.5 m above ground.
 
