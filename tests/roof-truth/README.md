@@ -25,8 +25,8 @@ cross or more jags, and writes to `--out`:
 Use `--only gable,hip` for a few houses, and `--random 24 --seed 7` for houses that no change
 was tuned on. With `--random`, add `--patchy` for bent rows whose roof lost most of its points,
 `--wings` for houses with two to four wings or round towers at several heights, `--bare` for
-houses with places along ridges, hips and valleys where the laser saw nothing, or `--rows` for
-houses side by side. Any of them can be scanned with `--one-side`: walls then cast a shadow, which
+houses with places along ridges, hips and valleys where the laser saw nothing, `--rows` for houses side by
+side, or `--clutter` for trees, hedges, cars and ledges at the walls, which must not become roofs. Any of them can be scanned with `--one-side`: walls then cast a shadow, which
 is bare like a place where a roof reflects nothing. `--trees` hangs trees over the edges of the roofs, and
 `--pulses 1` scans with 3 points per m² instead of 21. When a
 change is an improvement, run once more with `--save-baseline` and commit `baseline.json`
@@ -43,6 +43,7 @@ with it.
 | open | length of edges that do not join exactly two faces. 0 means the model is watertight |
 | crossing | length along which two surfaces cut through each other |
 | jags | short sides (under 1 m) of the roof outlines, seen from above, where the house has none, round parts left out. Areas hardly notice a jagged edge |
+| false | roofs of the model that lie for the most part on no true roof, overhangs left out |
 | volume | model volume against the true volume, for closed models |
 
 "Near" is 0.30 m for roofs and 0.50 m for walls, with normals within 25°. Every part of

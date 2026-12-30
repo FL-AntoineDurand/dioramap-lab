@@ -82,12 +82,13 @@ function planeHueHex(planeId) {
 }
 
 // Color by plane_type (rg_plane_type_t) for classifier verification:
-// roof=blue, wall=orange, ground=green, unclassified=grey.
+// roof=blue, wall=orange, ground=green, other=purple, unclassified=grey.
 function planeTypeColor(planeType) {
   switch (planeType) {
     case 1: return 0x4a90d9; // roof
     case 2: return 0xe8883a; // wall
     case 3: return 0x5ca85c; // ground
+    case 4: return 0x9a5cc6; // other: a car, a hedge, a canopy
     default: return 0x888888; // unclassified
   }
 }
@@ -558,7 +559,7 @@ export function renderPolygonPaths(ctx, rg, opts = {}) {
   }
 
   // Dedicated "Plane types" layer — the same polygon outlines colored by plane_type
-  // (roof=blue, wall=orange, ground=green, unclassified=grey). One toggle, sibling of
+  // (roof=blue, wall=orange, ground=green, other=purple, unclassified=grey). One toggle, sibling of
   // the per-plane-colored "Polygons" group, so you can flip between "tell planes apart"
   // and "check the classification".
   ctx.render3D({

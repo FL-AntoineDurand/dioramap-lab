@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-roof-outlines",
-  "step_version": 3,
+  "step_version": 4,
   "summary": "Draws the outline of every roof from its laser points, in plan, as whole straight sides. Corners are never searched for: they are the places where two sides meet. An edge only counts where the laser saw something else beyond it, at the height of the roof.",
   "phases": [
     {"id": "0", "name": "The scan at the height of the roof", "description": "Every roof looks at the scan in its own plane. A point more than 2 cm under the plane goes to where its laser beam crossed the plane (bi-directions): the beam came down there, so there is no roof at that place. Beside a wall the ground is only seen some way out, but the beams that reach it came down close to the eave. Points above the plane stay where they are, except plants (classes 3 to 5) more than 0.3 m above it, which are left out: a tree over a roof does not end it. Points up to 15 m from the roof are looked at."},

@@ -17,7 +17,7 @@ are hard for one or the other.
 
 ## What changed
 
-`v7-roof-outlines` v3 takes over three things:
+`v7-roof-outlines` v4 takes over three things:
 
 1. **The scan is looked at along the laser beams**, as `v7-boundary-signals` did. Each roof looks at the scan in its own plane.
    A point under the plane goes to where its beam crossed the plane. Beside a wall the ground is only seen some way out,

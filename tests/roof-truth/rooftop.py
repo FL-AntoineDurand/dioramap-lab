@@ -23,14 +23,14 @@ from pathlib import Path
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFont
-from shapely import affinity
-from shapely.geometry import Point, box
+from shapely.geometry import Point
 
 import render
 from graph import inline_items, read_flats
 from houses import House, flat, gable, random_houses, random_wings
 from scan import scan, write_case
 from surface import Flat, flats
+from things import BUILDING, UNCLASSIFIED, VEGETATION, Thing, Tree, box_flats, rectangle, roof_height
 
 PIPELINE = Path(__file__).resolve().parents[2] / "pipelines/smoke/v7.json"
 ARTIFACTS = "rooftop-objects", "closed-roof-graph"
@@ -38,47 +38,6 @@ KINDS = "object", "roof part", "see-through", "in model"
 COLOURS = {"object": (150, 60, 200), "roof part": (240, 170, 40), "see-through": (120, 200, 120), "in model": (230, 90, 170)}
 MATCH = 0.2         # overlap in plan (shared / joint area) from which a box is the object
 BLUR = 0.08, 0.10    # flight strips do not match exactly, and a pulse is 20 to 50 cm wide on the roof. Small objects suffer
-UNCLASSIFIED, BUILDING, VEGETATION = 1, 6, 5
-
-
-def rectangle(x, y, w, l, angle):
-    return affinity.translate(affinity.rotate(box(-w / 2, -l / 2, w / 2, l / 2), angle, origin=(0, 0), use_radians=True), x, y)
-
-
-def box_flats(plan, z0, z1):
-    ring = np.array(plan.exterior.coords)[:-1]
-    if not plan.exterior.is_ccw:
-        ring = ring[::-1]
-    lo, hi = (np.c_[ring, np.full(4, z)] for z in (z0, z1))
-    return [Flat("object", hi)] + [Flat("object", [lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]]) for i in range(4)]
-
-
-class Thing:
-    """A solid box on the roof."""
-
-    def __init__(self, kind, plan, z0, z1, cls):
-        self.kind, self.plan, self.top, self.cls = kind, plan, z1, cls
-        self.faces = box_flats(plan, z0, z1)
-
-    def hit(self, origin, ray, rng):
-        return np.min([f.hit(origin, ray) for f in self.faces], axis=0)
-
-
-class Tree:
-    """An ellipsoid of leaves: rays stop at a random depth, or pass."""
-    kind = "tree"
-
-    def __init__(self, centre, radius, cls, depth=1.2):
-        self.centre, self.radius, self.cls, self.depth = np.array(centre), np.array(radius), cls, depth
-        self.top = centre[2] + radius[2]
-
-    def hit(self, origin, ray, rng):
-        o, r = (origin - self.centre) / self.radius, ray / self.radius
-        a, b, c = r @ r, o @ r, (o * o).sum(1) - 1
-        inner = b * b - a * c
-        root = np.sqrt(np.maximum(inner, 0))
-        t = (-b - root) / a + rng.exponential(self.depth, len(o))
-        return np.where((inner > 0) & (t < (-b + root) / a), t, np.inf)
 
 
 def with_trees(house, seed):
@@ -91,12 +50,6 @@ def with_trees(house, seed):
 
 
 # ── houses ───────────────────────────────────────────────────────────────────
-
-def roof_height(faces, x, y):
-    z = [f.o[2] - ((x - f.o[0]) * f.n[0] + (y - f.o[1]) * f.n[1]) / f.n[2] for f in faces
-         if f.kind == "roof" and shapely.contains_xy(f.plan, x, y)]
-    return max(z) if z else None
-
 
 def with_things(house, rng):
     """Put one to five objects on the roof, and a tree over every third house."""

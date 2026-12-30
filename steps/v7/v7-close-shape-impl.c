@@ -443,6 +443,20 @@ static int add_segments(shape_t* s, segment_t* g, int n, double tol) {
     return 0;
 }
 
+// A steep roof that is run on past its outline can dive under the ground: it ends
+// on the line where it comes down to it.
+static int add_ground_line(shape_t* s, const roof_t* r) {
+    const double a = r->px - r->floor[0], b = r->py - r->floor[1], len = hypot(a, b);
+    bool above = false, below = false;
+    for (int i = 0; i < r->n; i++) {
+        const double h = roof_z(r, r->u[i], r->v[i]) - floor_z(r, r->u[i], r->v[i]);
+        above |= h > STEP_MIN_M;
+        below |= h - len * EAVE_MAX_M < STEP_MIN_M;
+    }
+    if (!above || !below) return 0;
+    return add_line(s, a / len, b / len, (r->floor[2] + STEP_MIN_M - r->p0) / len);
+}
+
 static int find_lines(shape_t* s) {
     int n_edges = 0, rc = -1;
     for (int i = 0; i < s->n_roofs; i++) n_edges += s->roofs[i].n;
@@ -452,6 +466,8 @@ static int find_lines(shape_t* s) {
     for (int i = 0; i < s->n_roofs; i++)
         for (int j = i + 1; j < s->n_roofs; j++)
             if (find_crease(s, &s->roofs[i], &s->roofs[j], &m) && add_line(s, m.a, m.b, m.c) != 0) goto done;
+    for (int i = 0; i < s->n_roofs; i++)
+        if (add_ground_line(s, &s->roofs[i]) != 0) goto done;
     int n = 0;
     for (int i = 0; i < s->n_walls; i++) {
         const wall_t* w = &s->walls[i];
@@ -723,6 +739,7 @@ static void vote_at(const shape_t* s, double x, double y, double weight, const v
             if (x < f->lo[0] - nearest || x > f->hi[0] + nearest || y < f->lo[1] - nearest || y > f->hi[1] + nearest)
                 continue;
             if (r == eave || (eave != NOTHING && roof_z(f, x, y) > eave_z - STEP_MIN_M)) continue;
+            if (roof_z(f, x, y) <= floor_z(f, x, y) + STEP_MIN_M) continue;
             const double gap = gap_to(s, r, x, y, eave != NOTHING);
             if (gap < nearest) { nearest = gap; top = r; }
         }
@@ -2686,7 +2703,7 @@ int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
             size_t k = 0;
             while (k < n_planes && planes[k].id != polygons[i].plane_id) k++;
             if (k == n_planes || planes[k].rejected || planes[k].type == RG_PLANE_TYPE_GROUND ||
-                polygons[i].n_points < 3 || (planes[k].type == RG_PLANE_TYPE_WALL) != walls) continue;
+                planes[k].type == RG_PLANE_TYPE_OTHER || polygons[i].n_points < 3 || (planes[k].type == RG_PLANE_TYPE_WALL) != walls) continue;
             if (walls) add_wall(&s, (int)k, &polygons[i]);
             else if (add_roof(&s, planes, (int)k, &polygons[i]) != 0) goto done;
         }

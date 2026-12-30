@@ -329,6 +329,37 @@ static void test_bare_ridge(void) {
 
 // Walls that cost more than the roof on them never take the roof away: a small
 // tall block alone, on a larger roof, and beside one of the same height.
+// A car beside the house is outlined, but no part of the shape.
+static void test_other_is_no_roof(void) {
+    reset();
+    flat_roof(0, 0, 8, 10, 3);
+    flat_roof(8.2, 2, 10, 6, 1.4);
+    planes[1].type = RG_PLANE_TYPE_OTHER;
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_ROOF) == 1);
+    CHECK_CLOSE(area(V7_CS_ROOF), 80.0, 0.01);
+}
+
+// A house on level ground, with a small steep roof under its eave that leans
+// away from it. Run on under the eave, that roof would come out far below the
+// ground, and the floor of the whole house would be lowered to pass under it.
+static void test_steep_roof_ends_at_the_ground(void) {
+    const double low[] = {5.0, 3, 5.5, 3, 5.5, 5, 5.0, 5};
+    reset();
+    flat_roof(-1, 0, 6.5, 10, 6);
+    wall(5, 10, 6, 5, 0, 6, 0);
+    roof(-3, 0, 17.0, low, 4);
+    planes[n_in] = (v7_cs_plane_t){.id = 10 + (uint32_t)n_in, .type = RG_PLANE_TYPE_GROUND, .normal = {0, 0, 1}, .d = 0};
+    polygons[n_in] = (v7_cs_polygon_t){.plane_id = planes[n_in].id, .points = points[n_in], .n_points = 0};
+    n_in++;
+    run();
+    CHECK(open_edges() == 0);
+    double lowest = INFINITY;
+    for (size_t i = 0; i < out.n_points; i++) lowest = fmin(lowest, out.points[3 * i + 2]);
+    CHECK(lowest > -0.01);
+}
+
 static void test_tall_and_small(void) {
     reset();
     flat_roof(0, 0, 5, 5, 12);
@@ -606,6 +637,8 @@ int main(void) {
     test_unseen_gap();
     test_points_choose_the_roof();
     test_bare_ridge();
+    test_other_is_no_roof();
+    test_steep_roof_ends_at_the_ground();
     test_tall_and_small();
     test_jogs();
     test_overhang_corner();

@@ -63,7 +63,7 @@ export const RG_PLANE_FLAGS = Object.freeze({
 });
 // plane_type field values (v7-roof-graph-format.h rg_plane_type_t) — an exclusive
 // classification, NOT flags.
-export const RG_PLANE_TYPE = Object.freeze(['unclassified', 'roof', 'wall', 'ground']);
+export const RG_PLANE_TYPE = Object.freeze(['unclassified', 'roof', 'wall', 'ground', 'other']);
 export const RG_CORNER_FLAGS = Object.freeze({
   HAS_NAME:                  0x01,
   HAS_META_BLOB:             0x02,
