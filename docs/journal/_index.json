@@ -1,8 +1,8 @@
 {
   "generated": "2026-12-30T12:56:42.184Z",
-  "total": 222,
+  "total": 223,
   "categoryCounts": {
-    "development": 83,
+    "development": 84,
     "design": 17,
     "benchmark": 15,
     "bugfix": 27,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 183,
+    "concluded": 184,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,8 +22,8 @@
     "close-shape": 14,
     "ridges": 1,
     "walls": 9,
-    "synthetic": 22,
-    "v7": 64,
+    "synthetic": 23,
+    "v7": 65,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
@@ -47,9 +47,9 @@
     "tile-signals": 4,
     "hemisphere-segment": 3,
     "outlines": 5,
-    "bare-places": 1,
+    "bare-places": 2,
     "shadows": 1,
-    "wings": 2,
+    "wings": 3,
     "regularize": 4,
     "determinism": 1,
     "random": 1,
@@ -76,7 +76,7 @@
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
-    "planes": 1,
+    "planes": 2,
     "rooftop-objects": 1,
     "chimneys": 1,
     "clustering": 4,
@@ -621,6 +621,26 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-slopes-with-few-points",
+      "date": "2026-12-30",
+      "title": "A roof counts when its points show its slope, not when it is large",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "bare-places",
+        "wings",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-30-roofs-over-bare-places"
+      ],
+      "path": "2026/12/2026-12-30-slopes-with-few-points.md"
+    },
     {
       "id": "2026-12-30-bare-ridges",
       "date": "2026-12-30",

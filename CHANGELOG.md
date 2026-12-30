@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Small slopes get a plane of their own** (`v7-grow-refit-merge` v15): a flat patch of points counts as a roof when
+  its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
+  On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer
+  hedges and trees become roofs.
 - **Roofs go on over places where the laser saw nothing** (`v7-roof-outlines` v2): small wings that lost most of
   their points kept only the part with points, or no roof at all. A roof now ends where the laser saw something
   else, not where its points stop. The shadow of a wall does not count as such a place. On new synthetic houses with
