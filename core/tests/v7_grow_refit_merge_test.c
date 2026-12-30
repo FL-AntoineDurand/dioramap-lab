@@ -782,7 +782,7 @@ static void test_ground_starts_no_roof_side(void) {
 }
 
 // A narrow strip of roof beside the large one, 0.45 m by 1.8 m: its points show its
-// slope well enough. With points at many depths under it, it is the top of a hedge.
+// slope well enough, also when the laser saw a wall or a lower roof just under it.
 enum { STRIP_N = 4 * 13, UNDER_N = 26, STRIP_ALL = LOST_BIG + STRIP_N + UNDER_N };
 
 static int planes_with_strip(bool points_under) {
@@ -821,7 +821,7 @@ static int planes_with_strip(bool points_under) {
 }
 
 static void test_narrow_strip_shows_its_slope(void) { CHECK(planes_with_strip(false) == 2); }
-static void test_roof_has_nothing_under_it(void)    { CHECK(planes_with_strip(true) == 1); }
+static void test_strip_with_points_under_it(void)   { CHECK(planes_with_strip(true) == 2); }
 
 // ─── main ───────────────────────────────────────────────────────────
 
@@ -841,7 +841,7 @@ int main(void) {
     test_lost_roof_side_gets_its_own_plane();
     test_ground_starts_no_roof_side();
     test_narrow_strip_shows_its_slope();
-    test_roof_has_nothing_under_it();
+    test_strip_with_points_under_it();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;

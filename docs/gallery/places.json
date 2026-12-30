@@ -245,6 +245,20 @@
           { "id": "ca-niagara", "title": "Niagara Falls, the Horseshoe Fall", "lat": 43.0790, "lon": -79.0785, "radius": 200, "camera": { "from": 45, "hour": 9.5 } },
           { "id": "ca-thunder-bay", "title": "Thunder Bay, houses drawn as models", "lat": 48.4300, "lon": -89.2350, "radius": 60, "buildings": true, "camera": {} }
         ]
+      },
+      {
+        "name": "Quebec",
+        "provider": "ca-qc-17, ca-qc-18, ca-qc-19, ca-qc-20, ca-qc-21",
+        "survey": "national archive of regional surveys since 2017, the newest at the place",
+        "density": "10 to 100, mostly 20 to 90",
+        "layers": "Quebec photos (10 to 20 cm, colour only), terrain from the laser points; no building outlines nor parcels",
+        "note": "Montreal, Laval and Longueuil have no free photos, and so no scenes. Trois-Rivières and Sherbrooke have no laser survey yet.",
+        "places": [
+          { "id": "ca-quebec", "title": "Quebec City, the Château Frontenac", "lat": 46.8120, "lon": -71.2050, "radius": 130, "camera": { "from": 110, "distance": 1.8, "at": [0, 0, 20], "hour": 9 } },
+          { "id": "ca-montmorency", "title": "Montmorency Falls", "lat": 46.8900, "lon": -71.1480, "radius": 170, "camera": { "from": 150, "tilt": 25 } },
+          { "id": "ca-levis", "title": "Lévis, houses drawn as models", "lat": 46.8100, "lon": -71.1800, "radius": 80, "buildings": true, "camera": {} },
+          { "id": "ca-saguenay", "title": "Saguenay, the old port of Chicoutimi", "lat": 48.4300, "lon": -71.0620, "radius": 150, "camera": { "from": 30, "hour": 9 } }
+        ]
       }
     ]
   }

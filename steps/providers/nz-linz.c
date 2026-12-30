@@ -98,10 +98,14 @@ static bool terrain_sheet(const provider_survey_t* survey, double x, double y, c
 
 // Newest first, but the finest photographs, of 12.5 cm and less, go before others
 // up to four years newer. All have red, green, blue and near infrared.
-#define PHOTOS(name, scale, x0, y0, x1, y1)                                                        \
+#define PHOTOS(name, denominator, x0, y0, x1, y1)                                                  \
     {                                                                                              \
-        "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/" name "/rgbnir/2193/", scale, {       \
-            x0, y0, x1, y1                                                                         \
+        .url = "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/" name "/rgbnir/2193/",         \
+        .scale = denominator, .bounds = {                                                          \
+            x0,                                                                                    \
+            y0,                                                                                    \
+            x1,                                                                                    \
+            y1                                                                                     \
         }                                                                                          \
     }
 
@@ -303,9 +307,9 @@ static const provider_survey_t k_photos[] = {
 static const provider_class_map_t k_classes[] = {{12, 1}};
 
 static const provider_survey_t k_terrain[] = {
-    {"https://nz-elevation.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand/dem_1m/2193/",
-     0,
-     {1000000, 4700000, 2200000, 6300000}},
+    {.url = "https://nz-elevation.s3.ap-southeast-2.amazonaws.com/new-zealand/new-zealand/dem_1m/"
+            "2193/",
+     .bounds = {1000000, 4700000, 2200000, 6300000}},
 };
 
 const provider_t provider_nz_linz = {

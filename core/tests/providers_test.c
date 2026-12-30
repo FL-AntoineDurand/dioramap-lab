@@ -111,14 +111,20 @@ static void test_places(void) {
     expect_place(49.2827, -123.1207, NULL, "Vancouver");
     expect_place(43.6532, -79.3832, "ca-on-17", "Toronto");
     expect_place(45.4236, -75.7009, "ca-on-18", "Ottawa");
-    expect_place(45.4765, -75.7013, NULL, "Gatineau, across the river");
+    expect_place(45.4765, -75.7013, "ca-qc-18", "Gatineau, across the river");
     expect_place(43.0962, -79.0377, "us-3dep-17", "Niagara Falls, New York");
     expect_place(43.0896, -79.0849, "ca-on-17", "Niagara Falls, Ontario");
     expect_place(48.6110, -93.4000, "ca-on-15", "Fort Frances");
     expect_place(48.6000, -93.4100, "us-3dep-15", "International Falls");
     expect_place(46.5110, -84.3350, "ca-on-16", "Sault Ste. Marie, Ontario");
     expect_place(44.1628, -77.6500, "ca-on-17", "surveys of zone 17 go beyond it");
-    expect_place(45.5019, -73.5674, NULL, "Montreal");
+    expect_place(46.8123, -71.2050, "ca-qc-19", "Quebec City");
+    expect_place(48.2360, -79.0200, "ca-qc-17", "Rouyn-Noranda");
+    expect_place(48.1230, -65.8300, "ca-qc-20", "Carleton");
+    expect_place(48.0060, -66.6730, NULL, "Campbellton, New Brunswick");
+    expect_place(47.3730, -68.3250, NULL, "Edmundston, New Brunswick");
+    expect_place(45.0050, -74.7300, "ca-on-18", "Cornwall Island");
+    expect_place(44.9950, -71.8000, "us-3dep-19", "Vermont");
     expect_place(49.8951, -97.1384, NULL, "Winnipeg");
     expect_place(-36.8485, 174.7633, "nz-linz", "Auckland");
     expect_place(-41.2865, 174.7762, "nz-linz", "Wellington");
@@ -956,23 +962,38 @@ static void test_nz_grid(void) {
 }
 
 static void test_tile_names(void) {
+    const double near[2] = {260000, 5198000};
     double x = 0, y = 0;
     char start[64];
-    check(tile_name_corner("1km17{x4}{y5}", "1km175440493302022LHURON.copc.laz", &x, &y) &&
+    check(tile_name_corner("1km17{x4}{y5}", "1km175440493302022LHURON.copc.laz", near, &x, &y) &&
               x == 544000 && y == 4933000,
           "hundreds of metres");
-    check(tile_name_corner("{x3}{y4}", "3675031.copc.laz", &x, &y) && x == 367000 && y == 5031000,
+    check(tile_name_corner("{x3}{y4}", "3675031.copc.laz", near, &x, &y) && x == 367000 &&
+              y == 5031000,
           "kilometres");
-    check(tile_name_corner("ON_2019####_E{x4}_N{y5}", "ON_20190809_E5790_N48700_CLASS", &x, &y) &&
+    check(tile_name_corner("ON_2019####_E{x4}_N{y5}", "ON_20190809_E5790_N48700_CLASS", near, &x,
+                           &y) &&
               x == 579000 && y == 4870000,
           "any date");
-    check(!tile_name_corner("ON_2019####_E{x4}_N{y5}", "ON_201908x9_E5790_N48700", &x, &y),
+    check(!tile_name_corner("ON_2019####_E{x4}_N{y5}", "ON_201908x9_E5790_N48700", near, &x, &y),
           "not a date");
-    check(!tile_name_corner("1km17{x4}{y5}", "1km185440493302022L", &x, &y), "another zone");
-    check(!tile_name_corner("1km17{x4}{y5}", "1km175440493", &x, &y), "name cut short");
-    check(!tile_name_corner("1km17{x4}", "1km1754404933", &x, &y), "half a place");
-    check(!tile_name_corner("{x9}{y4}", "3675031", &x, &y), "bad pattern");
+    check(!tile_name_corner("1km17{x4}{y5}", "1km185440493302022L", near, &x, &y), "another zone");
+    check(!tile_name_corner("1km17{x4}{y5}", "1km175440493", near, &x, &y), "name cut short");
+    check(!tile_name_corner("1km17{x4}", "1km1754404933", near, &x, &y), "half a place");
+    check(!tile_name_corner("{x9}{y4}", "3675031", near, &x, &y), "bad pattern");
 
+    // Quebec City: only the last two digits of the kilometres.
+    check(tile_name_corner("17_{X2}{Y2}_dc.", "17_5086_dc.copc.laz", near, &x, &y) && x == 250000 &&
+              y == 5186000,
+          "digits that start again");
+    check(tile_name_corner("17_{X2}{Y2}_dc.", "17_1503_dc.copc.laz", near, &x, &y) && x == 215000 &&
+              y == 5203000,
+          "on the other side of the hundred");
+    check(!tile_name_corner("17_{X4}{Y2}_dc.", "17_150303_dc.", near, &x, &y), "too many of them");
+
+    check(tile_name_prefix("17_{X2}{Y2}_dc.", 207000, start, sizeof(start)) &&
+              strcmp(start, "17_07") == 0,
+          "a column of short names");
     check(tile_name_prefix("1km17{x4}{y5}", 544000, start, sizeof(start)) &&
               strcmp(start, "1km175440") == 0,
           "a column of tiles");
@@ -1013,6 +1034,21 @@ static void test_tile_names(void) {
     check(s3_page_select("<ListBucketResult><Contents><Key>pc/A/36", &ix, 1000, box, &items, &n,
                          last, sizeof(last)) == -1,
           "a listing cut short");
+}
+
+static void test_nothing_mask(void) {
+    enum { W = 40, H = 30 };
+    static uint8_t rgba[W * H * 4], mask[W * H];
+    memset(rgba, 120, sizeof(rgba));
+    check(mosaic_nothing_mask(rgba, W, H, mask) == 0, "a full picture");
+    for (int k = 0; k < 2; k++) { // one pixel, blurred by JPEG, and one in a corner
+        uint8_t* q = rgba + 4 * (k ? W * H - 1 : 15 * W + 20);
+        q[0] = 240, q[1] = 30, q[2] = 235;
+    }
+    check(mosaic_nothing_mask(rgba, W, H, mask) == 17 * 17 + 9 * 9, "and around them");
+    check(mask[7 * W + 12] && !mask[6 * W + 12] && !mask[7 * W + 11], "north-west end");
+    check(mask[23 * W + 28] && !mask[24 * W + 28] && mask[21 * W + 31] && !mask[20 * W + 31],
+          "south-east ends");
 }
 
 static void test_fill_empty(void) {
@@ -1164,6 +1200,7 @@ int main(void) {
     test_nz_grid();
     test_tile_names();
     test_fill_empty();
+    test_nothing_mask();
     test_shapefile_cut();
     test_stac_sheets();
     test_greenness();

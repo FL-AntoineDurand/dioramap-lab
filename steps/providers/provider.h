@@ -40,9 +40,10 @@ typedef struct provider_location provider_location_t;
 // One survey published as sheets of the agency's own grid, each a large file that
 // can be read in pieces (cog.h).
 typedef struct provider_survey {
-    const char* url;  // folder of the sheets, with the slash at its end, or service
-    int scale;        // of the grid, for agencies that cut it at several scales
-    double bounds[4]; // of all the sheets, scene CRS
+    const char* url;   // folder of the sheets, with the slash at its end, or service
+    int scale;         // of the grid, for agencies that cut it at several scales
+    double bounds[4];  // of all the sheets, scene CRS (driver_wms_mosaic: degrees)
+    const char* layer; // of a WMS (driver_wms_mosaic)
 } provider_survey_t;
 // The sheet of a survey that holds the point (x, y): its address and its bounds.
 typedef bool (*provider_sheet_fn)(const provider_survey_t* survey, double x, double y, char* url,
@@ -72,7 +73,8 @@ typedef struct provider_image {
     double tile_m;
     double cell_m;
     int first_year;
-    // Surveys, the preferred one first (driver_cog_photos, driver_arcgis_image).
+    // Surveys, the preferred one first (driver_cog_photos, driver_arcgis_image,
+    // driver_wms_mosaic).
     // `layer` lists the bands to use, "4,1,2".
     const provider_survey_t* surveys;
     size_t n_surveys;
@@ -96,7 +98,7 @@ typedef struct provider_elevation {
     int first_year; // `url` holds {year} too: the oldest one to look for
     // Survey classes that lie on the terrain, before the class map; ends with 0
     // (driver_lidar_ground).
-    uint8_t ground[4];
+    uint8_t ground[5];
     // As for provider_image_t (driver_cog_terrain).
     const provider_survey_t* surveys;
     size_t n_surveys;
@@ -140,7 +142,8 @@ typedef struct provider_tile_index {
     // For a survey without an index, whose files are named after their place
     // (driver_s3_tiles): how the names start, after the folder `url`. {x4} stands
     // for the first four of the six digits of the tile's west side in metres, {y5}
-    // for the first five of the seven of its south side, # for any digit.
+    // for the first five of the seven of its south side, # for any digit. {X2} and
+    // {Y2}: only the last two digits of the kilometres; the survey is under 100 km wide.
     const char* name;
     int name_epsg; // CRS of the places in the names; 0: the one of the scene
 } provider_tile_index_t;
@@ -284,6 +287,11 @@ extern const provider_t provider_ca_on_15; // UTM zone
 extern const provider_t provider_ca_on_16;
 extern const provider_t provider_ca_on_17;
 extern const provider_t provider_ca_on_18;
+extern const provider_t provider_ca_qc_17; // UTM zone
+extern const provider_t provider_ca_qc_18;
+extern const provider_t provider_ca_qc_19;
+extern const provider_t provider_ca_qc_20;
+extern const provider_t provider_ca_qc_21;
 extern const provider_t provider_us_3dep_10; // UTM zone
 extern const provider_t provider_us_3dep_11;
 extern const provider_t provider_us_3dep_12;
