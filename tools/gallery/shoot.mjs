@@ -16,7 +16,7 @@ const opt = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) +
 const out = resolve(opt('--out', join(root, 'docs/gallery/img')));
 const page = opt('--page', 'http://127.0.0.1:5183/');
 const only = opt('--only', '')?.split(',').filter(Boolean);
-const TIMEOUT = 600_000;
+const TIMEOUT = 1_200_000;
 
 // Playwright is not a dependency of the repository: take the one that is installed.
 const { chromium } = createRequire(join(process.cwd(), 'x.js'))('playwright');
@@ -59,7 +59,9 @@ async function shoot(place) {
       if (card?.classList.contains('is-error')) throw new Error(card.innerText.slice(0, 300));
       const visible = !!card?.classList.contains('is-visible');
       window.__loading ||= visible;
-      return window.__viewer && window.__loading && !visible;
+      // The note stays while buildings are being modelled.
+      const modelling = !!document.querySelector('.dioramap-loading-note');
+      return window.__viewer && window.__loading && !visible && !modelling;
     }, null, { timeout: TIMEOUT, polling: 500 });
     await tab.waitForTimeout(3000);
     await tab.evaluate(frame, place);

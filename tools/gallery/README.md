@@ -25,7 +25,8 @@ Makes [docs/gallery](../../docs/gallery/README.md): one page per country, with p
    ```
 
 `shoot.mjs` needs [Playwright](https://playwright.dev/) with Chromium and ImageMagick's `convert`; neither is a dependency of
-the repository. It runs without a graphics card. A place takes half a minute to a few minutes the first time, mostly downloads.
+the repository. It runs without a graphics card. A place takes a few minutes the first time: the downloads, then a
+model of each building. Give a place `"buildings": false` to show its buildings as points.
 
 The first place of a country is also its picture on the front page of the gallery.
 

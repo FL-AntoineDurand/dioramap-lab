@@ -47,7 +47,8 @@
 </tr>
 </table>
 
-More places, by country: [docs/gallery](docs/gallery/README.md).
+The buildings are [textured models](#building-models-in-the-viewer), an option of the viewer. More places, by country:
+[docs/gallery](docs/gallery/README.md).
 
 ## Coverage
 
