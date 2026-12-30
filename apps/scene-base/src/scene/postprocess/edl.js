@@ -39,6 +39,8 @@ const EDL_SHADER = {
     uEdlRadius: { value: 1.4 },
     uEdlFadeNear: { value: 0 },  // linear depth where EDL starts fading (0 = disabled)
     uEdlFadeFar: { value: 0 },   // linear depth where EDL reaches zero
+    uExposure: { value: 0.8 },   // brightness of the whole picture, in linear light
+    uContrast: { value: 1.2 },   // 1 = as lit; more = darker shadows, stronger colours
     uEnabled: { value: 1 },
     // Debug: when 1, ignore tOptInMask and apply EDL to every pixel.
     // Used to localise mask-wiring issues vs EDL-shader issues.
@@ -99,36 +101,39 @@ const EDL_SHADER = {
       return sum / 8.0;
     }
 
-    void main() {
-      vec4 col = texture2D(tDiffuse, vUv);
-      if (uEnabled == 0) {
-        gl_FragColor = col;
-        return;
-      }
+    uniform float uExposure;
+    uniform float uContrast;
+
+    float edlShade() {
+      if (uEnabled == 0) return 1.0;
       // Per-pixel EDL gating via the opt-in mask. MaskRenderPass
       // rendered the EDL_LAYER subset of the scene with a flat-red
       // overrideMaterial, so tOptInMask.r is ~1.0 where a setEdlOptIn()
-      // mesh is visible and 0.0 elsewhere. Non-opt-in pixels return
-      // the raw scene colour unchanged. uForceMask=1 bypasses the gate
+      // mesh is visible and 0.0 elsewhere. Non-opt-in pixels keep
+      // the raw scene colour. uForceMask=1 bypasses the gate
       // (debug — see uniform decl).
-      if (uForceMask == 0) {
-        float mask = texture2D(tOptInMask, vUv).r;
-        if (mask < 0.5) {
-          gl_FragColor = col;
-          return;
-        }
-      }
+      if (uForceMask == 0 && texture2D(tOptInMask, vUv).r < 0.5) return 1.0;
       float r = responseEDL(vUv);
       // Fade EDL to zero for distant pixels (surround terrain) so the
       // low-res environment doesn't get dark halos at depth edges.
       if (uEdlFadeFar > uEdlFadeNear && uEdlFadeNear > 0.0) {
         float depth = linearizeDepth(texture2D(tDepth, vUv).x);
-        float fade = 1.0 - smoothstep(uEdlFadeNear, uEdlFadeFar, depth);
-        r *= fade;
+        r *= 1.0 - smoothstep(uEdlFadeNear, uEdlFadeFar, depth);
       }
       // Map response → multiplicative shade in [0..1].
-      float shade = exp(-r * 80.0 * uEdlStrength);
-      gl_FragColor = vec4(col.rgb * shade, col.a);
+      return exp(-r * 80.0 * uEdlStrength);
+    }
+
+    void main() {
+      vec4 col = texture2D(tDiffuse, vUv);
+      vec3 lit = col.rgb * edlShade() * uExposure;
+      // Contrast around middle grey (0.18 in linear light), which stays as it is.
+      lit = 0.18 * pow(max(lit, 0.0) / 0.18, vec3(uContrast));
+      gl_FragColor = vec4(lit, col.a);
+      // The scene is drawn into the composer's target in linear light. This is
+      // the last pass, so it converts to the screen's colour space, as three
+      // does by itself when a scene is drawn without a composer.
+      #include <colorspace_fragment>
     }
   `,
 };

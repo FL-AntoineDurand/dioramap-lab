@@ -269,14 +269,18 @@ export function render(ctx, decoded) {
       .replace('#include <common>',
         `#include <common>
          varying vec2 vWorldXY;
-         uniform float uInnerR2;`)
+         uniform float uInnerR2;
+         vec3 fromSRGB(vec3 c) {
+           return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, vec3(lessThanEqual(c, vec3(0.04045))));
+         }`)
       .replace('#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
          if (dot(vWorldXY, vWorldXY) < uInnerR2) discard;`)
       .replace('#include <map_fragment>',
         `#ifdef USE_MAP
            vec4 _sampled = texture2D(map, vMapUv);
-           vec3 _col = _sampled.rgb;
+           // The grading works on the values of the photo, not on linear light.
+           vec3 _col = sRGBTransferOETF(_sampled).rgb;
            // S-curve contrast: smoothstep(0,1,lum) on perceptual luminance.
            float _lum = dot(_col, vec3(0.299, 0.587, 0.114));
            _lum = _lum * _lum * (3.0 - 2.0 * _lum);
@@ -291,7 +295,7 @@ export function render(ctx, decoded) {
            }
            // Levels remap [0.08, 0.92] → [0, 1] for final contrast.
            _col = clamp((_col - 0.08) / 0.84, 0.0, 1.0);
-           diffuseColor *= vec4(_col, _sampled.a);
+           diffuseColor *= vec4(fromSRGB(_col), _sampled.a);
          #endif`);
   };
   const mesh = new THREE.Mesh(geom, material);

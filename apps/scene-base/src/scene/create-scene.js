@@ -308,6 +308,7 @@ export class Viewer {
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat,
+        type: THREE.HalfFloatType, // linear light: 8 bits would show steps in the shadows
         depthBuffer: true,
         stencilBuffer: false,
         depthTexture: dt,
@@ -374,9 +375,12 @@ export class Viewer {
     // the future SDK and by the sun-direction artifact in the auto-fit
     // case). Defaults aim slightly off-overhead so meshes get visible
     // shading even before a sun-direction artifact lands.
-    const hemi = new THREE.HemisphereLight(0xffffeb, 0x404060, 0.85);
-    const amb = new THREE.AmbientLight(0xffffff, 0.7);
-    this.sun = new THREE.DirectionalLight(0xfff4e0, 4.5);
+    // Strengths, before the look set in postprocess/edl.js: ground in the sun is
+    // about as bright as in the photo,
+    // and a little under half of that (in linear light) in the shade.
+    const hemi = new THREE.HemisphereLight(0xffffeb, 0x404060, 0.9);
+    const amb = new THREE.AmbientLight(0xffffff, 0.5);
+    this.sun = new THREE.DirectionalLight(0xfff4e0, 2.8);
     this.sun.position.set(200, 200, 300);
     // Shadow caster setup. The orthographic shadow camera covers a
     // ~600 m square centred at the scene origin — comfortably bigger

@@ -81,6 +81,8 @@ const SIZE_BLOAT = 1.5;
 const MIN_RADIUS = 0.05;
 const MAX_RADIUS = 1.5;
 const DOME_HEIGHT = 0.6;
+// Light left on the ground in a cast shadow (linear), as the lights give the other points.
+const DOME_SHADE = 0.38;
 const DOME_NOISE = 0.15;
 
 export function render(ctx, decoded) {
@@ -306,7 +308,7 @@ function buildBatch({
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
-         gl_FragColor = vec4(diffuseColor.rgb * getShadowMask(), 1.0);`
+         gl_FragColor = vec4(diffuseColor.rgb * mix(${DOME_SHADE.toFixed(2)}, 1.0, getShadowMask()), 1.0);`
       );
     }
   };
