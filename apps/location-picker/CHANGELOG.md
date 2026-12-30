@@ -20,6 +20,8 @@ embedder-visible breaking changes.
   register: it needs a street and a house number, and answers in one to four seconds.
 - **Estonia** (`'ee'`): map and photos from `tiles.maaamet.ee`, address search from
   `gsavalik.envir.ee` (add both to a strict CSP).
+- **Saarland** (`'de-sl'`, part of `'de'`): map, photos and address search from
+  `geoportal.saarland.de` (add it to a strict CSP). A street needs its town.
 - A search service that takes more than 8 s is left out of the results.
 - With several countries, results that contain the longest word of the search
   come first.

@@ -212,6 +212,7 @@ extern const provider_t provider_fr_ign;
 extern const provider_t provider_nl_ahn;
 extern const provider_t provider_de_be;
 extern const provider_t provider_de_sn;
+extern const provider_t provider_de_sl;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
 

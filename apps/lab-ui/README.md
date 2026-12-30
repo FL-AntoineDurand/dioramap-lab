@@ -20,7 +20,7 @@ Requires Node.js 20+.
 
 The **Run** panel:
 - pick a pipeline;
-- give its input JSON, or use **Map** to choose a place in France, the Netherlands, Flanders, Brussels, Berlin, Saxony or Estonia;
+- give its input JSON, or use **Map** to choose a place in France, the Netherlands, Flanders, Brussels, Berlin, Saxony, Saarland or Estonia;
 - choose which artifacts to subscribe to (`PUBLIC` or `DEBUG`);
 - override step parameters.
 
