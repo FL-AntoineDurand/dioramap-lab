@@ -46,9 +46,9 @@ The share was chosen on these houses, so the first two rows below are the indepe
 | The 60 hip houses | 98.6 / 83.8 | 98.7 / 93.2 |
 
 Six of the 60 hip houses go from hardly any wall in place to 79 points or more higher. Two houses in all lose 4 and 5
-points on walls: there the deepest value happened to be nearer. The standard houses, the contest buildings, the
-buildings of a real place in the viewer (48.7145, 2.2457) and five other sets do not change: they have walls that the
-laser saw.
+points on walls: there the deepest value happened to be nearer. The scores of the standard houses, the contest
+buildings and five other sets stay the same. At a real place in the viewer (48.7145, 2.2457) 42 of 44 buildings do not
+change, and the other two get 1 to 2 m2 more wall.
 
 ## Still open
 
