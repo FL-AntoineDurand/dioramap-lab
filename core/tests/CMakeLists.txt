@@ -284,6 +284,7 @@ add_test(NAME classification_test COMMAND classification_test)
 # B7 ground tests (build-lidar-ground, build-parcel-lines).
 add_executable(ground_test ground_test.c)
 target_include_directories(ground_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/../steps/coords
     ${CMAKE_SOURCE_DIR}/../steps/ground
     ${CMAKE_SOURCE_DIR}/../steps/registration)
 target_link_libraries(ground_test PRIVATE

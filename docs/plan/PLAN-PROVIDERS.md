@@ -131,8 +131,9 @@ These produce, or would produce, a plausible but wrong scene, with no error.
 - **Overlap classes (done).** American surveys of about 2013 to 2015 give the points of overlapping
   flight lines classes 17 and 18, which today mean bridge and high noise. When class 18 lies on the
   ground, both are recoded.
-- **No-data in elevation (done).** `compute-scene-origin` ignores only `-99999`, so drivers
-  normalise to it. The Dutch
+- **No-data in elevation (done).** Cells without data hold `-99999`, and drivers normalise to it.
+  At a shore the IGN service blends it with the heights next to it: `elevation_is_known` leaves
+  these cells out (seen in Étretat, Nice, Saint-Malo and Bastia). The Dutch
   service marks no-data with the float maximum (3.4e38), which would have put the
   scene origin at an absurd height.
 - **Terrain holes (done).** The Dutch terrain model is empty under buildings and water: 57% of

@@ -172,6 +172,8 @@
 - Laser files can also be plain or zipped LAS, and building outlines one file inside a zip archive of several GB,
   of which only that file is downloaded.
 - New shared driver for polygons published as whole shapefiles, one per district.
+- **Empty scenes on some French coasts** (Étretat, Nice, Saint-Malo, Bastia) are fixed: at the shore the terrain service blends its
+  no-data value with real heights, which put the scene up to 50 km underground.
 - Terrain files that write -9999 for "no height" no longer pull the ground down at the edge of lakes
   and borders.
 - New shared driver for plain LAZ files on a regular grid, zipped or not. Such a file has no index: a

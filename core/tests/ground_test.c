@@ -19,6 +19,7 @@
 #include "v3/runner.h"
 #include "v3/store.h"
 
+#include "elevation.h"
 #include "ground-steps.h"
 #include "raster_format.h"
 
@@ -185,6 +186,24 @@ static uint8_t* make_const_elev(uint32_t side, float z) {
     float* p = raster_channel_ptr(buf, side, side, 0);
     for (size_t i = 0; i < (size_t)side * side; i++) p[i] = z;
     return buf;
+}
+
+// A shore as the IGN service draws it: land, a blend with the no-data value, sea.
+// Its pixels are three cells wide.
+static void test_elevation_shore(void) {
+    static const float k_pixels[8] = {12, 5, 1.7f, 1.2f, -419.3f, -4687.6f, -56695.8f, -99999.0f};
+    float z[24 * 3];
+    for (size_t i = 0; i < 24 * 3; i++)
+        z[i] = k_pixels[i % 24 / 3];
+    for (size_t row = 0; row < 3; row++)
+        for (size_t col = 0; col < 24; col++)
+            CHECK(elevation_is_known(z, 24, 3, col, row) == (col < 9));
+    // Low land next to a plain hole is left alone.
+    static const float k_hole[4] = {-99999.0f, -430, -99999.0f, 3};
+    CHECK(elevation_is_known(k_hole, 4, 1, 1, 0) && elevation_is_known(k_hole, 4, 1, 3, 0));
+    CHECK(!elevation_is_known(k_hole, 4, 1, 0, 0));
+    const float nan_cell = NAN;
+    CHECK(!elevation_is_known(&nan_cell, 1, 1, 0, 0));
 }
 
 // ----------------------------------------------------------------------------
@@ -539,6 +558,7 @@ static void test_parcel_lines_cadastre_offset_applied(void) {
 // ----------------------------------------------------------------------------
 
 int main(void) {
+    test_elevation_shore();
     test_ground_keeps_only_class2_min();
     test_ground_bfs_fills_gaps();
     test_parcel_lines_simple_polygon();
