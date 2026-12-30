@@ -33,7 +33,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tests/roof-truth")]
 import check
 import solid
-from graph import read_flats, read_planes
+from graph import CORNERS, HOLES, PATHS, PLANES, inline_items, read_flats, read_planes
 
 AREAS = ("periurban1", "periurban2", "urban1", "urban2")
 ARTIFACTS = ("closed-roof-graph", "boundary-regularize-roof-graph", "building-local-frames")
@@ -45,6 +45,7 @@ EDGE_M = 0.3                # everything else kept around it: the footprint is t
 BUILDING, GROUND = 6, 2
 ITERATIONS = 40             # outline clean-up: later rounds change little and take most of the time
 MOST_POINTS = 50_000        # LiDAR of a larger building is thinned out to this
+TILED_POINTS = 300_000      # above this, thinning loses whole roofs: the building is run in tiles
 RETRY = 5, 25_000           # rounds and points for a second try after a failure
 MIN_POINTS = 30             # building points needed inside a footprint
 OFF_M = 0.3                 # a LiDAR point further than this from the roof is not explained by it
@@ -124,10 +125,23 @@ def write_case(folder, footprint, pts, name="case", most=MOST_POINTS):
         "metadata": {"l93_center": {"x": cx, "y": cy}}}))
 
 
+def tiles(footprint, points):
+    """The footprint, cut into tiles when it has far more points than the pipeline gets at once."""
+    if points <= TILED_POINTS:
+        return [footprint]
+    a, b, c, _ = np.array(footprint.minimum_rotated_rectangle.exterior.coords)[:4]
+    side = np.sqrt(footprint.area * 2 * MOST_POINTS / points)
+    n, m = (int(np.ceil(np.hypot(*v) / side)) for v in (b - a, c - b))
+    u, v = (b - a) / n, (c - b) / m
+    grid = [shapely.Polygon([a + i * u + j * v, a + (i + 1) * u + j * v, a + (i + 1) * u + (j + 1) * v, a + i * u + (j + 1) * v])
+            for i in range(n) for j in range(m)]
+    return [p for g in grid for p in solid.polygons(g.intersection(footprint)) if p.area > 5]
+
+
 def run_pipeline(folder, binary, timeout, case, iterations):
     """None, or why it failed."""
     pipeline = json.loads(PIPELINE.read_text())
-    pipeline["steps"] = [s for s in pipeline["steps"] if not s["step"].startswith("v7-score")]
+    pipeline["steps"] = [s for s in pipeline["steps"] if not s["step"].startswith(("v7-score", "v7-rooftop"))]
     pipeline["steps"][0]["params"]["spec"] = str(folder / f"{case}.json")
     clean = next(s for s in pipeline["steps"] if s["step"] == "v7-boundary-regularize")
     clean["params"]["maxIterations"] = iterations
@@ -144,6 +158,21 @@ def run_pipeline(folder, binary, timeout, case, iterations):
         shutil.rmtree(folder / "cache", ignore_errors=True)
 
 
+def outlines_only(data):
+    """A roof graph with its planes and outlines only: the rest is several 100 MB for a large hall."""
+    blobs = []
+    for blob in inline_items(data):
+        count = struct.unpack_from("<I", blob, 12)[0]
+        kept = [e for i in range(count) if (e := struct.unpack_from("<IIQQ", blob, 32 + 24 * i))[0] in (PLANES, CORNERS, PATHS, HOLES)]
+        table, body = b"", b""
+        for kind, flags, off, size in kept:
+            table += struct.pack("<IIQQ", kind, flags, 32 + 24 * len(kept) + len(body), size)
+            body += blob[off:off + size].ljust((size + 7) & ~7, b"\0")
+        blob = blob[:12] + struct.pack("<I", len(kept)) + blob[16:32] + table + body
+        blobs.append(struct.pack("<II", len(blob), 0) + blob)
+    return struct.pack("<II", len(blobs), 0) + b"".join(blobs)
+
+
 def reconstruct(job):
     """Run the pipeline on one building; leaves <folder>/<artifact>.bin or <folder>/failed."""
     folder, binary, timeout, iterations, keep = job
@@ -156,7 +185,8 @@ def reconstruct(job):
         (folder / "failed").write_text(why)
     else:
         for name in reversed(ARTIFACTS):        # the first one marks the building as done
-            shutil.copy(folder / "out" / f"{name}.bin", folder / f"{name}.bin")
+            data = (folder / "out" / f"{name}.bin").read_bytes()
+            (folder / f"{name}.bin").write_bytes(outlines_only(data) if name.endswith("-roof-graph") else data)
     if not keep:
         for name in ("case.bin", "small.bin"):
             (folder / name).unlink()
@@ -217,7 +247,7 @@ def guess_height(xyz, cls, floor):
 
 def finish(job):
     """Faces of one building, in its own frame, with how they were made."""
-    folder, footprint, xyz, cls, floor = job
+    folder, parts, footprint, xyz, cls, floor, details = job
     cx, cy = (round(v, 2) for v in footprint.centroid.coords[0])
     here = shapely.affinity.translate(footprint, -cx, -cy)
     pts = xyz - [cx, cy, 0]
@@ -226,27 +256,35 @@ def finish(job):
     pts = every[kinds == BUILDING]
     info = {"points": len(pts), "area_m2": round(footprint.area, 1), "source": "pipeline"}
     roofs, planes = [], []
-    if (folder / "closed-roof-graph.bin").exists():
-        if len(pts):
-            roofs, planes = model_roofs(folder, pts, (cx, cy))
-        roofs = [r for r in roofs if r.shape.intersects(here)]
-    if (folder / "failed").exists():
-        info["pipeline_failed"] = (folder / "failed").read_text()
+    extra = []
+    for sub, tile in parts:
+        if (sub / "closed-roof-graph.bin").exists() and len(pts):
+            found, flat = model_roofs(sub, pts, (cx, cy))
+            roofs += [r for r in found if r.shape.intersects(here)]
+            tile = shapely.affinity.translate(tile, -cx, -cy)
+            extra += [(tile, p) for p in flat]
+        if (sub / "failed").exists():
+            info["pipeline_failed"] = (sub / "failed").read_text()
+    if len(parts) > 1:
+        info["tiles"] = len(parts)
+        roofs, planes = solid.one_plane(roofs, extra, pts)
+    else:
+        planes = [p for _, p in extra]
     if not roofs and not planes:
-        info["source"] = "flat"         # level roofs at the median height
+        info["source"] = "lidar"        # plain roofs fitted to its LiDAR
     guess = len(pts) < 5
     if guess:
         info["source"] = "guess"
         roofs, planes, pts = [], [(0.0, 0.0, guess_height(every, kinds, floor))], pts[:0]
     faces = []
     try:
-        faces, filled = solid.build(here, roofs, floor, pts, planes)
+        faces, filled = solid.build(here, roofs, floor, pts[::len(pts) // 200_000 + 1], planes, details)
     except Exception as e:              # a bad outline must not cost the whole area
         info["error"] = f"{type(e).__name__}: {e}"
     if not faces:
-        level = float(np.median(pts[:, 2])) if len(pts) else guess_height(every, kinds, floor)
-        info["source"] = "flat" if len(pts) else "guess"
-        faces, filled = solid.build(here, [], floor, pts, [(0.0, 0.0, level)])
+        plain = solid.plain_roof(pts) if len(pts) else (0.0, 0.0, guess_height(every, kinds, floor))
+        info["source"] = "lidar" if len(pts) else "guess"
+        faces, filled = solid.build(here, [], floor, pts, [plain])
     if not faces:
         info["source"] = "none"
         return info, []
@@ -346,12 +384,22 @@ def run_area(area, args):
         floor = round(float(np.percentile(ground, 5) if len(ground) >= 5 else low), 3)
         near = shapely.contains_xy(fp.buffer(EDGE_M), xyz[k, 0], xyz[k, 1])
         k = k[near | (cls[k] == GROUND)]
-        jobs.append((folder, fp, xyz[k], cls[k], floor))
-        if len(inside) >= MIN_POINTS and not (folder / "closed-roof-graph.bin").exists() and not (folder / "failed").exists():
-            pts = {"xyz": xyz[k], "cls": cls[k], "angle": angle[k], "strip": strip[k], "ret": ret[k], "nret": nret[k]}
-            write_case(folder, fp, pts)
-            write_case(folder, fp, pts, "small", RETRY[1])
-            todo.append((folder, str(args.bin.resolve()), args.timeout, args.iterations, args.keep))
+        parts = tiles(fp, len(inside))
+        parts = [(folder / f"tile_{i}" if len(parts) > 1 else folder, p) for i, p in enumerate(parts)]
+        jobs.append((folder, parts, fp, xyz[k], cls[k], floor, args.details))
+        for sub, tile in parts:
+            if (sub / "closed-roof-graph.bin").exists() or (sub / "failed").exists():
+                continue
+            if shapely.contains_xy(tile, xyz[inside, 0], xyz[inside, 1]).sum() < MIN_POINTS:
+                continue
+            j = k
+            if len(parts) > 1:
+                j = k[shapely.contains_xy(tile.buffer(EDGE_M), xyz[k, 0], xyz[k, 1])
+                      | (cls[k] == GROUND) & shapely.contains_xy(tile.envelope.buffer(MARGIN_M), xyz[k, 0], xyz[k, 1])]
+            pts = {"xyz": xyz[j], "cls": cls[j], "angle": angle[j], "strip": strip[j], "ret": ret[j], "nret": nret[j]}
+            write_case(sub, tile, pts)
+            write_case(sub, tile, pts, "small", RETRY[1])
+            todo.append((sub, str(args.bin.resolve()), args.timeout, args.iterations, args.keep))
     del las, xyz, xy, index
     todo.sort(key=lambda j: -(j[0] / "case.bin").stat().st_size)
     with ProcessPoolExecutor(args.jobs) as pool:
@@ -371,9 +419,9 @@ def run_area(area, args):
 
 def summary(area, infos):
     done = [i for i in infos if i["source"] != "none"]
-    n = {s: sum(i["source"] == s for i in infos) for s in ("pipeline", "flat", "guess", "none")}
+    n = {s: sum(i["source"] == s for i in infos) for s in ("pipeline", "lidar", "guess", "none")}
     errors = [i["height_error_m"] for i in done if i["height_error_m"] is not None]
-    print(f"{area}: {len(infos)} footprints: {n['pipeline']} from the pipeline, {n['flat']} with level roofs only, {n['guess']} at a guessed height, "
+    print(f"{area}: {len(infos)} footprints: {n['pipeline']} from the pipeline, {n['lidar']} with a plain roof fitted to the LiDAR, {n['guess']} at a guessed height, "
           f"{n['none']} left out; {sum(i['open_m'] > 0 for i in done)} not closed; "
           f"{sum('pipeline_failed' in i for i in infos)} pipeline failures; "
           f"{sum(i['gap_m2'] for i in done) / max(1e-9, sum(i['area_m2'] for i in done)):.1%} of the area had no roof; "
@@ -391,6 +439,7 @@ def main():
     p.add_argument("--iterations", type=int, default=ITERATIONS, help="rounds of outline clean-up")
     p.add_argument("--limit", type=int, help="only this many buildings, spread over the area")
     p.add_argument("--geometry", choices=("MultiSurface", "Solid"), default="MultiSurface")
+    p.add_argument("--details", action="store_true", help="keep chimneys and dormers, which the benchmark's LoD2 leaves out")
     p.add_argument("--keep", action="store_true", help="keep the pipeline's input, to look into a building")
     p.add_argument("--redo", action="store_true", help="start over, needed after a change to the pipeline")
     args = p.parse_args()
