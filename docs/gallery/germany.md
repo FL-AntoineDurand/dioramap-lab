@@ -25,6 +25,25 @@ Germany has no national source: each state publishes its own data, so each is co
 </tr>
 </table>
 
+## Rhineland-Palatinate
+
+| | |
+|---|---|
+| Laser survey | airborne laser scanning of the state |
+| Points per m² | 10 to 30 |
+| Other layers | state photos, terrain and building outlines, no parcels |
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="img/de-speyer.jpg"><img src="img/de-speyer.jpg" alt="Speyer, the cathedral"></a><br><sub><b>Speyer, the cathedral</b><br>49.3172, 8.4424, radius 120 m</sub></td>
+<td width="50%" valign="top"><a href="img/de-trier.jpg"><img src="img/de-trier.jpg" alt="Trier, the cathedral"></a><br><sub><b>Trier, the cathedral</b><br>49.7562, 6.6431, radius 120 m</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="img/de-koblenz.jpg"><img src="img/de-koblenz.jpg" alt="Koblenz, the Deutsches Eck"></a><br><sub><b>Koblenz, the Deutsches Eck</b><br>50.3642, 7.6055, radius 140 m</sub></td>
+<td width="50%" valign="top"><a href="img/de-eltz.jpg"><img src="img/de-eltz.jpg" alt="Eltz castle"></a><br><sub><b>Eltz castle</b><br>50.2053, 7.3367, radius 120 m</sub></td>
+</tr>
+</table>
+
 ## Berlin
 
 | | |
@@ -48,6 +67,7 @@ Germany has no national source: each state publishes its own data, so each is co
 | | |
 |---|---|
 | Laser survey | airborne laser scanning of the state, about 40% of it published |
+| Points per m² | 31 in Potsdam |
 | Other layers | state photos and terrain, ALKIS buildings and parcels |
 
 <table>

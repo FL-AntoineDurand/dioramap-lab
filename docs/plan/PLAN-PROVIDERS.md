@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg and Bavaria (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria and Rhineland-Palatinate (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg and Bavaria. The United States are the first country outside Europe.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria and Rhineland-Palatinate. The United States are the first country outside Europe.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -32,7 +32,7 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
@@ -44,7 +44,8 @@ acquisition steps, so a country added here is available to both.
 | `steps/providers/shapefile.c` | polygons published as whole zipped shapefiles, one per district |
 | `steps/providers/whole-file.c` | download of a large file over four connections, unpacked and kept in the store |
 | `steps/providers/stac-image.c` | photos from a STAC catalogue, joined where a scene lies on several sheets |
-| `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
+| `steps/providers/jp2-tiles.c` | photos published as large JPEG 2000 files, read in part |
+| `steps/providers/xyz-tiles.c` | terrain published as tiles: zipped text (`x y z` per line) or GeoTIFF |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
 | `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
 | `core/src/coords/` | WGS84 to and from any EPSG code |
@@ -228,8 +229,9 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P11 | `be-bru` (Brussels: UrbIS buildings, parcels, addresses) | done: three places inspected; roofs at three of six addresses, see below |
 | P12 | United States: `us-3dep-10` to `-19`, Entwine Point Tiles, STAC photos, solar time | done: 15 places inspected, three viewed; roofs of all 23 buildings at eleven addresses |
 | P13 | `de-bb` (Brandenburg), plain LAZ tiles | done: eight places inspected, two viewed; roofs of all 28 buildings at eight addresses |
-| P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of 43 of 44 buildings at eight addresses |
-| P15 | Next countries, from the archive where possible (§12) | open |
+| P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of all 44 buildings at eight addresses |
+| P15 | `de-rp` (Rhineland-Palatinate), photos from partial reads of JPEG 2000 files | done: eleven places inspected, two viewed; roofs of all 35 buildings at seven addresses |
+| P16 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -422,6 +424,24 @@ mostly the download of the laser file; the next ones in the same square kilometr
   buildings and some towers. It is read as "not sorted" (1), or the roof chain would drop those buildings as trees.
 - One in 20 to 30 requests to the terrain server is refused with HTTP 403, for files that it serves a second later. The driver
   asks again, twice at most.
+
+**Rhineland-Palatinate** publishes LAZ files like Bavaria, and one shapefile of building outlines for the whole state
+(334 MB zipped, 600 MB in the store). Its web service has no infrared photo: that is only in JPEG 2000
+files of 2 km by 2 km and about 220 MB. Inside, each one is made of 100 tiles of 205 m that can be decoded
+alone, but the file has no list of them. Each tile gives its length, so `driver_jp2_tiles` steps from one to
+the next once per file (100 requests of 12 bytes), keeps the list in the store, and then reads one to four tiles
+of 3 MB per scene. The names of photo and terrain files end with the year of the survey, so the driver tries the years from
+the present one backwards.
+
+**Checked in Rhineland-Palatinate** (2026-12-30): the cathedrals of Mainz, Speyer and Worms, Trier, the Deutsches
+Eck in Koblenz, Bernkastel, Kaiserslautern, Monreal, a vineyard, a forest where two photo flights meet, and a corner where files meet.
+A first scene takes 20 to 73 s.
+
+**Known limits in Rhineland-Palatinate**
+
+- Everything above ground is one class (20).
+- The agency tones its infrared photos flight by flight. In Bernkastel roofs look as bright as leaves, so
+  the edges of some roofs are marked as trees.
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

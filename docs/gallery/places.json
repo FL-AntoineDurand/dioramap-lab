@@ -88,6 +88,16 @@
         ]
       },
       {
+        "name": "Rhineland-Palatinate", "provider": "de-rp", "survey": "airborne laser scanning of the state", "density": "10 to 30",
+        "layers": "state photos, terrain and building outlines, no parcels",
+        "places": [
+          { "id": "de-speyer", "title": "Speyer, the cathedral", "lat": 49.3172, "lon": 8.4424, "radius": 120, "camera": { "distance": 2.0, "at": [0, 0, 20] } },
+          { "id": "de-trier", "title": "Trier, the cathedral", "lat": 49.7562, "lon": 6.6431, "radius": 120, "camera": { "distance": 1.9, "at": [0, 0, 10] } },
+          { "id": "de-koblenz", "title": "Koblenz, the Deutsches Eck", "lat": 50.3642, "lon": 7.6055, "radius": 140, "camera": { "from": 60, "hour": 9 } },
+          { "id": "de-eltz", "title": "Eltz castle", "lat": 50.2053, "lon": 7.3367, "radius": 120, "camera": { "distance": 1.9, "at": [0, 0, 10] } }
+        ]
+      },
+      {
         "name": "Berlin",
         "provider": "de-be",
         "survey": "airborne laser scanning, 2025",

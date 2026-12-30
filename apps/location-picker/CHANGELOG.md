@@ -28,6 +28,8 @@ embedder-visible breaking changes.
 - **Bavaria** (`'de-by'`, part of `'de'`): map from `wmtsod1.bayernwolke.de`, photos from
   `geoservices.bayern.de` (add both to a strict CSP). The state has no open address search: the one of
   Saarland, `geoportal.saarland.de`, knows its addresses. There, whole towns are found too ("Saarbrücken").
+- **Rhineland-Palatinate** (`'de-rp'`, part of `'de'`): map and photos from
+  `geo4.service24.rlp.de` (add it to a strict CSP), addresses from `geoportal.saarland.de`.
 - **United States** (`'us'`): map and photos from `basemap.nationalmap.gov`, address search in the
   list of buildings of `services2.arcgis.com` (add both to a strict CSP). The search needs a house
   number, and a ZIP code or a town. Many places have no address there, California none at all:

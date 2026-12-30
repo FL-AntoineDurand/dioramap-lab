@@ -13,7 +13,7 @@ What a change means for scenes and models is in the main [CHANGELOG.md](../CHANG
 - `--providers IDS` on `batch` and `serve`, and `DIORAMAP_PROVIDERS`.
 - `v3/coords.h`: WGS84 to and from any EPSG code. `v3/fetch.h`: byte-range reads.
 - COPC tiles can be read partially (`laz_build_sparse`), used for the Netherlands.
-- New dependency: libtiff.
+- New dependencies: libtiff, OpenJPEG.
 - `laz_extract_*` take a class of points to leave out (`LAZ_DROP_NONE` for none).
 - zlib is now used directly; it already came with libtiff.
 - Providers `us-3dep-10` to `us-3dep-19`. `--providers` accepts the beginning of an id: `us`, `de`.

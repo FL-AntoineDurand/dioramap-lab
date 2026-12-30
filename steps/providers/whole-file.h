@@ -25,6 +25,13 @@ typedef struct whole_file_kind {
 // `status` is then the HTTP status.
 int whole_file_size(fetch_client_t* client, const char* url, uint64_t* size, uint32_t* status);
 
+// Address and length of a tile whose name may hold the year of its survey: in
+// `pattern`, {x} and {y} are as for tile_url, and {year} is tried from this year
+// back to `first_year`. Returns as whole_file_size; `status` 404 means that there
+// is no such tile.
+int dated_tile_find(fetch_client_t* client, const char* pattern, long x, long y, int first_year,
+                    char* url, size_t url_len, uint64_t* size, uint32_t* status);
+
 // Store hash of the unpacked file. `size` is the length whole_file_size gave: a
 // file that the agency replaces gets another cache entry. Returns -1 with
 // *bad_file telling a file of another kind from a failed download.

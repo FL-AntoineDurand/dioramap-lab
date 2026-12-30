@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "v3/cached_compute.h"
 #include "v3/store.h"
@@ -102,6 +103,30 @@ int whole_file_size(fetch_client_t* client, const char* url, uint64_t* size, uin
     *status = resp.status_code;
     *size = resp.total_len;
     return rc == 0 && resp.total_len > 0 ? 0 : -1;
+}
+
+int dated_tile_find(fetch_client_t* client, const char* pattern, long x, long y, int first_year,
+                    char* url, size_t url_len, uint64_t* size, uint32_t* status) {
+    char dated[512];
+    const char* at = strstr(pattern, "{year}");
+    *status = 0;
+    if (!at)
+        return tile_url(pattern, x, y, url, url_len) ? whole_file_size(client, url, size, status)
+                                                     : -1;
+    const time_t now = time(NULL);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+    for (int year = utc.tm_year + 1900; year >= first_year; year--) {
+        const int n = snprintf(dated, sizeof(dated), "%.*s%d%s", (int)(at - pattern), pattern, year,
+                               at + strlen("{year}"));
+        if (n < 0 || (size_t)n >= sizeof(dated) || !tile_url(dated, x, y, url, url_len))
+            return -1;
+        if (whole_file_size(client, url, size, status) == 0)
+            return 0;
+        if (*status != 404)
+            return -1;
+    }
+    return -1;
 }
 
 int whole_file_fetch(step_context_t* ctx, fetch_client_t* client, const char* url, uint64_t size,

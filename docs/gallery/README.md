@@ -2,7 +2,7 @@
 
 # Gallery
 
-39 places, each built from open data with `viewer-full` and drawn by the viewer as it comes, without
+43 places, each built from open data with `viewer-full` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings, trees and ground are laser points coloured by the aerial photo. The area around the scene is the
 photo laid over a coarse terrain.
@@ -14,7 +14,7 @@ photo laid over a coarse terrain.
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="belgium.md"><img src="img/be-bruges.jpg" alt="Belgium: Bruges, the market and the belfry"></a><br><sub><b><a href="belgium.md">Belgium</a></b>: Flanders, Brussels (5 places)<br>Bruges, the market and the belfry</sub></td>
-<td width="50%" valign="top"><a href="germany.md"><img src="img/de-munich.jpg" alt="Germany: Munich, the Frauenkirche"></a><br><sub><b><a href="germany.md">Germany</a></b>: Bavaria, Berlin, Brandenburg, Saxony, Saarland (16 places)<br>Munich, the Frauenkirche</sub></td>
+<td width="50%" valign="top"><a href="germany.md"><img src="img/de-munich.jpg" alt="Germany: Munich, the Frauenkirche"></a><br><sub><b><a href="germany.md">Germany</a></b>: Bavaria, Rhineland-Palatinate, Berlin, Brandenburg, Saxony, Saarland (20 places)<br>Munich, the Frauenkirche</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="estonia.md"><img src="img/ee-tallinn.jpg" alt="Estonia: Tallinn, the town hall square"></a><br><sub><b><a href="estonia.md">Estonia</a></b> (4 places)<br>Tallinn, the town hall square</sub></td>
@@ -31,18 +31,19 @@ photo laid over a coarse terrain.
 | [Belgium](belgium.md) | Flanders | DHMV II, 2013 to 2015 | 19 to 65 | `be-vlg` |
 | [Belgium](belgium.md) | Brussels | DHMV II, 2013 to 2015 | 19 to 65 | `be-bru` |
 | [Germany](germany.md) | Bavaria | airborne laser scanning of the state | about 20 | `de-by` |
+| [Germany](germany.md) | Rhineland-Palatinate | airborne laser scanning of the state | 10 to 30 | `de-rp` |
 | [Germany](germany.md) | Berlin | airborne laser scanning, 2025 | about 22 | `de-be` |
-| [Germany](germany.md) | Brandenburg | airborne laser scanning of the state, about 40% of it published |  | `de-bb` |
+| [Germany](germany.md) | Brandenburg | airborne laser scanning of the state, about 40% of it published | 31 in Potsdam | `de-bb` |
 | [Germany](germany.md) | Saxony | airborne laser scanning, 2015 to 2023 | 4 to 24 | `de-sn` |
 | [Germany](germany.md) | Saarland | airborne laser scanning, 2025 | about 4 | `de-sl` |
 | [Estonia](estonia.md) |  | airborne laser scanning, 2020 to 2023 | about 27 in towns, 3 elsewhere | `ee-maa` |
-| [United States](united-states.md) |  | USGS 3DEP, survey by survey | 1 or more, often much more in cities | `us-3dep-10 to us-3dep-19` |
+| [United States](united-states.md) |  | USGS 3DEP, survey by survey | 1 or more, often much more in cities | `us` |
 
 Known limits of each: [provider notes](../plan/PLAN-PROVIDERS.md#12-after-the-netherlands-the-archive-germany-and-what-blocks-others). Licences: [DATA-LICENSE.md](../../DATA-LICENSE.md).
 
 ## See them in 3D
 
-Start the server and the viewer page ([Quickstart](../../README.md#quickstart)), and put its
-numbers in the address: `http://127.0.0.1:5183/?lat=47.6161&lon=1.517&radius=150`.
+Start the server and the viewer page ([Quickstart](../../README.md#quickstart)), and put the
+numbers of a place in the address: `http://127.0.0.1:5183/?lat=47.6161&lon=1.517&radius=150`.
 
 To add a place or a country: [tools/gallery](../../tools/gallery/README.md).

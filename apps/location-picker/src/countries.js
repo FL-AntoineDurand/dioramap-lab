@@ -79,6 +79,10 @@ export function germanPlaces(geonames, inState) {
 
 const xmlText = (s) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+const palatinateWms = (layer) => `https://geo4.service24.rlp.de/wms/${layer}.fcgi?SERVICE=WMS` +
+  `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
+  '&FORMAT=image/png&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
+
 // "Hauptstr. 12a, 01445 Radebeul" → street, number and town. The Saxon service
 // is the land register: it takes seconds without a house number.
 export function saxonQuery(query) {
@@ -667,10 +671,38 @@ export const COUNTRIES = {
     geocode: (q, limit) => germanSearch(q, limit, (p) =>
       /^(63[7-9]|8[0-7]|881[3-7]|89[2-4]|9[0-6]|97[0-7]|978[0-5])/.test(p.postcode)),
   },
+
+  // Rhineland-Palatinate
+  'de-rp': {
+    center: [7.4, 49.95],
+    zoom: 7,
+    extent: [6.11, 48.96, 8.52, 50.95],
+    plan: {
+      type: 'raster',
+      tiles: [palatinateWms('rp_dtk25')],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 17,
+      bounds: [6.11, 48.96, 8.52, 50.95],
+      attribution: '&copy; GeoBasis-DE / LVermGeoRP',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [palatinateWms('rp_dop20')],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 20,
+      bounds: [6.11, 48.96, 8.52, 50.95],
+      attribution: '&copy; GeoBasis-DE / LVermGeoRP',
+    },
+    geocode: (q, limit) => germanSearch(q, limit, (p) => new RegExp('^(51598|53(4|5[0-7])|5[46]|' +
+      '55(?!246|252)|57[56]|65(391|558|582|62[3-9])|66(4[89]|50|8[4-9]|9)|67|76(7[2-9]|8))')
+      .test(p.postcode)),
+  },
 };
 
 /** Names that stand for several entries above. */
-const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl', 'de-by'] };
+const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl', 'de-by', 'de-rp'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {

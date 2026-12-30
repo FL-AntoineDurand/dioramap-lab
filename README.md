@@ -51,7 +51,7 @@ More places, by country: [docs/gallery](docs/gallery/README.md).
 | [France](docs/gallery/france.md) | wherever LiDAR HD is published | IGN LiDAR HD |
 | [The Netherlands](docs/gallery/netherlands.md) | all | AHN |
 | [Belgium](docs/gallery/belgium.md) | Flanders and Brussels | DHMV II |
-| [Germany](docs/gallery/germany.md) | Bavaria, Berlin, Saarland, Saxony, and the published part of Brandenburg | one survey per state |
+| [Germany](docs/gallery/germany.md) | Bavaria, Berlin, Rhineland-Palatinate, Saarland, Saxony, and the published part of Brandenburg | one survey per state |
 | [Estonia](docs/gallery/estonia.md) | all | Maa- ja Ruumiamet |
 | [United States](docs/gallery/united-states.md) | where a 3DEP survey is published, without Alaska and Hawaii | USGS 3DEP |
 
@@ -66,7 +66,7 @@ Tested on Ubuntu 24.04 and 26.04. The browser apps need **Node.js 20+** (Ubuntu 
 
 ```bash
 sudo apt-get install -y build-essential cmake ninja-build pkg-config nodejs npm \
-  libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev zlib1g-dev libjansson-dev \
+  libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev zlib1g-dev libopenjp2-7-dev libjansson-dev \
   libsqlite3-dev libssl-dev libxxhash-dev libwebp-dev python3-websockets
 
 git clone https://github.com/FL-AntoineDurand/dioramap-lab.git && cd dioramap-lab
@@ -368,7 +368,7 @@ resolves to the latest version; each release also has its own.
 
 **Dioramap Lab** produit des **scènes 3D de lieux réels**, intégrables dans n'importe quelle page web, et des
 **modèles 3D de bâtiments (LoD2)** à partir de LiDAR aérien ouvert : LiDAR HD de l'IGN en France, et les données
-équivalentes aux Pays-Bas, en Belgique (Flandre et Bruxelles), en Allemagne (cinq Länder), en Estonie et aux États-Unis. Il recale
+équivalentes aux Pays-Bas, en Belgique (Flandre et Bruxelles), en Allemagne (six Länder), en Estonie et aux États-Unis. Il recale
 ortho, cadastre et LiDAR, supprime les ombres de la photo aérienne, et permet de poser des modèles 3D (abri, piscine,
 extension) dans la scène. Pour un bâtiment, il trouve les pans de toiture, trace leurs contours, construit les murs et ferme
 le volume. Le moteur est écrit en C et le code est publié sous licence Apache 2.0.
