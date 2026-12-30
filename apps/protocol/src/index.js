@@ -8,7 +8,7 @@
 // eliminate unused exports in consumer bundles.
 
 export { WSClient } from './ws-client.js';
-export { AK, decodeArtifact } from './artifact-decoder.js';
+export { AK, decodeArtifact, decodePreview } from './artifact-decoder.js';
 export {
   DioramapError, DEFAULT_ISSUE_REPO,
   errorFromRunFailed, errorFromServerError, errorFromDisconnect, errorFromWatchdog,

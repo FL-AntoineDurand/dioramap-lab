@@ -11,7 +11,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "pipelines"
-OWN = {"model-buildings", "flag-modelled-points"}
+OWN = {"model-buildings"}
 
 
 def steps(doc):

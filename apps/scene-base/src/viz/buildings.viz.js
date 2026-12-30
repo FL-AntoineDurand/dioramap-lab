@@ -17,6 +17,10 @@
 //
 // While the Buildings layer is on, the points that the models stand for are left
 // out (scene/replaced-points.js). Turning it off brings them back.
+//
+// On a first visit the processor sends each building when it is ready, minutes
+// before the whole artifacts. preview() draws what came so far, and render()
+// replaces it. Both may be called more than once with the same ctx.
 
 import * as THREE from 'three';
 import { setEdlOptIn } from '../scene/create-scene.js';
@@ -28,6 +32,8 @@ export const meta = {
     'building-models', 'modelled-flags', 'ortho-rgb-jpeg', 'deshadowed-ortho-rgb-rasters',
     'ortho-surround-jpeg', 'coreg-offset', 'canonical-location', 'scene-origin',
   ],
+  // Of these, pieces come before the whole: preview().
+  previews: ['building-models', 'modelled-flags'],
   pipelines: '*',
   default: true,
 };
@@ -37,20 +43,51 @@ const WALL_COLOUR = 0xd8d0c2;
 const MAX_LIGHTEN = 3; // of a shadow in the photo
 const SURROUND_M = 1200; // side of ortho-surround-jpeg, around the same middle (elevation-surround.viz.js)
 
-export async function render(ctx, decoded) {
+export function render(ctx, decoded) {
+  return show(ctx, decoded, decoded['building-models']?.models, decoded['modelled-flags']?.data);
+}
+
+/**
+ * The buildings that are ready so far.
+ * @param {Object} decoded  what meta.requires lists, without meta.previews
+ * @param {Object<string, Object[]>} pieces  per name of meta.previews, all pieces since the start
+ *        of the run: {models} and {ids} of the points they replace
+ */
+export function preview(ctx, decoded, pieces) {
+  const models = (pieces['building-models'] ?? []).flatMap((p) => p.models);
+  return show(ctx, decoded, models, flagsOf((pieces['modelled-flags'] ?? []).map((p) => p.ids)));
+}
+
+/** One flag per point, up to the last flagged one. */
+export function flagsOf(lists) {
+  let n = 0;
+  for (const ids of lists) for (const id of ids) if (id >= n) n = id + 1;
+  const flags = new Uint8Array(n);
+  for (const ids of lists) for (const id of ids) flags[id] = 1;
+  return flags;
+}
+
+const scenes = new WeakMap(); // ctx → promise of what start() returns
+
+async function show(ctx, decoded, models, flags) {
   const origin = decoded['scene-origin']?.json;
   const bbox = decoded['canonical-location']?.json?.bbox_l93;
-  const flags = decoded['modelled-flags']?.data;
-  const models = decoded['building-models']?.models;
-  const jpeg = decoded['ortho-rgb-jpeg']?.bytes;
-  if (!origin || !bbox || !flags || !models || !jpeg) return;
-
+  if (!origin || !bbox || !flags || !models || !decoded['ortho-rgb-jpeg']?.bytes) return;
   const shift = decoded['coreg-offset']?.json ?? {};
   const geometry = buildGeometry(models, origin, bbox, [shift.offsetX || 0, shift.offsetY || 0]);
   if (!geometry) return;
+  let scene = scenes.get(ctx);
+  if (!scene) scenes.set(ctx, (scene = start(ctx, decoded, bbox)));
+  scene = await scene;
+  if (scene) scene.set(geometry, flags);
+  else geometry.dispose();
+}
 
+// The photo and the materials, once. Resolves to null when there is nothing to draw on.
+async function start(ctx, decoded, bbox) {
+  const jpeg = decoded['ortho-rgb-jpeg'].bytes;
   let gone = false;
-  ctx.onCleanup(() => { gone = true; geometry.dispose(); });
+  ctx.onCleanup(() => { gone = true; });
   let texture;
   let around;
   try {
@@ -58,9 +95,9 @@ export async function render(ctx, decoded) {
     around = await roofTexture(decoded['ortho-surround-jpeg'].bytes, null);
   } catch (err) {
     console.warn('[buildings] no photo for the roofs, keeping the points', err);
-    return;
+    return null;
   }
-  if (gone) { texture.dispose(); around.dispose(); return; }
+  if (gone) { texture.dispose(); around.dispose(); return null; }
   texture.anisotropy = ctx.viewer?.renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
 
   // Shadows from the far side of a building: its lit side then has no stripes.
@@ -79,7 +116,8 @@ export async function render(ctx, decoded) {
                             smoothstep(0.0, 0.01, min(edge.x, edge.y)));`);
   };
   const wall = new THREE.MeshStandardMaterial({ ...common, color: WALL_COLOUR });
-  const mesh = new THREE.Mesh(geometry, [roof, wall]);
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), [roof, wall]);
+  let flags = null;
   mesh.name = 'building-models';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -93,7 +131,6 @@ export async function render(ctx, decoded) {
   };
   ctx.sceneState?.addEventListener('visibility-changed', sync);
   ctx.sceneState?.addEventListener('subtree-changed', sync);
-  sync();
   ctx.onCleanup(() => {
     ctx.sceneState?.removeEventListener('visibility-changed', sync);
     ctx.sceneState?.removeEventListener('subtree-changed', sync);
@@ -102,7 +139,17 @@ export async function render(ctx, decoded) {
     wall.dispose();
     texture.dispose();
     around.dispose();
+    mesh.geometry.dispose();
   });
+  return {
+    set(geometry, replaced) {
+      if (gone) { geometry.dispose(); return; }
+      mesh.geometry.dispose();
+      mesh.geometry = geometry;
+      flags = replaced;
+      sync();
+    },
+  };
 }
 
 /**

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// flag-modelled-points
-// Reads:  lidar-positions, lidar-classifications, building-models
-// Writes: modelled-flags — U8 per point, 1 = a building model stands in for it
+// The laser points that a building model stands for.
 //
 // A viewer that draws the models leaves these points out:
 //   - the points on a roof, a wall or an overhang, and the ones under a roof;
@@ -17,9 +15,7 @@
 #include <string.h>
 
 #include "building-model-format.h"
-#include "building-models-steps.h"
-#include "v3/artifact.h"
-#include "v3/step.h"
+#include "modelled-points.h"
 
 #define ON_MODEL_M 0.6 // the noise of walls, gutters and window frames is inside this
 #define VOXEL_M    0.7 // pieces: points in voxels that touch
@@ -46,8 +42,7 @@ static uint32_t root(voxel_t* v, uint32_t i) {
     return i;
 }
 
-// Flags the small pieces among the points that are not flagged yet.
-static int flag_small_pieces(const double* xyz, const uint8_t* cls, size_t n, uint8_t* flags) {
+int modelled_points_flag_small(const double* xyz, const uint8_t* cls, size_t n, uint8_t* flags) {
     grid_t g = {.cap = 1024};
     while (g.cap < 2 * n) g.cap *= 2;
     g.v = (voxel_t*)calloc(n + 1, sizeof(voxel_t));
@@ -107,56 +102,36 @@ done:
     return rc;
 }
 
-static int exec_fn(step_context_t* ctx) {
-    size_t pos_len = 0, cls_len = 0, len = 0;
-    const double* xyz = (const double*)step_read(ctx, "lidar-positions", &pos_len);
-    const uint8_t* cls = (const uint8_t*)step_read(ctx, "lidar-classifications", &cls_len);
-    const uint8_t* models = (const uint8_t*)step_read(ctx, "building-models", &len);
-    const size_t n = pos_len / (3 * sizeof(double));
-    if (cls_len != n) return step_fail(ctx, V3_ERR_INTERNAL, "%zu points but %zu classes", n, cls_len);
-    uint8_t* flags = (uint8_t*)calloc(n + 1, 1);
-    if (!flags) return -1;
-    size_t cursor = 0;
-    const uint8_t* record;
-    int more;
-    while ((more = bm_next(models, len, &cursor, &record)) == 1) {
-        bm_model_t m;
-        if (((const bm_header_t*)(const void*)record)->status != BM_OK || bm_open(&m, record) != 0) continue;
-        const double* o = m.head->origin;
-        const double x0 = o[0] + m.lo[0] - ON_MODEL_M, x1 = o[0] + m.hi[0] + ON_MODEL_M;
-        const double y0 = o[1] + m.lo[1] - ON_MODEL_M, y1 = o[1] + m.hi[1] + ON_MODEL_M;
-        for (size_t i = 0; i < n; i++) {
-            const double* p = xyz + 3 * i;
-            if (flags[i] || p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1 || never(cls[i])) continue;
-            const double q[3] = {p[0] - o[0], p[1] - o[1], p[2] - o[2]};
-            flags[i] = bm_under_roof(&m, q, ON_MODEL_M) || bm_on_surface(&m, q, ON_MODEL_M);
+int modelled_points_of(const uint8_t* record, const double* xyz, const uint8_t* cls, size_t n, uint32_t** ids,
+                       size_t* n_ids) {
+    *ids = NULL;
+    *n_ids = 0;
+    bm_model_t m;
+    if (((const bm_header_t*)(const void*)record)->status != BM_OK) return 0;
+    if (n >= UINT32_MAX || bm_open(&m, record) != 0) return -1;
+    size_t cap = 0;
+    int rc = 0;
+    const double* o = m.head->origin;
+    const double x0 = o[0] + m.lo[0] - ON_MODEL_M, x1 = o[0] + m.hi[0] + ON_MODEL_M;
+    const double y0 = o[1] + m.lo[1] - ON_MODEL_M, y1 = o[1] + m.hi[1] + ON_MODEL_M;
+    for (size_t i = 0; i < n; i++) {
+        const double* p = xyz + 3 * i;
+        if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1 || never(cls[i])) continue;
+        const double q[3] = {p[0] - o[0], p[1] - o[1], p[2] - o[2]};
+        if (!bm_under_roof(&m, q, ON_MODEL_M) && !bm_on_surface(&m, q, ON_MODEL_M)) continue;
+        if (*n_ids == cap) {
+            cap = cap ? 2 * cap : 1024;
+            uint32_t* more = (uint32_t*)realloc(*ids, cap * sizeof(uint32_t));
+            if (!more) { rc = -1; break; }
+            *ids = more;
         }
-        bm_close(&m);
+        (*ids)[(*n_ids)++] = (uint32_t)i;
     }
-    if (more < 0) {
-        free(flags);
-        return step_fail(ctx, V3_ERR_INTERNAL, "building-models is malformed at byte %zu", cursor);
+    bm_close(&m);
+    if (rc != 0) {
+        free(*ids);
+        *ids = NULL;
+        *n_ids = 0;
     }
-    int rc = flag_small_pieces(xyz, cls, n, flags);
-    if (rc == 0) rc = step_write_output(ctx, "modelled-flags", flags, n);
-    free(flags);
     return rc;
 }
-
-static const step_read_t reads_arr[] = {
-    {.name = "lidar-positions"}, {.name = "lidar-classifications"}, {.name = "building-models"}};
-static const step_write_t writes_arr[] = {
-    {.name = "modelled-flags", .kind = AK_POINT_COLUMN, .visibility = STEP_VIS_PUBLIC},
-};
-
-const step_def_t flag_modelled_points_def = {
-    .name = "flag-modelled-points",
-    .version = 1,
-    .reads = reads_arr,
-    .n_reads = 3,
-    .writes = writes_arr,
-    .n_writes = 1,
-    .compute_location = STEP_CL_CPU,
-    .streaming = false,
-    .exec = exec_fn,
-};

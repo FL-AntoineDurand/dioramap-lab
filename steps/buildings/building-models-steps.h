@@ -8,7 +8,6 @@
 // Building models for the viewer. Apart from buildings-steps.h because they need
 // the v7 roof steps.
 extern const step_def_t model_buildings_def;
-extern const step_def_t flag_modelled_points_def;
 
 int building_models_register_steps(void);
 

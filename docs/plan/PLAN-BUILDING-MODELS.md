@@ -51,7 +51,7 @@ of Paris is 9,600 m².
   `v7-from-address`; the test `pipelines_in_sync` fails when they drift apart.
 - Only the list of a square and the finished model (about 2 kB) are kept. All that the roof steps make in
   between, up to hundreds of MB for a large building, lives in memory (`NESTED_PRIVATE`).
-- `flag-modelled-points` writes `modelled-flags`: the points that a model stands for. Points on or under it, and
+- It also writes `modelled-flags` (`modelled-points.c`): the points that a model stands for. Points on or under it, and
   loose bits under 4 m² next to it such as chimneys. Larger pieces that the model misses stay.
 
 A building stays as points when it has over 40,000 of them (`max_points`), when the model explains less than 60 %
@@ -60,8 +60,13 @@ never fails the scene. Faces that reach more than 2 m outside the box of the bui
 
 ## In the viewer
 
-The points show as soon as before. The models come last and take the place of their points. Turning the layer "Buildings"
+The points show as soon as before. Each model takes the place of its points when it is ready, the buildings nearest to the middle
+first. Turning the layer "Buildings"
 off brings the points back.
+
+The step sends each finished building as a preview (`step_send_preview`): the ids of the points it replaces, then its record. Previews
+are not stored. The artifact is written at the end, in an order that depends on the scene only, so it stays the same to the byte
+whichever building was ready first. It replaces the previews, and hides the small loose pieces as well, for which all models are needed.
 
 Roofs take the sharp photo (about 0.15 m a pixel), moved by the shift that `coregister-ortho-lidar` measured
 and lightened where `deshadow-ortho-rgb` found a shadow. Walls are not in a photo from above and get one colour.
@@ -87,9 +92,9 @@ That needs roof steps that repeat exactly; `v7-boundary-regularize` did not befo
 
 ## Limits and next
 
-- **The first visit is slow.** Nothing shows before the last building is done. Sending each building when it is ready
-  would fix the wait: the format is a list of records for that reason. Preparing busy areas ahead is possible as well,
-  since a square needs no scene.
+- **The first visit is slow.** With an empty cache the first model shows after 71 s in the suburb, 4 s after the points, and the last
+  after 96 s; in Delft (52.0116, 4.3571, 60 m) after 52 s and 143 s, the points after 30 s. One slow building can hold up the end. Preparing busy areas ahead
+  is possible, since a square needs no scene.
 - **Large blocks** stay points. The limit of 40,000 points is for time, not quality.
 - **Tall buildings lean** in an ordinary aerial photo, so their roof is metres off. One shift for the whole scene cannot
   fix that; a shift per building could, found by matching the outline of the model to the photo.

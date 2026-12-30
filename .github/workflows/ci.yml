@@ -87,6 +87,7 @@ jobs:
             (cd apps/$a && npm ci --no-audit --no-fund)
           done
           (cd apps/scene-base && npm test)
+          (cd apps/viewer-sdk && npm test)
           for a in location-picker viewer-sdk lab-ui; do
             (cd apps/$a && npm run build)
           done

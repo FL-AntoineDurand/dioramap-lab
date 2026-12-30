@@ -734,6 +734,21 @@ int step_write_output_stream(step_context_t* ctx, const char* name, const void* 
     return finalize_write(ctx, wi, name, buf, total);
 }
 
+int step_send_preview(step_context_t* ctx, const char* name, const void* bytes, size_t len) {
+    if (!ctx || !name) return -1;
+    const ssize_t wi = find_write_index(ctx, name);
+    if (wi < 0 || ctx->def->writes[wi].streaming || ctx->write_slots[wi].populated) {
+        ctx->had_error = 1;
+        return -1;
+    }
+    const uint32_t seq = ctx->stream_slots[wi].seq++;
+    const runner_callbacks_t* cb = ctx->rs ? ctx->rs->cb : NULL;
+    if (cb && cb->on_stream_chunk) {
+        cb->on_stream_chunk(cb->ctx, ctx->rs->run_id, name, seq, false, bytes, len, NULL);
+    }
+    return 0;
+}
+
 const char* step_get_params(step_context_t* ctx) {
     return ctx ? ctx->params_json : NULL;
 }
