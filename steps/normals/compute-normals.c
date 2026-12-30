@@ -36,10 +36,13 @@
 #include "v3/safe_alloc.h"
 #include "v3/json_int.h"
 #include "v3/step.h"
+#include "v3/thread_pool.h"
 
 #include "kd_tree.h"
 #include "normals-steps.h"
 #include "pca.h"
+
+enum { PART_POINTS = 2048, MAX_K = 1024 };
 
 static int parse_params(const char* params_str, int* k_out, int* min_neighbors_out) {
     *k_out = 16;
@@ -53,7 +56,7 @@ static int parse_params(const char* params_str, int* k_out, int* min_neighbors_o
         return -1;
     }
     json_t* j_k = json_object_get(params, "k");
-    if (json_int_or_default(j_k, 1, 1024, "k", k_out) != 0) {
+    if (json_int_or_default(j_k, 1, MAX_K, "k", k_out) != 0) {
         json_decref(params); return -1;
     }
     json_t* j_min = json_object_get(params, "min_neighbors");
@@ -64,89 +67,33 @@ static int parse_params(const char* params_str, int* k_out, int* min_neighbors_o
     return 0;
 }
 
-static int exec_fn(step_context_t* ctx) {
-    size_t pos_bytes = 0;
-    const double* positions = (const double*)step_read(ctx, "lidar-positions", &pos_bytes);
-    if (!positions || pos_bytes % (3 * sizeof(double)) != 0) {
-        return -1;
-    }
-    size_t N = pos_bytes / (3 * sizeof(double));
+typedef struct work {
+    const kd_tree_t* tree; // laid out: point t is node t
+    const int32_t* original;
+    int k, min_neighbors;
+    float* normals;
+    float* spacing;
+    const double* positions; // in the order of the tree
+} work_t;
 
-    int k = 16;
-    int min_neighbors = 3;
-    if (parse_params(step_get_params(ctx), &k, &min_neighbors) != 0) {
-        return -1;
-    }
-
-    // Allocate output up-front; fill incrementally. Use ownership-transfer
-    // step_write_output_owned at the end so the buffers go straight to the
-    // store without an extra copy.
-    // Frama-C audit finding NORM-2: bound 3*N*sizeof(float) before malloc to
-    // avoid size_t wrap on absurd N. SIZE_MAX / 12 is the per-axis threshold
-    // (3 floats per point × 4 bytes per float = 12 bytes per point).
-    if (N > SIZE_MAX / (3 * sizeof(float))) {
-        return -1;
-    }
-    float* normals = malloc(3 * N * sizeof(float));
-    float* spacing = safe_malloc_array(N, sizeof(float));
-    if ((!normals || !spacing) && N > 0) {
-        free(normals);
-        free(spacing);
-        return -1;
-    }
-
-    // Edge case: not enough points to form even one neighbourhood. Default
-    // every normal to upward + spacing to 1.0 m and exit cleanly.
-    if (N < (size_t)min_neighbors) {
-        for (size_t i = 0; i < N; i++) {
-            normals[i * 3 + 0] = 0.0f;
-            normals[i * 3 + 1] = 0.0f;
-            normals[i * 3 + 2] = 1.0f;
-            spacing[i] = 1.0f;
-        }
-        if (step_write_output_owned(ctx, "lidar-normals", (uint8_t*)normals,
-                                     3 * N * sizeof(float)) != 0) {
-            free(spacing);
-            return -1;
-        }
-        return step_write_output_owned(ctx, "lidar-spacing", (uint8_t*)spacing,
-                                       N * sizeof(float));
-    }
-
-    kd_tree_t tree;
-    if (kd_build(&tree, positions, N) != 0) {
-        free(normals);
-        free(spacing);
-        return -1;
-    }
-
-    kd_neighbor_t* neighbors = malloc((size_t)k * sizeof(kd_neighbor_t));
-    double* laid_out = safe_malloc_array(N, 3 * sizeof(double));
-    int32_t* original = safe_malloc_array(N, sizeof(int32_t));
-    if (!neighbors || !laid_out || !original) {
-        free(neighbors);
-        free(laid_out);
-        free(original);
-        kd_free(&tree);
-        free(normals);
-        free(spacing);
-        return -1;
-    }
-
-    // Points are taken in the order of the tree: most of the time goes to memory
-    // otherwise.
-    kd_lay_out(&tree, laid_out, original);
-    positions = laid_out;
+static void compute_part(void* arg, size_t part) {
+    const work_t* w = arg;
+    const double* positions = w->positions;
+    float* normals = w->normals;
+    float* spacing = w->spacing;
+    kd_neighbor_t neighbors[MAX_K];
+    const size_t N = w->tree->n_points;
+    const size_t end = (part + 1) * PART_POINTS < N ? (part + 1) * PART_POINTS : N;
 
     // Median index in the sorted-ascending neighbour list. Matches the
     // legacy SDK's `Math.floor(k / 2)`.
-    const int median_idx = k / 2;
+    const int median_idx = w->k / 2;
 
-    for (size_t t = 0; t < N; t++) {
-        const size_t i = (size_t)original[t];
+    for (size_t t = part * PART_POINTS; t < end; t++) {
+        const size_t i = (size_t)w->original[t];
         double q[3] = {positions[t * 3 + 0], positions[t * 3 + 1], positions[t * 3 + 2]};
         int n_nbrs = 0;
-        if (kd_knn(&tree, q, k, neighbors, &n_nbrs) != 0 || n_nbrs < min_neighbors) {
+        if (kd_knn(w->tree, q, w->k, neighbors, &n_nbrs) != 0 || n_nbrs < w->min_neighbors) {
             normals[i * 3 + 0] = 0.0f;
             normals[i * 3 + 1] = 0.0f;
             normals[i * 3 + 2] = 1.0f;
@@ -211,8 +158,83 @@ static int exec_fn(step_context_t* ctx) {
         normals[i * 3 + 1] = (float)normal[1];
         normals[i * 3 + 2] = (float)normal[2];
     }
+}
 
-    free(neighbors);
+static int exec_fn(step_context_t* ctx) {
+    size_t pos_bytes = 0;
+    const double* positions = (const double*)step_read(ctx, "lidar-positions", &pos_bytes);
+    if (!positions || pos_bytes % (3 * sizeof(double)) != 0) {
+        return -1;
+    }
+    size_t N = pos_bytes / (3 * sizeof(double));
+
+    int k = 16;
+    int min_neighbors = 3;
+    if (parse_params(step_get_params(ctx), &k, &min_neighbors) != 0) {
+        return -1;
+    }
+
+    // Allocate output up-front; fill incrementally. Use ownership-transfer
+    // step_write_output_owned at the end so the buffers go straight to the
+    // store without an extra copy.
+    // Frama-C audit finding NORM-2: bound 3*N*sizeof(float) before malloc to
+    // avoid size_t wrap on absurd N. SIZE_MAX / 12 is the per-axis threshold
+    // (3 floats per point × 4 bytes per float = 12 bytes per point).
+    if (N > SIZE_MAX / (3 * sizeof(float))) {
+        return -1;
+    }
+    float* normals = malloc(3 * N * sizeof(float));
+    float* spacing = safe_malloc_array(N, sizeof(float));
+    if ((!normals || !spacing) && N > 0) {
+        free(normals);
+        free(spacing);
+        return -1;
+    }
+
+    // Edge case: not enough points to form even one neighbourhood. Default
+    // every normal to upward + spacing to 1.0 m and exit cleanly.
+    if (N < (size_t)min_neighbors) {
+        for (size_t i = 0; i < N; i++) {
+            normals[i * 3 + 0] = 0.0f;
+            normals[i * 3 + 1] = 0.0f;
+            normals[i * 3 + 2] = 1.0f;
+            spacing[i] = 1.0f;
+        }
+        if (step_write_output_owned(ctx, "lidar-normals", (uint8_t*)normals,
+                                     3 * N * sizeof(float)) != 0) {
+            free(spacing);
+            return -1;
+        }
+        return step_write_output_owned(ctx, "lidar-spacing", (uint8_t*)spacing,
+                                       N * sizeof(float));
+    }
+
+    kd_tree_t tree;
+    if (kd_build(&tree, positions, N) != 0) {
+        free(normals);
+        free(spacing);
+        return -1;
+    }
+
+    double* laid_out = safe_malloc_array(N, 3 * sizeof(double));
+    int32_t* original = safe_malloc_array(N, sizeof(int32_t));
+    if (!laid_out || !original) {
+        free(laid_out);
+        free(original);
+        kd_free(&tree);
+        free(normals);
+        free(spacing);
+        return -1;
+    }
+
+    // Points are taken in the order of the tree: most of the time goes to memory
+    // otherwise.
+    kd_lay_out(&tree, laid_out, original);
+
+    const work_t w = {&tree, original, k, min_neighbors, normals, spacing, laid_out};
+    pool_parallel_for(step_runner_pool(ctx), (N + PART_POINTS - 1) / PART_POINTS, compute_part,
+                      (void*)&w);
+
     free(laid_out);
     free(original);
     kd_free(&tree);

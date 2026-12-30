@@ -318,7 +318,7 @@ target_include_directories(dioramap_lazperf PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/copc-lib/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/copc-lib/libs/laz-perf/cpp
 )
-target_link_libraries(dioramap_lazperf PUBLIC copc-lib-s Threads::Threads)
+target_link_libraries(dioramap_lazperf PUBLIC copc-lib-s dioramap_runtime Threads::Threads)
 # Vendored copc-lib / laz-perf headers trip several of our strict warnings
 # when transitively included. We quiet them for this wrapper TU only.
 target_compile_options(dioramap_lazperf PRIVATE

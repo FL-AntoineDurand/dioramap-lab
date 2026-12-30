@@ -5,6 +5,7 @@
 //   sparse_copc_test FILE CENTER_X CENTER_Y RADIUS
 
 #include "v3/lazperf.h"
+#include "v3/thread_pool.h"
 
 #include <atomic>
 #include <cmath>
@@ -104,15 +105,17 @@ int main(int argc, char** argv) {
                 src.reads.load());
     check(sparse_len < file.size(), "sparse is smaller than the file");
 
+    thread_pool_t* pool = pool_create(3, 4);
     laz_pointbuf_t a, b;
     laz_pointbuf_init(&a);
     laz_pointbuf_init(&b);
-    check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, LAZ_DROP_NONE, &a) ==
+    check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, LAZ_DROP_NONE, &a, nullptr) ==
               0,
           "whole");
-    check(laz_extract_disc_from_tile(sparse, sparse_len, bbox, cx, cy, r, 8, LAZ_DROP_NONE, &b) ==
+    check(laz_extract_disc_from_tile(sparse, sparse_len, bbox, cx, cy, r, 8, LAZ_DROP_NONE, &b, pool) ==
               0,
           "sparse");
+    pool_destroy(pool);
     std::printf("%zu points\n", a.n_points);
     check(a.n_points > 100 && a.n_points == b.n_points, "same number of points");
     check(std::memcmp(a.xyz, b.xyz, a.n_points * 24) == 0, "same positions");
@@ -124,7 +127,7 @@ int main(int argc, char** argv) {
     laz_pointbuf_t quiet;
     laz_pointbuf_init(&quiet);
     check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, LAZ_DROP_NOISE,
-                                     &quiet) == 0,
+                                     &quiet, nullptr) == 0,
           "without noise");
     size_t kept = 0;
     for (size_t i = 0; i < a.n_points; i++)
@@ -135,10 +138,10 @@ int main(int argc, char** argv) {
 
     laz_attrbuf_t ta = {}, tb = {};
     check(laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, LAZ_DROP_NONE,
-                                           &ta) == 0,
+                                           &ta, nullptr) == 0,
           "attributes, whole");
     check(laz_extract_attributes_from_tile(sparse, sparse_len, bbox, cx, cy, r, LAZ_DROP_NONE,
-                                           &tb) == 0,
+                                           &tb, nullptr) == 0,
           "attributes, sparse");
     check(ta.n_points == a.n_points && tb.n_points == a.n_points, "one attribute per point");
     check(std::memcmp(ta.number_of_returns, a.num_returns, a.n_points) == 0,
@@ -153,8 +156,8 @@ int main(int argc, char** argv) {
         laz_pointbuf_t d;
         laz_pointbuf_init(&d);
         laz_attrbuf_t td = {};
-        check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, cls, &d) == 0 &&
-                  laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, cls, &td) ==
+        check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, cls, &d, nullptr) == 0 &&
+                  laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, cls, &td, nullptr) ==
                       0,
               "without one class");
         size_t kept = 0;
@@ -222,7 +225,7 @@ int main(int argc, char** argv) {
             laz_pointbuf_t box;
             laz_pointbuf_init(&box);
             check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, 2 * r, 8,
-                                             LAZ_DROP_NONE, &box) == 0,
+                                             LAZ_DROP_NONE, &box, nullptr) == 0,
                   "points of the box");
             for (size_t i = 0; i < box.n_points; i++) {
                 if (box.classifications[i] != 2 && box.classifications[i] != 9)
@@ -272,7 +275,7 @@ int main(int argc, char** argv) {
     laz_pointbuf_t c;
     laz_pointbuf_init(&c);
     check(laz_extract_disc_from_tile(sparse, sparse_len / 2, bbox, cx, cy, r, 8, LAZ_DROP_NONE,
-                                     &c) != 0,
+                                     &c, nullptr) != 0,
           "truncated container");
 
     laz_pointbuf_free(&a);

@@ -136,6 +136,84 @@ static void test_stress(void) {
 }
 
 // ----------------------------------------------------------------------------
+// Parallel loops
+// ----------------------------------------------------------------------------
+
+typedef struct loop {
+    thread_pool_t* pool;
+    atomic_int hits[500];
+    atomic_int here, most; // parts running now, and the most seen
+} loop_t;
+
+static void loop_part(void* arg, size_t i) {
+    loop_t* l = arg;
+    const int here = atomic_fetch_add(&l->here, 1) + 1;
+    int most = atomic_load(&l->most);
+    while (here > most && !atomic_compare_exchange_weak(&l->most, &most, here)) {
+    }
+    nanosleep(&(struct timespec){.tv_nsec = 100000}, NULL);
+    atomic_fetch_add(&l->hits[i], 1);
+    atomic_fetch_sub(&l->here, 1);
+}
+
+static void run_loop(void* arg) {
+    loop_t* l = arg;
+    pool_parallel_for(l->pool, 500, loop_part, l);
+    CHECK(atomic_load(&l->here) == 0);
+}
+
+static void check_loop(const loop_t* l) {
+    int once = 0;
+    for (int i = 0; i < 500; i++) once += atomic_load(&l->hits[i]) == 1;
+    CHECK(once == 500);
+}
+
+static void look_at_loop(void* arg) {
+    // Queued behind the loops: a worker takes it while they still have parts left.
+    const loop_t* l = arg;
+    int done = 0;
+    for (int i = 0; i < 500; i++) done += atomic_load(&l->hits[i]);
+    atomic_store(&g_counter, done);
+}
+
+static void test_parallel_for(void) {
+    static loop_t none, one, many[6], busy;
+    run_loop(&none); // no pool: the calling thread does it all
+    check_loop(&none);
+    CHECK(atomic_load(&none.most) == 1);
+    pool_parallel_for(NULL, 0, loop_part, &none);
+
+    thread_pool_t* p = pool_create(3, 32);
+    one.pool = p;
+    run_loop(&one); // idle workers help
+    check_loop(&one);
+    CHECK(atomic_load(&one.most) >= 2 && atomic_load(&one.most) <= 4);
+
+    // More loops than workers, each called from a worker: nobody waits for ever.
+    for (int i = 0; i < 6; i++) {
+        many[i].pool = p;
+        CHECK(pool_submit(p, run_loop, &many[i]) == 0);
+    }
+    pool_shutdown(p);
+    for (int i = 0; i < 6; i++) check_loop(&many[i]);
+    pool_destroy(p);
+
+    // Submitted work does not wait for a loop to end.
+    p = pool_create(2, 32);
+    busy.pool = p;
+    atomic_store(&g_counter, 500);
+    CHECK(pool_submit(p, run_loop, &busy) == 0);
+    while (atomic_load(&busy.most) < 2) {
+        nanosleep(&(struct timespec){.tv_nsec = 10000}, NULL);
+    }
+    CHECK(pool_submit(p, look_at_loop, &busy) == 0);
+    pool_shutdown(p);
+    CHECK(atomic_load(&g_counter) < 500);
+    check_loop(&busy);
+    pool_destroy(p);
+}
+
+// ----------------------------------------------------------------------------
 
 int main(void) {
     test_basic_submit();
@@ -145,6 +223,7 @@ int main(void) {
     test_invalid_args();
     test_submit_blocks_when_full();
     test_stress();
+    test_parallel_for();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;

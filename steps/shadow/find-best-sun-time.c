@@ -162,7 +162,7 @@ static int evaluate_candidate(int y, int mo, int d, int h, int mi,
                               const float* maxZ, const shadow_ceiling_t* ceiling,
                               uint32_t cols, uint32_t rows,
                               const float* photo_mask, float* scratch,
-                              best_t* best) {
+                              thread_pool_t* pool, best_t* best) {
     best->candidates_evaluated++;
     double u = sun_unix_from_utc(y, mo, d, h, mi);
     sun_position_t sp = sun_position_at(u, lat, lon);
@@ -172,7 +172,7 @@ static int evaluate_candidate(int y, int mo, int d, int h, int mi,
         return 0;
     }
     if (cast_shadow_grid(maxZ, ceiling, cols, rows, dir[0], dir[1], dir[2],
-                         p->cell_size_m, p->epsilon_m, scratch) != 0) {
+                         p->cell_size_m, p->epsilon_m, scratch, pool) != 0) {
         best->out_of_memory = 1;
         return 0;
     }
@@ -235,6 +235,7 @@ static int exec_fn(step_context_t* ctx) {
     if (ps.cols != cols || ps.rows != rows) return -1;
     const float* photo_mask = ps.channels[0];
 
+    thread_pool_t* pool = step_runner_pool(ctx);
     size_t cells = (size_t)cols * rows;
     float* scratch = (float*)safe_malloc_array(cells, sizeof(float));
     if (!scratch) return -1;
@@ -268,7 +269,7 @@ static int exec_fn(step_context_t* ctx) {
                                 coarse_minutes[qi], 0, shift_h * 60, &y, &mo, &d, &h, &mn);
                     evaluate_candidate(y, mo, d, h, mn,
                                        lat, lon, &params, maxZ, &ceiling, cols, rows,
-                                       photo_mask, scratch, &best);
+                                       photo_mask, scratch, pool, &best);
                 }
             }
         }
@@ -283,7 +284,7 @@ static int exec_fn(step_context_t* ctx) {
                 offset_date(best.year, best.month, best.day, best.hour, best.minute,
                             dd, dm, &y, &mo, &d, &h, &mi);
                 evaluate_candidate(y, mo, d, h, mi, lat, lon, &params,
-                                   maxZ, &ceiling, cols, rows, photo_mask, scratch, &best);
+                                   maxZ, &ceiling, cols, rows, photo_mask, scratch, pool, &best);
             }
         }
     }
@@ -300,7 +301,7 @@ static int exec_fn(step_context_t* ctx) {
     float* fitted = raster_channel_ptr(fitted_buf, cols, rows, 0);
     if (best.score >= 0) {
         if (cast_shadow_grid(maxZ, &ceiling, cols, rows, best.sun_dx, best.sun_dy, best.sun_dz,
-                             params.cell_size_m, params.epsilon_m, fitted) != 0)
+                             params.cell_size_m, params.epsilon_m, fitted, pool) != 0)
             best.out_of_memory = 1;
     } else {
         // Pathological scene: no daylight candidates above floor. Mark all

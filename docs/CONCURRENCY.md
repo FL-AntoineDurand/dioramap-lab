@@ -563,6 +563,21 @@ executes its steps on the thread of the step that started it. Rules:
 - A thread that has it does not take it again: `step_read` may redo a lost input
   inside a GPU step.
 
+### 6.2 Several threads inside one step
+
+A step with a long loop of independent parts calls
+`pool_parallel_for(step_runner_pool(ctx), n, fn, arg)`. The calling thread works through
+the parts, and workers with an empty queue take parts too.
+
+- **Steps come first.** A worker looks at the queue again after each part, so a step that
+  becomes ready waits for one part at most, a few milliseconds. With enough scenes at once,
+  every step runs on one thread, as without this.
+- **It cannot deadlock.** The caller never waits for a part that nobody has started: it
+  does those itself, and then waits only for parts that are running. Parts must not wait
+  for anything or call `step_*` functions.
+- **Results must not depend on the order of the parts**, or on how many threads there are.
+- The lock of the pool is taken once per part. No lock is held while a part runs.
+
 ---
 
 ## 7. Log subsystem: producer / drain
