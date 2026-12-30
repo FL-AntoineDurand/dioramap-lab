@@ -487,9 +487,29 @@ static void test_cast_shadow_nan_cells_lit(void) {
     g_lidar_bytes = NULL;
 }
 
-// Skipping lookups under the ceiling must change no cell. An infinite ceiling
-// skips nothing.
-static void test_cast_shadow_ceiling_is_exact(void) {
+// One ray at a time, as the definition says.
+static float march_one_ray(const float* dsm, int cols, int rows, int c, int r, const double d[3]) {
+    const double h = sqrt(d[0] * d[0] + d[1] * d[1]);
+    const float sx = (float)(d[0] / h * 0.5), sy = (float)(d[1] / h * 0.5),
+                sz = (float)(d[2] / h * 0.5);
+    float x = ((float)c + 0.5f) * 0.5f, y = ((float)r + 0.5f) * 0.5f, z = dsm[r * cols + c] + 0.1f;
+    if (isnan(z))
+        return 0.0f;
+    for (;;) {
+        x += sx;
+        y += sy;
+        z += sz;
+        const int cc = (int)floorf(x / 0.5f), rr = (int)floorf(y / 0.5f);
+        if (cc < 0 || cc >= cols || rr < 0 || rr >= rows)
+            return 0.0f;
+        if (dsm[rr * cols + cc] > z)
+            return 1.0f;
+    }
+}
+
+// Marching groups of rays, and skipping lookups under the ceiling, must change no
+// cell. An infinite ceiling skips nothing.
+static void test_cast_shadow_grid_is_exact(void) {
     enum { COLS = 133, ROWS = 97 };
     static float dsm[ROWS * COLS], fast[ROWS * COLS], plain[ROWS * COLS];
     uint32_t seed = 7;
@@ -512,6 +532,10 @@ static void test_cast_shadow_ceiling_is_exact(void) {
         const double d[3] = {cos(alt) * cos(az), cos(alt) * sin(az), sin(alt)};
         cast_shadow_grid(dsm, &ceiling, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, fast);
         cast_shadow_grid(dsm, &none, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, plain);
+        CHECK(memcmp(fast, plain, sizeof(fast)) == 0);
+        for (int r = 0; r < ROWS; r++)
+            for (int c = 0; c < COLS; c++)
+                plain[r * COLS + c] = march_one_ray(dsm, COLS, ROWS, c, r, d);
         CHECK(memcmp(fast, plain, sizeof(fast)) == 0);
         for (int k = 0; k < ROWS * COLS; k++)
             shadow += plain[k] > 0;
@@ -895,7 +919,7 @@ int main(void) {
     test_cast_shadow_overhead_no_shadow();
     test_cast_shadow_step_casts_eastward();
     test_cast_shadow_nan_cells_lit();
-    test_cast_shadow_ceiling_is_exact();
+    test_cast_shadow_grid_is_exact();
     test_sun_position_oracle();
     test_sun_dir_l93_jun_paris();
     test_find_best_sun_time_recovery();

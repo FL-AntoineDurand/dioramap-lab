@@ -56,8 +56,11 @@ async def expect_rejected(uri, label, send_run_first=False):
     after connecting: nothing but the ERROR may come back."""
     async with websockets.connect(uri, **WS_KW) as ws:
         if send_run_first:
-            await ws.send(json.dumps({"t": "RUN", "pipeline": "demo-chain",
-                                      "input": {"x": 1}}))
+            try:
+                await ws.send(json.dumps({"t": "RUN", "pipeline": "demo-chain",
+                                          "input": {"x": 1}}))
+            except websockets.exceptions.ConnectionClosed:
+                pass  # the server was faster; its ERROR can still be read below
         frames = []
         try:
             while True:

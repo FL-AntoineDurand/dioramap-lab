@@ -56,6 +56,13 @@ int kd_serialize(const kd_tree_t* tree, uint8_t** out_bytes, size_t* out_len);
 int kd_deserialize(kd_tree_t* out, const double* positions, size_t n_points,
                    const uint8_t* nodes_bytes, size_t nodes_len);
 
+// Renumber the points in the order of the nodes, so that a search reads memory
+// nearly in sequence, and so do searches from one point to the next. The tree then
+// uses `positions` (caller-allocated, 3*n_points), and `original[i]` tells which
+// point is now number i. Searches visit the same points in the same order as before.
+// Only for a tree from kd_build.
+void kd_lay_out(kd_tree_t* t, double* positions, int32_t* original);
+
 void kd_free(kd_tree_t* t);
 
 typedef struct kd_neighbor {

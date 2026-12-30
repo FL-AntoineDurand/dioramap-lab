@@ -1,60 +1,80 @@
 {
-  "generated": "2026-12-30T00:40:48.720Z",
-  "total": 215,
+  "generated": "2026-12-30T09:56:43.151Z",
+  "total": 216,
   "categoryCounts": {
-    "benchmark": 11,
+    "design": 17,
+    "benchmark": 12,
     "bugfix": 27,
     "development": 80,
     "experiment": 10,
-    "design": 17,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 176,
+    "concluded": 177,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
+    "viewer": 5,
+    "buildings": 1,
+    "cache": 4,
+    "identity": 1,
+    "texture": 3,
+    "real-data": 5,
+    "v7": 59,
+    "performance": 3,
+    "profiling": 1,
+    "shadow": 1,
+    "normals": 5,
+    "kd-tree": 3,
+    "simd": 1,
     "lod2": 4,
     "cityjson": 2,
     "benchmark": 14,
     "export": 2,
-    "real-data": 5,
     "large-buildings": 1,
-    "v7": 58,
+    "regularize": 4,
+    "determinism": 1,
+    "random": 1,
+    "synthetic": 20,
+    "walls": 7,
+    "wings": 1,
+    "closed-shape": 1,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
-    "cache": 4,
-    "synthetic": 20,
+    "roof": 3,
+    "footprint": 6,
+    "terraced-houses": 3,
     "scoring": 4,
     "tower": 2,
     "hip": 2,
     "close-shape": 11,
     "votes": 2,
     "outlines": 3,
-    "footprint": 6,
+    "dense-blocks": 1,
+    "belgium": 1,
+    "outline": 1,
+    "corners": 2,
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
     "grow-refit-merge": 4,
     "planes": 1,
-    "corners": 2,
     "rooftop-objects": 1,
     "chimneys": 1,
     "clustering": 4,
     "round-parts": 1,
     "dome": 1,
-    "walls": 7,
-    "jags": 1,
     "overhang": 4,
+    "jags": 1,
+    "lod2-contest": 1,
     "watertight": 3,
     "ablation": 2,
-    "regularize": 4,
     "classify": 2,
     "boundary-regularize": 14,
     "boundary-classify": 3,
@@ -70,7 +90,6 @@
     "ground-truth": 6,
     "skip-wall-planes": 1,
     "design": 10,
-    "roof": 3,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
@@ -202,7 +221,6 @@
     "stealing": 3,
     "resolve": 1,
     "lambert": 1,
-    "normals": 4,
     "pca": 8,
     "arena": 2,
     "pure-thesis": 1,
@@ -229,7 +247,6 @@
     "wiring": 4,
     "artifacts": 3,
     "global-index": 1,
-    "kd-tree": 2,
     "pipeline": 24,
     "tile-wide": 1,
     "migration": 2,
@@ -419,7 +436,6 @@
     "overfitting": 1,
     "lidar": 1,
     "material": 1,
-    "texture": 3,
     "splitting": 1,
     "mbr": 1,
     "shape-fitting": 2,
@@ -454,7 +470,6 @@
     "kenney": 2,
     "fastify": 1,
     "three-js": 2,
-    "viewer": 4,
     "v5": 1,
     "multimodal": 1,
     "dsm": 3,
@@ -509,19 +524,7 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1,
-    "outline": 1,
-    "terraced-houses": 3,
-    "performance": 2,
-    "dense-blocks": 1,
-    "belgium": 1,
-    "lod2-contest": 1,
-    "wings": 1,
-    "closed-shape": 1,
-    "determinism": 1,
-    "random": 1,
-    "buildings": 1,
-    "identity": 1
+    "feasibility": 1
   },
   "milestones": [
     {
@@ -611,26 +614,6 @@
   ],
   "entries": [
     {
-      "id": "2026-12-30-same-building-same-model",
-      "date": "2026-12-30",
-      "title": "Same building, same model — the outline clean-up shared its random numbers with the whole process",
-      "category": "bugfix",
-      "status": "concluded",
-      "tags": [
-        "regularize",
-        "determinism",
-        "random",
-        "cache",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-building-models-in-the-viewer"
-      ],
-      "path": "2026/12/2026-12-30-same-building-same-model.md"
-    },
-    {
       "id": "2026-12-30-building-models-in-the-viewer",
       "date": "2026-12-30",
       "title": "Building models in the viewer — a building is its laser points, cut on a fixed grid",
@@ -652,23 +635,26 @@
       "path": "2026/12/2026-12-30-building-models-in-the-viewer.md"
     },
     {
-      "id": "2026-12-30-walls-that-cut-corners",
+      "id": "2026-12-30-faster-steps-on-the-processor",
       "date": "2026-12-30",
-      "title": "Pinched wings — a guessed wall no longer cuts through the roof's points",
-      "category": "bugfix",
+      "title": "Faster steps on the processor — what the profile says, and what did not help",
+      "category": "benchmark",
       "status": "concluded",
       "tags": [
-        "walls",
-        "wings",
-        "closed-shape",
+        "performance",
+        "profiling",
+        "shadow",
+        "normals",
+        "kd-tree",
+        "simd",
+        "viewer",
         "v7"
       ],
-      "pipeline": "v7",
+      "pipeline": "viewer-full",
       "refs": [
-        "2026-12-29-roof-sides-without-a-plane",
-        "2026-12-29-laser-points-choose-the-roof"
+        "2026-12-29-old-dense-blocks-finish"
       ],
-      "path": "2026/12/2026-12-30-walls-that-cut-corners.md"
+      "path": "2026/12/2026-12-30-faster-steps-on-the-processor.md"
     },
     {
       "id": "2026-12-30-lod2-benchmark-four-areas",
@@ -692,61 +678,62 @@
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
     },
     {
-      "id": "2026-12-29-very-large-buildings",
-      "date": "2026-12-29",
-      "title": "Very large buildings — no abort, and a faster closing step",
+      "id": "2026-12-30-same-building-same-model",
+      "date": "2026-12-30",
+      "title": "Same building, same model — the outline clean-up shared its random numbers with the whole process",
       "category": "bugfix",
       "status": "concluded",
       "tags": [
         "regularize",
-        "close-shape",
-        "performance",
-        "lod2-contest",
+        "determinism",
+        "random",
+        "cache",
+        "synthetic",
         "v7"
       ],
       "pipeline": "v7",
       "refs": [
-        "2026-12-29-old-dense-blocks-finish"
+        "2026-12-30-building-models-in-the-viewer"
       ],
-      "path": "2026/12/2026-12-29-very-large-buildings.md"
+      "path": "2026/12/2026-12-30-same-building-same-model.md"
     },
     {
-      "id": "2026-12-29-old-dense-blocks-finish",
-      "date": "2026-12-29",
-      "title": "Old, dense blocks — the outline clean-up finishes, with the same result",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "regularize",
-        "performance",
-        "dense-blocks",
-        "belgium",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-each-point-to-its-nearest-building"
-      ],
-      "path": "2026/12/2026-12-29-old-dense-blocks-finish.md"
-    },
-    {
-      "id": "2026-12-29-shared-walls-have-no-overhang",
-      "date": "2026-12-29",
-      "title": "Houses in a row — the wall they share has no overhang",
+      "id": "2026-12-30-walls-that-cut-corners",
+      "date": "2026-12-30",
+      "title": "Pinched wings — a guessed wall no longer cuts through the roof's points",
       "category": "bugfix",
       "status": "concluded",
       "tags": [
         "walls",
-        "overhang",
-        "footprint",
-        "terraced-houses",
+        "wings",
+        "closed-shape",
         "v7"
       ],
       "pipeline": "v7",
       "refs": [
-        "2026-12-29-each-point-to-its-nearest-building"
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-29-laser-points-choose-the-roof"
       ],
-      "path": "2026/12/2026-12-29-shared-walls-have-no-overhang.md"
+      "path": "2026/12/2026-12-30-walls-that-cut-corners.md"
+    },
+    {
+      "id": "2026-12-29-berlin-buildings-marked-as-trees",
+      "date": "2026-12-29",
+      "title": "Berlin buildings had no roof — the survey marks them as trees",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "providers",
+        "berlin",
+        "classification",
+        "cache",
+        "v7"
+      ],
+      "pipeline": "v7-from-address",
+      "refs": [
+        "2026-12-29-roof-sides-without-a-plane"
+      ],
+      "path": "2026/12/2026-12-29-berlin-buildings-marked-as-trees.md"
     },
     {
       "id": "2026-12-29-each-point-to-its-nearest-building",
@@ -767,44 +754,6 @@
         "2026-02-26-row-houses-v6-breakthrough"
       ],
       "path": "2026/12/2026-12-29-each-point-to-its-nearest-building.md"
-    },
-    {
-      "id": "2026-12-29-outline-from-the-contour",
-      "date": "2026-12-29",
-      "title": "A large roof with too few corners takes its outline from the points",
-      "category": "bugfix",
-      "status": "concluded",
-      "tags": [
-        "roof",
-        "outline",
-        "corners",
-        "terraced-houses",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-berlin-buildings-marked-as-trees"
-      ],
-      "path": "2026/12/2026-12-29-outline-from-the-contour.md"
-    },
-    {
-      "id": "2026-12-29-berlin-buildings-marked-as-trees",
-      "date": "2026-12-29",
-      "title": "Berlin buildings had no roof — the survey marks them as trees",
-      "category": "bugfix",
-      "status": "concluded",
-      "tags": [
-        "providers",
-        "berlin",
-        "classification",
-        "cache",
-        "v7"
-      ],
-      "pipeline": "v7-from-address",
-      "refs": [
-        "2026-12-29-roof-sides-without-a-plane"
-      ],
-      "path": "2026/12/2026-12-29-berlin-buildings-marked-as-trees.md"
     },
     {
       "id": "2026-12-29-harder-synthetic-houses",
@@ -868,6 +817,44 @@
         "2026-12-28-roof-truth-synthetic-shape-check"
       ],
       "path": "2026/12/2026-12-29-lod2-benchmark-files.md"
+    },
+    {
+      "id": "2026-12-29-old-dense-blocks-finish",
+      "date": "2026-12-29",
+      "title": "Old, dense blocks — the outline clean-up finishes, with the same result",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "performance",
+        "dense-blocks",
+        "belgium",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-each-point-to-its-nearest-building"
+      ],
+      "path": "2026/12/2026-12-29-old-dense-blocks-finish.md"
+    },
+    {
+      "id": "2026-12-29-outline-from-the-contour",
+      "date": "2026-12-29",
+      "title": "A large roof with too few corners takes its outline from the points",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "roof",
+        "outline",
+        "corners",
+        "terraced-houses",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-berlin-buildings-marked-as-trees"
+      ],
+      "path": "2026/12/2026-12-29-outline-from-the-contour.md"
     },
     {
       "id": "2026-12-29-roof-gaps-nobody-saw",
@@ -955,6 +942,25 @@
       "path": "2026/12/2026-12-29-round-towers-and-domes.md"
     },
     {
+      "id": "2026-12-29-shared-walls-have-no-overhang",
+      "date": "2026-12-29",
+      "title": "Houses in a row — the wall they share has no overhang",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "walls",
+        "overhang",
+        "footprint",
+        "terraced-houses",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-each-point-to-its-nearest-building"
+      ],
+      "path": "2026/12/2026-12-29-shared-walls-have-no-overhang.md"
+    },
+    {
       "id": "2026-12-29-small-tall-roofs-vanished",
       "date": "2026-12-29",
       "title": "Small tall roofs vanished — their walls cost more than the roof",
@@ -994,6 +1000,25 @@
         "2026-12-28-closed-building-shape"
       ],
       "path": "2026/12/2026-12-29-straight-roof-edges.md"
+    },
+    {
+      "id": "2026-12-29-very-large-buildings",
+      "date": "2026-12-29",
+      "title": "Very large buildings — no abort, and a faster closing step",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "regularize",
+        "close-shape",
+        "performance",
+        "lod2-contest",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-old-dense-blocks-finish"
+      ],
+      "path": "2026/12/2026-12-29-very-large-buildings.md"
     },
     {
       "id": "2026-12-29-walls-squeezed-into-a-line",
