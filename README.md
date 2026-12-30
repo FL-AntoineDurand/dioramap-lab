@@ -234,7 +234,7 @@ on re-runs thanks to the cache):
 cd apps/lab-ui && npm ci && npm run dev                      # http://127.0.0.1:5181
 ```
 
-`--providers fr-ign` (or `nl-ahn`, `be-vlg`, `de-be`, `de-sn`, `de-sl`, `ee-maa`, or a comma-separated list) limits the server to some countries; the
+`--providers fr-ign` (or `nl-ahn`, `be-vlg`, `be-bru`, `de-be`, `de-sn`, `de-sl`, `ee-maa`, or a comma-separated list) limits the server to some countries; the
 default is all of them.
 
 The server listens on `127.0.0.1` with no authentication by default. To expose it,

@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // Belgium, Flanders and Brussels: the DHMV II survey, the aerial photographs of
-// the same years, terrain, and the GRB reference map, served by Digitaal
-// Vlaanderen. In Belgium every region publishes its own data. All open, no key.
+// the same years and terrain, served by Digitaal Vlaanderen for both regions.
+// Buildings and parcels come from each region's own reference map: GRB in
+// Flanders, UrbIS in Brussels. All open, no key.
 
 #include "drivers.h"
 
 #define VLAANDEREN "https://geo.api.vlaanderen.be/"
+#define URBIS "https://geoservices-vector.irisnet.be/geoserver/urbisvector/wfs"
 
 static const provider_tile_index_t k_indexes[] = {
     {"DHMV II", "https://open-lidar-data.s3.amazonaws.com/data/BE/EODaS/"
                 "LiDAR_DHMV_II-2013-2015/shp/files_bbox_LiDAR_DHMV_II-2013-2015.shp"},
+};
+
+static const provider_credit_t k_brussels_credits[] = {
+    {"Digitaal Vlaanderen: DHMV II, orthofoto 2015", "https://www.vlaanderen.be/geopunt"},
+    {"Paradigm: UrbIS", "https://be.brussels/en/about-region/urbis-data"},
+    {"Open LiDAR Data (Flai)", "https://registry.opendata.aws/open-lidar-data/"},
 };
 
 static const provider_credit_t k_credits[] = {
@@ -19,8 +27,8 @@ static const provider_credit_t k_credits[] = {
 };
 
 // Regional border from Digitaal Vlaanderen (VRBG 2025), grown by 250 m and
-// simplified to 200 m. Brussels is inside: only its buildings and parcels are
-// missing from the sources below. A line without width leads to Voeren.
+// simplified to 200 m. Brussels is inside, so its provider comes first in the
+// registry. A line without width leads to Voeren.
 static const double k_outline[][2] = {
     {2.538, 51.093}, {2.540, 51.096}, {2.610, 51.119}, {2.612, 51.124}, {2.627, 51.130},
     {2.760, 51.173}, {2.844, 51.207}, {2.901, 51.233}, {2.914, 51.243}, {2.927, 51.244},
@@ -140,37 +148,99 @@ static const double k_outline[][2] = {
     {2.571, 51.002}, {2.567, 51.011}, {2.572, 51.016}, {2.559, 51.065},
 };
 
+// Border of the Brussels region (UrbIS), simplified to 25 m.
+static const double k_brussels_outline[][2] = {
+    {4.4266, 50.8629}, {4.4287, 50.8630}, {4.4310, 50.8625}, {4.4298, 50.8612}, {4.4374, 50.8585},
+    {4.4391, 50.8604}, {4.4440, 50.8586}, {4.4450, 50.8581}, {4.4443, 50.8575}, {4.4461, 50.8568},
+    {4.4460, 50.8554}, {4.4478, 50.8543}, {4.4504, 50.8535}, {4.4538, 50.8535}, {4.4612, 50.8519},
+    {4.4610, 50.8510}, {4.4618, 50.8488}, {4.4625, 50.8489}, {4.4628, 50.8486}, {4.4652, 50.8443},
+    {4.4671, 50.8446}, {4.4668, 50.8402}, {4.4682, 50.8374}, {4.4657, 50.8355}, {4.4767, 50.8204},
+    {4.4547, 50.8184}, {4.4576, 50.8163}, {4.4552, 50.8152}, {4.4542, 50.8151}, {4.4478, 50.8113},
+    {4.4495, 50.8097}, {4.4519, 50.8089}, {4.4529, 50.8091}, {4.4549, 50.8105}, {4.4578, 50.8107},
+    {4.4579, 50.8104}, {4.4566, 50.8100}, {4.4548, 50.8101}, {4.4528, 50.8085}, {4.4516, 50.8083},
+    {4.4502, 50.8087}, {4.4472, 50.8083}, {4.4806, 50.7942}, {4.4802, 50.7939}, {4.4823, 50.7930},
+    {4.4634, 50.7879}, {4.4514, 50.7826}, {4.4346, 50.7765}, {4.4332, 50.7781}, {4.4253, 50.7755},
+    {4.4110, 50.7719}, {4.3829, 50.7637}, {4.3827, 50.7687}, {4.3811, 50.7686}, {4.3810, 50.7693},
+    {4.3631, 50.7733}, {4.3642, 50.7729}, {4.3637, 50.7714}, {4.3625, 50.7719}, {4.3629, 50.7723},
+    {4.3553, 50.7736}, {4.3530, 50.7735}, {4.3499, 50.7745}, {4.3478, 50.7748}, {4.3471, 50.7755},
+    {4.3440, 50.7754}, {4.3408, 50.7736}, {4.3312, 50.7755}, {4.3303, 50.7771}, {4.3277, 50.7784},
+    {4.3267, 50.7795}, {4.3254, 50.7800}, {4.3249, 50.7809}, {4.3219, 50.7832}, {4.3212, 50.7854},
+    {4.3192, 50.7872}, {4.3197, 50.7888}, {4.3189, 50.7897}, {4.3192, 50.7901}, {4.3182, 50.7910},
+    {4.3188, 50.7921}, {4.3183, 50.7925}, {4.3177, 50.7950}, {4.3166, 50.7962}, {4.3149, 50.7966},
+    {4.3141, 50.7963}, {4.3140, 50.7970}, {4.3107, 50.7979}, {4.3051, 50.7986}, {4.3045, 50.7993},
+    {4.3020, 50.8042}, {4.3030, 50.8054}, {4.3043, 50.8091}, {4.3055, 50.8092}, {4.3065, 50.8124},
+    {4.3019, 50.8131}, {4.3015, 50.8128}, {4.3000, 50.8130}, {4.2991, 50.8121}, {4.2993, 50.8116},
+    {4.2981, 50.8116}, {4.2977, 50.8101}, {4.2958, 50.8097}, {4.2958, 50.8091}, {4.2948, 50.8088},
+    {4.2944, 50.8083}, {4.2936, 50.8083}, {4.2931, 50.8089}, {4.2926, 50.8086}, {4.2899, 50.8088},
+    {4.2865, 50.8083}, {4.2847, 50.8072}, {4.2828, 50.8071}, {4.2810, 50.8076}, {4.2793, 50.8076},
+    {4.2781, 50.8083}, {4.2770, 50.8082}, {4.2759, 50.8107}, {4.2749, 50.8115}, {4.2730, 50.8122},
+    {4.2681, 50.8120}, {4.2674, 50.8116}, {4.2656, 50.8118}, {4.2629, 50.8115}, {4.2622, 50.8111},
+    {4.2601, 50.8111}, {4.2583, 50.8152}, {4.2563, 50.8174}, {4.2513, 50.8172}, {4.2498, 50.8195},
+    {4.2465, 50.8191}, {4.2468, 50.8175}, {4.2449, 50.8177}, {4.2444, 50.8195}, {4.2438, 50.8196},
+    {4.2508, 50.8244}, {4.2512, 50.8242}, {4.2532, 50.8251}, {4.2543, 50.8263}, {4.2555, 50.8285},
+    {4.2551, 50.8293}, {4.2556, 50.8293}, {4.2557, 50.8304}, {4.2544, 50.8323}, {4.2552, 50.8329},
+    {4.2547, 50.8335}, {4.2572, 50.8353}, {4.2588, 50.8360}, {4.2619, 50.8352}, {4.2679, 50.8363},
+    {4.2719, 50.8362}, {4.2719, 50.8370}, {4.2732, 50.8387}, {4.2752, 50.8389}, {4.2776, 50.8379},
+    {4.2829, 50.8378}, {4.2827, 50.8396}, {4.2817, 50.8395}, {4.2816, 50.8401}, {4.2830, 50.8402},
+    {4.2829, 50.8406}, {4.2837, 50.8407}, {4.2833, 50.8418}, {4.2838, 50.8419}, {4.2836, 50.8438},
+    {4.2845, 50.8438}, {4.2847, 50.8450}, {4.2843, 50.8454}, {4.2846, 50.8465}, {4.2832, 50.8470},
+    {4.2840, 50.8481}, {4.2849, 50.8484}, {4.2861, 50.8478}, {4.2882, 50.8483}, {4.2864, 50.8514},
+    {4.2831, 50.8536}, {4.2845, 50.8544}, {4.2867, 50.8547}, {4.2898, 50.8559}, {4.2884, 50.8576},
+    {4.2875, 50.8569}, {4.2870, 50.8576}, {4.2840, 50.8583}, {4.2842, 50.8585}, {4.2834, 50.8588},
+    {4.2839, 50.8592}, {4.2827, 50.8597}, {4.2823, 50.8592}, {4.2803, 50.8599}, {4.2808, 50.8615},
+    {4.2803, 50.8615}, {4.2793, 50.8644}, {4.2793, 50.8657}, {4.2803, 50.8671}, {4.2812, 50.8671},
+    {4.2840, 50.8689}, {4.2855, 50.8702}, {4.2859, 50.8714}, {4.2880, 50.8732}, {4.2916, 50.8744},
+    {4.2920, 50.8750}, {4.2914, 50.8753}, {4.2931, 50.8757}, {4.2946, 50.8768}, {4.2943, 50.8771},
+    {4.2976, 50.8786}, {4.2988, 50.8798}, {4.2979, 50.8835}, {4.2971, 50.8850}, {4.2956, 50.8854},
+    {4.2942, 50.8866}, {4.2938, 50.8890}, {4.3009, 50.8906}, {4.3020, 50.8904}, {4.3074, 50.8910},
+    {4.3191, 50.8949}, {4.3236, 50.8982}, {4.3315, 50.9011}, {4.3423, 50.9024}, {4.3515, 50.9013},
+    {4.3640, 50.9012}, {4.3708, 50.8989}, {4.3755, 50.8980}, {4.3774, 50.8970}, {4.3782, 50.8973},
+    {4.3779, 50.8993}, {4.3792, 50.9008}, {4.3830, 50.9018}, {4.3862, 50.9058}, {4.3878, 50.9099},
+    {4.3885, 50.9103}, {4.3900, 50.9100}, {4.3949, 50.9102}, {4.3972, 50.9119}, {4.3989, 50.9121},
+    {4.3991, 50.9132}, {4.4018, 50.9133}, {4.4030, 50.9130}, {4.4035, 50.9139}, {4.4142, 50.9115},
+    {4.4138, 50.9095}, {4.4125, 50.9086}, {4.4125, 50.9070}, {4.4179, 50.9054}, {4.4175, 50.9045},
+    {4.4181, 50.9039}, {4.4221, 50.9032}, {4.4225, 50.9026}, {4.4230, 50.9030}, {4.4261, 50.9010},
+    {4.4264, 50.9004}, {4.4278, 50.9000}, {4.4259, 50.8985}, {4.4268, 50.8978}, {4.4292, 50.8971},
+    {4.4314, 50.8957}, {4.4312, 50.8953}, {4.4328, 50.8947}, {4.4316, 50.8936}, {4.4293, 50.8929},
+    {4.4278, 50.8916}, {4.4270, 50.8909}, {4.4272, 50.8899}, {4.4371, 50.8788}, {4.4273, 50.8775},
+    {4.4272, 50.8770}, {4.4288, 50.8763}, {4.4259, 50.8721}, {4.4209, 50.8677},
+};
+
+// What both regions share.
+// - Newer photographs exist, but the point cloud is from 2013-2015: photos of
+//   the same years show the same buildings and trees.
+// - The terrain is asked for in its own 1 m cells, because the reduced copies
+//   of the service hold false heights.
+#define DHMV_SOURCES                                                                               \
+    .tiles = {.find = driver_archive_tile_index,                                                   \
+              .label = "Flanders LiDAR (DHMV II)",                                                 \
+              .indexes = k_indexes,                                                                \
+              .n_indexes = sizeof(k_indexes) / sizeof(k_indexes[0]),                               \
+              .file_property = "fname"},                                                           \
+    .ortho_rgb = {.fetch = driver_wms_jpeg,                                                        \
+                  .label = "Flanders orthophoto WMS",                                              \
+                  .url = VLAANDEREN "OMZ/wms",                                                     \
+                  .layer = "OMZRGB15VL",                                                           \
+                  .max_px = 2048},                                                                 \
+    .ortho_nir = {.fetch = driver_wms_jpeg,                                                        \
+                  .label = "Flanders infrared orthophoto WMS",                                     \
+                  .url = VLAANDEREN "OMZ/wms",                                                     \
+                  .layer = "OMZNIR15VL",                                                           \
+                  .max_px = 2048,                                                                  \
+                  .red_channel = 1},                                                               \
+    .terrain = {.fetch = driver_lidar_ground,                                                      \
+                .label = "Flanders LiDAR ground",                                                  \
+                .ground = {2, 9},                                                                  \
+                .fill_holes = true}
+
 const provider_t provider_be_vlg = {
     .id = "be-vlg",
-    .country = "Belgium (Flanders, Brussels)",
+    .country = "Belgium (Flanders)",
     .rev = 1,
     .epsg = 31370, // Belgian Lambert 72; heights in TAW
     .outline = k_outline,
     .n_outline = sizeof(k_outline) / sizeof(k_outline[0]),
-    .tiles = {.find = driver_archive_tile_index,
-              .label = "Flanders LiDAR (DHMV II)",
-              .indexes = k_indexes,
-              .n_indexes = sizeof(k_indexes) / sizeof(k_indexes[0]),
-              .file_property = "fname"},
-    // Newer photographs exist, but the point cloud is from 2013-2015: photos of
-    // the same years show the same buildings and trees.
-    .ortho_rgb = {.fetch = driver_wms_jpeg,
-                  .label = "Flanders orthophoto WMS",
-                  .url = VLAANDEREN "OMZ/wms",
-                  .layer = "OMZRGB15VL",
-                  .max_px = 2048},
-    .ortho_nir = {.fetch = driver_wms_jpeg,
-                  .label = "Flanders infrared orthophoto WMS",
-                  .url = VLAANDEREN "OMZ/wms",
-                  .layer = "OMZNIR15VL",
-                  .max_px = 2048,
-                  .red_channel = 1},
-    .terrain = {.fetch = driver_wcs_1_0_geotiff,
-                .label = "Flanders elevation WCS",
-                .url = VLAANDEREN "DHMV/wcs",
-                .layer = "DHMVII_DTM_1m",
-                .cell_m = 1, // its reduced copies hold false heights
-                .fill_holes = true},
+    DHMV_SOURCES,
     .buildings = {.fetch = driver_ogc_features,
                   .label = "GRB buildings",
                   .url = VLAANDEREN "GRB/ogc/features/v1/collections/GBG/items",
@@ -181,4 +251,24 @@ const provider_t provider_be_vlg = {
                 .page_size = 1000},
     .credits = k_credits,
     .n_credits = sizeof(k_credits) / sizeof(k_credits[0]),
+};
+
+const provider_t provider_be_bru = {
+    .id = "be-bru",
+    .country = "Belgium (Brussels)",
+    .rev = 1,
+    .epsg = 31370, // Belgian Lambert 72; heights in TAW
+    .outline = k_brussels_outline,
+    .n_outline = sizeof(k_brussels_outline) / sizeof(k_brussels_outline[0]),
+    DHMV_SOURCES,
+    .buildings = {.fetch = driver_wfs_geojson,
+                  .label = "UrbIS buildings",
+                  .url = URBIS,
+                  .layer = "urbisvector:Buildings"},
+    .parcels = {.fetch = driver_wfs_geojson,
+                .label = "UrbIS parcels",
+                .url = URBIS,
+                .layer = "urbisvector:CadastralParcels"},
+    .credits = k_brussels_credits,
+    .n_credits = sizeof(k_brussels_credits) / sizeof(k_brussels_credits[0]),
 };

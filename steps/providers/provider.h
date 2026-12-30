@@ -67,9 +67,7 @@ typedef struct provider_elevation {
     // Files on a regular grid (driver_xyz_tiles). `url` then holds {x} and {y},
     // the kilometres of the tile's south-west corner.
     double tile_m; // side of a tile
-    // Side of a cell. Also used by driver_wcs_1_0_geotiff, which then reads the
-    // model at this size and resamples it here.
-    double cell_m;
+    double cell_m; // side of a cell
     // Survey classes that lie on the terrain, before the class map; ends with 0
     // (driver_lidar_ground).
     uint8_t ground[4];
@@ -213,6 +211,7 @@ extern const provider_t provider_nl_ahn;
 extern const provider_t provider_de_be;
 extern const provider_t provider_de_sn;
 extern const provider_t provider_de_sl;
+extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
 

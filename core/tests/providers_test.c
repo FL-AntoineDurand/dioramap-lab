@@ -56,7 +56,7 @@ static void test_places(void) {
     expect_place(57.8050, 23.2450, "ee-maa", "Ruhnu, an island far from the coast");
     expect_place(57.7700, 26.0000, NULL, "Valka, across the Latvian border");
     expect_place(51.0545, 3.7224, "be-vlg", "Ghent, inside the French rectangle");
-    expect_place(50.8467, 4.3525, "be-vlg", "Brussels");
+    expect_place(50.8467, 4.3525, "be-bru", "Brussels");
     expect_place(51.2320, 2.9130, "be-vlg", "Ostend");
     expect_place(50.7570, 5.7800, "be-vlg", "Voeren, apart from the rest of Flanders");
     expect_place(51.4420, 4.9290, "nl-ahn", "Baarle-Nassau");
@@ -99,7 +99,8 @@ static void test_enable(void) {
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
     check(strcmp(names, "France, Netherlands, Germany (Berlin), Germany (Saxony), "
-                        "Germany (Saarland), Estonia, Belgium (Flanders, Brussels)") == 0,
+                        "Germany (Saarland), Estonia, Belgium (Brussels), "
+                        "Belgium (Flanders)") == 0,
           names);
 }
 

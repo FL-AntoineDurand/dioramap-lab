@@ -103,6 +103,34 @@ function estonianFilter({ street, number, place }) {
   return `l_aadress ILIKE '%${clean(street)}%${number}%'${near}`;
 }
 
+const brusselsPhotos = {
+  type: 'raster',
+  tiles: [flemishWmts('OMWRGBMRVL', 'omwrgbmrvl')],
+  tileSize: 256,
+  minzoom: 6,
+  maxzoom: 21,
+  bounds: [4.24, 50.76, 4.49, 50.92],
+  attribution: '&copy; Digitaal Vlaanderen &mdash; orthofoto',
+};
+
+// "Rue Royale 15, 1000 Bruxelles" or "15 rue Royale" → street and number, in
+// French or in Dutch.
+export function brusselsQuery(query) {
+  const address = query.trim().split(',')[0].trim();
+  const after = /^(.*?\S)\s+(\d+[a-z]?)(?:\s+(?:\d{4}\s+)?\D*)?$/i.exec(address);
+  const before = /^(\d+[a-z]?)\s+(.*\S)$/i.exec(address);
+  if (after) return { street: after[1], number: after[2] };
+  if (before) return { street: before[2], number: before[1] };
+  return { street: address, number: '' };
+}
+
+function brusselsFilter({ street, number }) {
+  // `_` is any one letter: the service compares accents wrongly.
+  const text = street.replace(/[%_\\]/g, '').replace(/'|[^ -~]/g, '_');
+  return `(STRNAMEFRE ILIKE '%${text}%' OR STRNAMEDUT ILIKE '%${text}%')` +
+    (number && ` AND POLICENUM ILIKE '${number}'`);
+}
+
 export const COUNTRIES = {
   fr: {
     center: [2.2, 46.6],
@@ -171,9 +199,9 @@ export const COUNTRIES = {
     }),
   },
 
-  // Belgium: Flanders and Brussels, so far. The street map and the address
-  // search leave Brussels out.
-  be: {
+  // Belgium, too, is mapped by region; 'be' stands for both (REGIONS). The photos
+  // of Flanders include Brussels, its street map and address search do not.
+  'be-vlg': {
     center: [4.2, 51.05],
     zoom: 8,
     extent: [2.53, 50.67, 5.92, 51.51],
@@ -181,7 +209,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [flemishWmts('GRB', 'grb_bsk')],
       tileSize: 256,
-      minzoom: 8,
+      minzoom: 6,
       maxzoom: 21,
       bounds: [2.53, 50.67, 5.92, 51.51],
       attribution: '&copy; Digitaal Vlaanderen &mdash; GRB',
@@ -190,7 +218,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [flemishWmts('OMWRGBMRVL', 'omwrgbmrvl')],
       tileSize: 256,
-      minzoom: 8,
+      minzoom: 6,
       maxzoom: 21,
       bounds: [2.53, 50.67, 5.92, 51.51],
       attribution: '&copy; Digitaal Vlaanderen &mdash; orthofoto',
@@ -203,6 +231,37 @@ export const COUNTRIES = {
         lat: r.Location.Lat_WGS84,
       })),
     }),
+  },
+
+  // Brussels. No street map: the photos stand in for it.
+  'be-bru': {
+    center: [4.36, 50.845],
+    zoom: 12,
+    extent: [4.24, 50.76, 4.49, 50.92],
+    plan: brusselsPhotos,
+    ortho: brusselsPhotos,
+    geocode: (q, limit) => {
+      const wanted = brusselsQuery(q);
+      return {
+        url: 'https://geoservices-vector.irisnet.be/geoserver/urbisvector/wfs?SERVICE=WFS&VERSION=2.0.0' +
+             '&REQUEST=GetFeature&TYPENAMES=urbisvector:AddressNumbers&SRSNAME=EPSG:4326' +
+             `&COUNT=${limit * 25}&OUTPUTFORMAT=application/json` +
+             '&PROPERTYNAME=STRNAMEFRE,STRNAMEDUT,POLICENUM,ZIPCODE,MUNNAMEFRE,MUNNAMEDUT,geom' +
+             `&CQL_FILTER=${encodeURIComponent(brusselsFilter(wanted))}`,
+        parse: (json) => {
+          const seen = new Map(); // every flat of a house is listed
+          for (const f of json.features ?? []) {
+            const p = f.properties;
+            const dutch = p.STRNAMEDUT?.toLowerCase().includes(wanted.street.toLowerCase());
+            const [street, town] = dutch ? [p.STRNAMEDUT, p.MUNNAMEDUT] : [p.STRNAMEFRE, p.MUNNAMEFRE];
+            const label = `${street}${wanted.number && ` ${p.POLICENUM}`}, ${p.ZIPCODE} ${town}`;
+            const [lon, lat] = f.geometry.coordinates;
+            if (!seen.has(label)) seen.set(label, { label, lon, lat });
+          }
+          return [...seen.values()].slice(0, limit);
+        },
+      };
+    },
   },
 
   ee: {
@@ -269,7 +328,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [berlinWms('k5_farbe', 'k5_farbe', 'image/png')],
       tileSize: 256,
-      minzoom: 10,
+      minzoom: 6,
       maxzoom: 19,
       bounds: [13.08, 52.33, 13.77, 52.68],
       attribution: '&copy; Geoportal Berlin &mdash; K5',
@@ -278,7 +337,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [berlinWms('truedop_2025_sommer', 'truedop_2025_sommer_rgb', 'image/vnd.jpeg-png8')],
       tileSize: 256,
-      minzoom: 10,
+      minzoom: 6,
       maxzoom: 20,
       bounds: [13.08, 52.33, 13.77, 52.68],
       attribution: '&copy; Geoportal Berlin &mdash; TrueDOP 2025',
@@ -314,7 +373,7 @@ export const COUNTRIES = {
       tiles: [saxonWms('wms_geosn_webatlas-sn', 'Vegetation,Siedlung,Gewaesser,Verkehr,' +
                        'Administrative_Einheiten,Beschriftung')],
       tileSize: 512,
-      minzoom: 7,
+      minzoom: 5,
       maxzoom: 19,
       bounds: [11.87, 50.17, 15.04, 51.69],
       attribution: '&copy; Geodaten Sachsen',
@@ -323,7 +382,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [saxonWms('wms_geosn_dop-rgb', 'sn_dop_020')],
       tileSize: 512,
-      minzoom: 9,
+      minzoom: 5,
       maxzoom: 20,
       bounds: [11.87, 50.17, 15.04, 51.69],
       attribution: '&copy; Geodaten Sachsen',
@@ -372,7 +431,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [saarlandWms('karte_sl', 'atkissl', 'png')],
       tileSize: 512,
-      minzoom: 8,
+      minzoom: 5,
       maxzoom: 13, // closer views of the service show roads only
       bounds: [6.35, 49.11, 7.41, 49.65],
       attribution: '&copy; GeoBasis DE/LVGL-SL',
@@ -381,7 +440,7 @@ export const COUNTRIES = {
       type: 'raster',
       tiles: [saarlandWms('truedop', 'sl_dop20_rgb', 'png')],
       tileSize: 512,
-      minzoom: 9,
+      minzoom: 5,
       maxzoom: 20,
       bounds: [6.35, 49.11, 7.41, 49.65],
       attribution: '&copy; GeoBasis DE/LVGL-SL',
@@ -402,7 +461,7 @@ export const COUNTRIES = {
 };
 
 /** Names that stand for several entries above. */
-const REGIONS = { de: ['de-be', 'de-sn', 'de-sl'] };
+const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-sn', 'de-sl'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {
@@ -428,5 +487,7 @@ export function startView(ids) {
   const s = Math.min(...b.map((e) => e[1]));
   const e = Math.max(...b.map((x) => x[2]));
   const n = Math.max(...b.map((x) => x[3]));
-  return { center: [(w + e) / 2, (s + n) / 2], zoom: 5 };
+  // The width of the world is 512 pixels at zoom 0; a map is about 900 wide.
+  const zoom = Math.floor(Math.log2((360 / (e - w)) * (900 / 512)));
+  return { center: [(w + e) / 2, (s + n) / 2], zoom: Math.min(8, Math.max(3, zoom)) };
 }

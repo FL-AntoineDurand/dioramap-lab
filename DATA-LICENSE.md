@@ -35,12 +35,13 @@ credits of a scene, and the viewer displays them.
 | **Kadastrale kaart** (parcels) | Kadaster | CC BY 4.0 |
 | **BAG** (building outlines) | Kadaster | public domain |
 
-**Flanders and Brussels** (`geo.api.vlaanderen.be`, `open-lidar-data.s3.amazonaws.com`):
+**Flanders and Brussels** (`geo.api.vlaanderen.be`, `geoservices-vector.irisnet.be`, `open-lidar-data.s3.amazonaws.com`):
 
 | Dataset | Source | Licence |
 |---|---|---|
-| **DHMV II** (point cloud 2013-2015, 1 m terrain) | Digitaal Vlaanderen, COPC copy by Flai in Open LiDAR Data | Gratis open data licentie Vlaanderen 1.2 |
+| **DHMV II** (point cloud 2013-2015; terrain is computed from it) | Digitaal Vlaanderen, COPC copy by Flai in Open LiDAR Data | Gratis open data licentie Vlaanderen 1.2 |
 | **Orthofotomozaïek, summer 2015** (RGB and infrared), **GRB** (buildings, parcels) | Digitaal Vlaanderen | [terms of use of the Flemish geographic web services](https://www.vlaanderen.be/digitaal-vlaanderen/onze-oplossingen/geografische-webdiensten/gebruiksrecht-en-privacyverklaring-geografische-webdiensten) |
+| **UrbIS** (buildings, parcels and addresses of Brussels) | Paradigm | CC0 1.0 |
 
 The Flemish open data licence allows any use, commercial included, if the source is credited.
 

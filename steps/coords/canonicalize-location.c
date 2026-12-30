@@ -215,7 +215,7 @@ const step_def_t canonicalize_location_def = {
     //        outline moves, so that a place cached under another provider is
     //        resolved anew. The step is cheap and downstream steps key on its
     //        output bytes, so scenes of unaffected places stay cached.
-    .version = 7, // v7: Saarland. Bump with every new provider or revision
+    .version = 8, // v8: Brussels. Bump with every new provider or revision
 
     .reads = reads_arr,
     .n_reads = 1,
