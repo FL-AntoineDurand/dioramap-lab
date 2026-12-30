@@ -94,13 +94,13 @@ json.dump(p, open('$pipeline_out', 'w'), indent=2)
     run_log="$case_dir/v3-run.log"
 
     # boundary-merge was retired in #76; the closest equivalent for
-    # plane_count_match is boundary-classify-roof-graph (the latest
+    # plane_count_match is roof-outlines-graph (a late
     # RGRAPH TLV in the pipeline — passes PLANES through unchanged from
     # upstream).
     "$BIN" batch \
         --pipeline "$pipeline_out" \
         --input-json '{}' \
-        --produce boundary-classify-roof-graph \
+        --produce roof-outlines-graph \
         --output-dir "$out_dir" \
         --cache-dir "$cache_dir" \
         >"$run_log" 2>&1
@@ -112,7 +112,7 @@ json.dump(p, open('$pipeline_out', 'w'), indent=2)
         continue
     fi
 
-    roof_graph="$out_dir/boundary-classify-roof-graph.bin"
+    roof_graph="$out_dir/roof-outlines-graph.bin"
     if [[ ! -f "$roof_graph" ]]; then
         echo "[v7mv]   FAIL pipeline produced no roof-graph"
         SCORECARDS+=("$(jq -n --arg c "$case_id" '{case_id:$c, passed:false, error:"no-roof-graph"}')")

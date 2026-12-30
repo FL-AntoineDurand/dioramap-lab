@@ -1,18 +1,18 @@
 {
   "generated": "2026-12-30T09:56:43.151Z",
-  "total": 216,
+  "total": 217,
   "categoryCounts": {
     "design": 17,
     "benchmark": 12,
     "bugfix": 27,
-    "development": 80,
+    "development": 81,
     "experiment": 10,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 177,
+    "concluded": 178,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,7 +25,7 @@
     "identity": 1,
     "texture": 3,
     "real-data": 5,
-    "v7": 59,
+    "v7": 60,
     "performance": 3,
     "profiling": 1,
     "shadow": 1,
@@ -41,7 +41,7 @@
     "determinism": 1,
     "random": 1,
     "synthetic": 20,
-    "walls": 7,
+    "walls": 8,
     "wings": 1,
     "closed-shape": 1,
     "providers": 1,
@@ -55,11 +55,11 @@
     "hip": 2,
     "close-shape": 11,
     "votes": 2,
-    "outlines": 3,
+    "outlines": 4,
     "dense-blocks": 1,
     "belgium": 1,
     "outline": 1,
-    "corners": 2,
+    "corners": 3,
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
@@ -524,7 +524,9 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1
+    "feasibility": 1,
+    "rows": 1,
+    "speed": 1
   },
   "milestones": [
     {
@@ -613,6 +615,28 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-whole-sides",
+      "date": "2026-12-30",
+      "title": "Roof outlines as whole sides — one step in place of five",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "outlines",
+        "corners",
+        "walls",
+        "rows",
+        "speed",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-walls-that-cut-corners",
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-29-old-dense-blocks-finish"
+      ],
+      "path": "2026/12/2026-12-30-whole-sides.md"
+    },
     {
       "id": "2026-12-30-building-models-in-the-viewer",
       "date": "2026-12-30",

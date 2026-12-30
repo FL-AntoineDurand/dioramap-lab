@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Roof outlines are drawn as whole sides** (new step `v7-roof-outlines`): corners are where two sides
+  meet, and are no longer searched for one by one. It takes the place of `v7-boundary-signals`,
+  `-corners`, `-polygons-2`, `-regularize` and `-classify` in the bundled pipelines; a pipeline of your
+  own that uses `v7-wall-detect` (v6) needs it too. Outer corners are no longer cut off and wings keep
+  their width: on 240 new synthetic houses walls go from 97.6 to 98.6, on 49 houses in rows from 95 to
+  99.8, and on scans with 7.5 points per m2 from 80 to 90. This part takes 0.3 s instead of 18 s on a
+  dense old block.
 - **Viewer scenes compute about three times faster**, with the same result to the byte: finding the sun in a
   150 m scene of Paris takes 1.9 s instead of 16, normals 2.9 s instead of 5.5 and the fit of the cadastre 0.07 s
   instead of 0.7 (one core each, downloads not counted). Existing caches stay valid.
@@ -16,9 +23,6 @@
   (`step_run_nested`) and show pieces of its output early (`step_send_preview`). See `docs/plan/PLAN-BUILDING-MODELS.md`.
 - **The same building always gets the same model** (`v7-boundary-regularize` v21): its random moves
   no longer depend on what else the processor computes. A building computed alone stays the same to the byte.
-- **Wings are no longer pinched where they meet the main roof** (`v7-close-shape` v8): a guessed wall
-  that cuts through the laser points of its own roof is left out. Few houses change, but those gain a
-  lot: walls of `hip-wings` go from 90 to 97, and of one new random house by 13 points.
 - **Very large buildings no longer stop the processor** (`v7-boundary-regularize`): a building that
   needed more than 64 new corners aborted the whole program. The room now grows with the number of
   roofs. Closing such a building (`v7-close-shape`) takes minutes instead of tens of minutes, with the
