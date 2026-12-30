@@ -3,6 +3,7 @@
 #ifndef V3_STEPS_PROVIDER_COPC_RANGE_H
 #define V3_STEPS_PROVIDER_COPC_RANGE_H
 
+#include <jansson.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -14,5 +15,10 @@
 // 0, or -1 with *bad_file telling a broken file from a failed download.
 int copc_read_ranges(fetch_client_t* client, const char* url, const double bbox[4],
                      double max_spacing_m, uint8_t** out, size_t* out_len, bool* bad_file);
+
+// The same for an element of copc-tile-urls, whatever its format: "ept" is a
+// whole survey (ept.h), otherwise a COPC file.
+int tile_read_part(fetch_client_t* client, json_t* item, const double bbox[4],
+                   double max_spacing_m, uint8_t** out, size_t* out_len, bool* bad_file);
 
 #endif

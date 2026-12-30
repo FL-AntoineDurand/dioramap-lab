@@ -7,7 +7,7 @@
 //   - Point size slider
 //   - Compass toggle
 //   - Sky / fog toggles
-//   - Sun (date sliders → sceneState.sun.setFromDate)
+//   - Sun (date sliders → sceneState.sun.setFromClock)
 //   - Layers (visibility tree from sceneState.visibility, with filter +
 //     tri-state cascade + hide-all/show-all/defaults)
 //
@@ -71,11 +71,11 @@ export class ViewerToolbar {
     this.viewer.setGridEnabled?.(this.state.grid);
 
     if (this.sceneState) {
-      // Initial sun values mirror sceneState.sun.state.date. Year is fixed
+      // Initial sun values mirror sceneState.sun.state.clock. Year is fixed
       // (not user-tunable in lab-ui — same convention as the legacy SDK
       // controls panel; year is irrelevant for sub-day sun-position math).
-      this._sunYear = this.sceneState.sun.state.date.year;
-      const d = this.sceneState.sun.state.date;
+      this._sunYear = this.sceneState.sun.state.clock.year;
+      const d = this.sceneState.sun.state.clock;
       this.$sunM.value  = d.month;
       this.$sunMVal.textContent = String(d.month);
       this.$sunD.value  = d.day;
@@ -294,7 +294,7 @@ export class ViewerToolbar {
         this.$sunMVal.textContent = String(m);
         this.$sunDVal.textContent = String(d);
         this.$sunTVal.textContent = formatTime(slot);
-        this.sceneState.sun.setFromDate({
+        this.sceneState.sun.setFromClock({
           year: this._sunYear,
           month: m, day: d, hour, minute,
         });
@@ -583,7 +583,7 @@ export class ViewerToolbar {
   }
 
   _reflectSun(state) {
-    const d = state?.date;
+    const d = state?.clock;
     if (!d) return;
     if (this.$sunM && +this.$sunM.value !== d.month) {
       this.$sunM.value = d.month; this.$sunMVal.textContent = String(d.month);

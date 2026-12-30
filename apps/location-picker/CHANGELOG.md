@@ -23,7 +23,13 @@ embedder-visible breaking changes.
   `gsavalik.envir.ee` (add both to a strict CSP).
 - **Saarland** (`'de-sl'`, part of `'de'`): map, photos and address search from
   `geoportal.saarland.de` (add it to a strict CSP). A street needs its town.
+- **United States** (`'us'`): map and photos from `basemap.nationalmap.gov`, address search in the
+  list of buildings of `services2.arcgis.com` (add both to a strict CSP). The search needs a house
+  number, and a ZIP code or a town. Many places have no address there, California none at all:
+  use the map.
+- With several countries, a result that also has the house number of the search comes first of all.
 - The start view fits the chosen countries, and is no longer empty with `'be'` or `'de'` alone.
+  With countries on two continents it is that of the first one.
 - A search service that takes more than 8 s is left out of the results.
 - With several countries, results that contain the longest word of the search
   come first.

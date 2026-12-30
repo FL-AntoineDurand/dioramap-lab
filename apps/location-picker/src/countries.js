@@ -131,6 +131,51 @@ function brusselsFilter({ street, number }) {
     (number && ` AND POLICENUM ILIKE '${number}'`);
 }
 
+const USGS = 'https://basemap.nationalmap.gov/arcgis/rest/services';
+const usgsTiles = (service) => ({
+  type: 'raster',
+  tiles: [`${USGS}/${service}/MapServer/tile/{z}/{y}/{x}`],
+  tileSize: 256,
+  maxzoom: 16,
+  bounds: [-125, 24.3, -66.8, 49.5],
+  attribution: 'USGS The National Map',
+});
+
+// "350 5th Ave, New York, NY 10118" → number, words of the street, town, ZIP
+// code. The American service is the list of buildings, with addresses written in
+// many ways: "5TH AVENUE", "5 AVE". Only the words that hardly vary are kept.
+// Without a town or a ZIP code it would search the whole country, and gives up.
+export function americanQuery(query) {
+  const zip = /\b(\d{5})(?:-\d{4})?\s*$/.exec(query.trim());
+  const text = zip ? query.trim().slice(0, zip.index) : query.trim();
+  const [address, town = ''] = text.split(',').map((s) => s.trim());
+  const m = /^(\d+)\s+(.*\S)$/.exec(address);
+  if (!m || !(zip || town)) return null;
+  const varies = new RegExp('^(n|s|e|w|ne|nw|se|sw|north|south|east|west|northeast|northwest|' +
+    'southeast|southwest|street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|lane|ln|court|ct|' +
+    'place|pl|parkway|pkwy|highway|hwy|terrace|ter|circle|cir|square|sq)$', 'i');
+  const words = m[2].replace(/[.%_'\\]/g, ' ').split(/\s+/).filter(Boolean);
+  const kept = words.filter((w) => !varies.test(w))
+    .map((w) => w.replace(/^(\d+)(st|nd|rd|th)$/i, '$1'));
+  return {
+    number: m[1],
+    words: (kept.length ? kept : words).map((w) => w.toUpperCase()),
+    town: town.toUpperCase(),
+    zip: zip ? zip[1] : '',
+  };
+}
+
+function americanFilter({ number, words, town, zip }) {
+  const place = zip ? `PROP_ZIP='${zip}'` : `PROP_CITY='${town.replace(/'/g, "''")}'`;
+  return `${place} AND PROP_ADDR LIKE '${number} %${words.join('%')}%'`;
+}
+
+// The filter also finds 85th Street for "5".
+const hasWords = (address, words) => words.every((w) => new RegExp(
+  `(^|[^A-Z0-9])${w}${/^\d+$/.test(w) ? '(ST|ND|RD|TH)?($|[^A-Z0-9])' : ''}`, 'i').test(address));
+
+const titleCase = (s) => s.toLowerCase().replace(/(^|[\s-])[a-z]/g, (c) => c.toUpperCase());
+
 export const COUNTRIES = {
   fr: {
     center: [2.2, 46.6],
@@ -319,6 +364,35 @@ export const COUNTRIES = {
     },
   },
 
+  // United States, without Alaska and Hawaii
+  us: {
+    center: [-96, 38.5],
+    zoom: 4,
+    extent: [-125, 24.3, -66.8, 49.5],
+    plan: usgsTiles('USGSTopo'),
+    ortho: usgsTiles('USGSImageryOnly'),
+    geocode: (q, limit) => {
+      const wanted = americanQuery(q);
+      return wanted && {
+        url: 'https://services2.arcgis.com/FiaPA4ga0iQKduv3/ArcGIS/rest/services/USA_Structures_View' +
+             '/FeatureServer/0/query?outFields=PROP_ADDR,PROP_CITY,PROP_ST,PROP_ZIP,LONGITUDE,LATITUDE' +
+             `&returnGeometry=false&resultRecordCount=${limit * 10}&f=json` +
+             `&where=${encodeURIComponent(americanFilter(wanted))}`,
+        parse: (json) => {
+          if (!json.features) throw new Error(json.error?.message ?? 'not a list of buildings');
+          const seen = new Map(); // a house and its garage share an address
+          for (const { attributes: a } of json.features) {
+            if (!hasWords(a.PROP_ADDR.replace(/^\d+/, ''), wanted.words)) continue;
+            const town = [a.PROP_CITY && titleCase(a.PROP_CITY), a.PROP_ST].filter(Boolean).join(', ');
+            const label = `${titleCase(a.PROP_ADDR)}, ${town} ${a.PROP_ZIP ?? ''}`.trim();
+            if (!seen.has(label)) seen.set(label, { label, lon: a.LONGITUDE, lat: a.LATITUDE });
+          }
+          return [...seen.values()].slice(0, limit);
+        },
+      };
+    },
+  },
+
   // Germany is mapped state by state; 'de' stands for all of them (REGIONS).
   'de-be': {
     center: [13.4, 52.51],
@@ -454,7 +528,8 @@ export const COUNTRIES = {
         lon: (Number(g.minx) + Number(g.maxx)) / 2,
         lat: (Number(g.miny) + Number(g.maxy)) / 2,
         postcode: /\b\d{5}\b/.exec(g.title)?.[0] ?? '',
-      })).filter((r) => /^66/.test(r.postcode) && r.lon > 6.35 && r.lon < 7.41 && r.lat < 49.65)
+      })).filter((r) => /^66/.test(r.postcode) && !/Pfalz/.test(r.label) &&
+        r.lon > 6.35 && r.lon < 7.41 && r.lat < 49.65)
         .slice(0, limit).map(({ label, lon, lat }) => ({ label, lon, lat })),
     }),
   },
@@ -476,7 +551,8 @@ export function resolveCountries(ids) {
   return list;
 }
 
-/** Start view: a single country's own, or one that holds them all. */
+/** Start view: a single country's own, or one that holds them all. On two
+    continents, the first one's: the middle would be an ocean. */
 export function startView(ids) {
   if (ids.length === 1) {
     const { center, zoom } = COUNTRIES[ids[0]];
@@ -487,6 +563,7 @@ export function startView(ids) {
   const s = Math.min(...b.map((e) => e[1]));
   const e = Math.max(...b.map((x) => x[2]));
   const n = Math.max(...b.map((x) => x[3]));
+  if (e - w > 60) return startView(ids.slice(0, 1));
   // The width of the world is 512 pixels at zoom 0; a map is about 900 wide.
   const zoom = Math.floor(Math.log2((360 / (e - w)) * (900 / 512)));
   return { center: [(w + e) / 2, (s + n) / 2], zoom: Math.min(8, Math.max(3, zoom)) };

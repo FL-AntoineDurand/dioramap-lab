@@ -13,7 +13,7 @@
 //            the legacy behaviour)
 //   - Time:  packed slot 0..143 → hour*6 + minute/10
 //
-// The panel binds to sceneState.sun. Slider input → sceneState.sun.setFromDate;
+// The panel binds to sceneState.sun. Slider input → sceneState.sun.setFromClock;
 // 'sun-changed' event → reflect state in the slider readouts.
 
 // CSS for .dioramap-controls* lives in the bundled dioramap-viewer.css
@@ -174,7 +174,7 @@ export function mountControlsPanel(container, sceneState) {
   }
 
   function pushSliderToState() {
-    sceneState.sun.setFromDate(readDate());
+    sceneState.sun.setFromClock(readDate());
   }
 
   const onMonth = () => {
@@ -200,7 +200,7 @@ export function mountControlsPanel(container, sceneState) {
   // sun-direction artifact (V5) and any external setSunTime() callers
   // mutate state without touching the DOM; mirror it here.
   const onSunChanged = (ev) => {
-    const d = ev.detail.date;
+    const d = ev.detail.clock;
     if (!d) return;
     sunUI.month.input.value = String(d.month);
     sunUI.month.val.textContent = String(d.month);

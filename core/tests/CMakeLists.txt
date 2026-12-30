@@ -341,6 +341,13 @@ target_include_directories(sparse_copc_test PRIVATE
 target_link_libraries(sparse_copc_test PRIVATE dioramap_lazperf)
 add_test(NAME sparse_copc_test COMMAND sparse_copc_test)
 
+# Plain LAZ files collected into a point container.
+add_executable(points_test points_test.cpp)
+target_include_directories(points_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/../third_party/copc-lib/libs/laz-perf/cpp)
+target_link_libraries(points_test PRIVATE dioramap_lazperf)
+add_test(NAME points_test COMMAND points_test)
+
 # Online smoke against real IGN endpoints. Gated on DIORAMAP_TEST_IGN=1 so
 # regular builds don't depend on network reachability. To run locally:
 #   DIORAMAP_TEST_IGN=1 ctest -R batch_viewer_fetchers --output-on-failure
