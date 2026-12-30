@@ -91,10 +91,11 @@ static bool terrain_sheet(const provider_survey_t* survey, double x, double y, c
 // Newest first.
 #define LASER(name, x0, y0, x1, y1)                                                                \
     {                                                                                              \
-        name, "https://opentopography.s3.sdsc.edu/pc-bulk/" name "/" name "_TileIndex.zip", {      \
-            x0, y0, x1, y1                                                                         \
-        }                                                                                          \
+        .edition = name,                                                                           \
+        .url = "https://opentopography.s3.sdsc.edu/pc-bulk/" name "/" name "_TileIndex.zip",       \
+        .bounds = {x0, y0, x1, y1},                                                                \
     }
+
 // Newest first, but the finest photographs, of 12.5 cm and less, go before others
 // up to four years newer. All have red, green, blue and near infrared.
 #define PHOTOS(name, scale, x0, y0, x1, y1)                                                        \

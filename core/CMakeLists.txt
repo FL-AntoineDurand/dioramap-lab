@@ -402,6 +402,8 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/cog.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/cog-sheets.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nz-linz.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ca-on.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/arcgis-image.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/greenness.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ch-swisstopo.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-rp.c

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// LiDAR tile index drivers: WFS query, GeoJSON index files, and the shapefile
-// indexes of the Open LiDAR Data archive.
+// LiDAR tile index drivers: WFS query, GeoJSON index files, the shapefile indexes
+// of the Open LiDAR Data archive and of OpenTopography, and file names in a bucket.
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "v3/coords.h"
 #include "v3/fetch.h"
 #include "v3/store.h"
 
@@ -180,6 +181,7 @@ enum { COV = 16 };
 typedef struct tile_pick {
     const double* bbox;
     const char* edition;
+    const double* read; // what to read of the files, when it is not `bbox`
     const char* format; // "laz": plain files, whose size the item tells; NULL: COPC
     char** items;       // copc-tile-urls elements
     size_t n, cap;
@@ -213,6 +215,7 @@ static int pick_add(tile_pick_t* pk, const double b[4], const char* url, const c
     }
     // The item is what the download step is cached on. `version` changes when
     // the agency republishes the file under the same URL.
+    q = pk->read ? pk->read : q;
     json_t* it = json_pack("{s:s, s:s, s:s, s:b, s:[f,f,f,f], s:s}", "url", url, "name",
                            basename_of(url), "edition", pk->edition, "range", 1, "bbox", q[0], q[1],
                            q[2], q[3], "version", version ? version : "");
@@ -281,10 +284,20 @@ int tile_index_select(const char* json, size_t len, const char* file_property, c
     return 0;
 }
 
-// Reads one index. Returns 0, or -1 with the step failed.
+// Indexes grow while a survey is under way: each one is kept for a day.
+static void today(char* out, size_t len) {
+    time_t now = time(NULL);
+    struct tm tm;
+    gmtime_r(&now, &tm);
+    strftime(out, len, "%Y-%m-%d", &tm);
+}
+
+// Reads one index. Returns 0, or -1 with the step failed. `file` is NULL for a survey
+// that has no index file.
 typedef int (*index_reader_t)(step_context_t* ctx, const provider_tiles_t* src,
                               const provider_tile_index_t* ix, const store_handle_t* file,
-                              const double bbox[4], char*** items, size_t* n, double* coverage);
+                              const provider_location_t* loc, char*** items, size_t* n,
+                              double* coverage);
 
 // Newest first; an older generation is only looked at when the newer ones
 // leave part of the scene empty, and only wins if it covers more.
@@ -297,12 +310,8 @@ static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
     store_t* store = step_runner_store(ctx);
     intent_map_t* im = step_runner_intent_map(ctx);
 
-    // The files grow while a survey is under way. Keep each one for a day.
     char day[16];
-    time_t now = time(NULL);
-    struct tm tm;
-    gmtime_r(&now, &tm);
-    strftime(day, sizeof(day), "%Y-%m-%d", &tm);
+    today(day, sizeof(day));
 
     char** best = NULL;
     size_t n_best = 0;
@@ -317,20 +326,21 @@ static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
         snprintf(key, sizeof(key), "%s#%s", ix->url, day);
         hash_t blob;
         store_handle_t h;
-        if (fetch_and_cache_as(client, store, im, ix->url, key, &blob) != 0) {
+        if (!ix->name && fetch_and_cache_as(client, store, im, ix->url, key, &blob) != 0) {
             free_items(best, n_best);
             return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s tile index (%s) download failed",
                              src->label, ix->edition);
         }
-        if (store_lookup(store, &blob, &h) != 0) {
+        if (!ix->name && store_lookup(store, &blob, &h) != 0) {
             free_items(best, n_best);
             return step_fail(ctx, V3_ERR_INTERNAL, "cached tile index vanished from the store");
         }
         char** items = NULL;
         size_t n = 0;
         double cov = 0;
-        int rc = read_index(ctx, src, ix, &h, loc->bbox, &items, &n, &cov);
-        store_release(store, &h);
+        int rc = read_index(ctx, src, ix, ix->name ? NULL : &h, loc, &items, &n, &cov);
+        if (!ix->name)
+            store_release(store, &h);
         if (rc != 0) {
             free_items(best, n_best);
             fetch_cache_forget(im, key);
@@ -354,7 +364,9 @@ static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
 
 static int read_geojson_index(step_context_t* ctx, const provider_tiles_t* src,
                               const provider_tile_index_t* ix, const store_handle_t* file,
-                              const double bbox[4], char*** items, size_t* n, double* coverage) {
+                              const provider_location_t* loc, char*** items, size_t* n,
+                              double* coverage) {
+    const double* bbox = loc->bbox;
     if (tile_index_select((const char*)file->bytes, file->len, src->file_property, ix->edition,
                           bbox, items, n, coverage) == 0)
         return 0;
@@ -460,7 +472,9 @@ static int get_range(fetch_client_t* client, fetch_range_session_t* s, const cha
 // `ix->url` is <survey>/shp/<name>.shp, next to <survey>/copc/.
 static int read_archive_index(step_context_t* ctx, const provider_tiles_t* src,
                               const provider_tile_index_t* ix, const store_handle_t* file,
-                              const double bbox[4], char*** items, size_t* n, double* coverage) {
+                              const provider_location_t* loc, char*** items, size_t* n,
+                              double* coverage) {
+    const double* bbox = loc->bbox;
     enum { DBF_HEAD = 4096 };
     shapefile_hit_t* hits;
     size_t n_hits;
@@ -612,7 +626,9 @@ static int add_opentopo_file(void* user, const double bounds[4], const char* url
 
 static int read_opentopo_index(step_context_t* ctx, const provider_tiles_t* src,
                                const provider_tile_index_t* ix, const store_handle_t* file,
-                               const double bbox[4], char*** items, size_t* n, double* coverage) {
+                               const provider_location_t* loc, char*** items, size_t* n,
+                               double* coverage) {
+    const double* bbox = loc->bbox;
     const size_t max_len = (size_t)256 << 20;
     size_t len = 0;
     char* dbf = zip_read_file(file->bytes, file->len, ".dbf", max_len, &len);
@@ -639,4 +655,237 @@ int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provid
                           const provider_location_t* loc, char*** out_items, size_t* out_n) {
     (void)p;
     return find_in_generations(ctx, src, loc, read_opentopo_index, out_items, out_n);
+}
+
+// ---------------------------------------------------------------------------
+// S3 buckets: files named after their place
+// ---------------------------------------------------------------------------
+
+enum { X_DIGITS = 6, Y_DIGITS = 7 };
+
+// "{x4}" at `p`: which axis, and how many digits.
+static bool name_field(const char* p, char* axis, int* digits) {
+    if (p[0] != '{' || (p[1] != 'x' && p[1] != 'y') || p[2] < '1' || p[2] > '7' || p[3] != '}')
+        return false;
+    *axis = p[1];
+    *digits = p[2] - '0';
+    return *digits <= (p[1] == 'x' ? X_DIGITS : Y_DIGITS);
+}
+
+static double power_of_ten(int n) {
+    double v = 1;
+    while (n-- > 0)
+        v *= 10;
+    return v;
+}
+
+bool tile_name_corner(const char* pattern, const char* name, double* x, double* y) {
+    bool have_x = false, have_y = false;
+    char axis;
+    int digits;
+    while (*pattern) {
+        if (name_field(pattern, &axis, &digits)) {
+            double v = 0;
+            for (int i = 0; i < digits; i++, name++) {
+                if (*name < '0' || *name > '9')
+                    return false;
+                v = v * 10 + (*name - '0');
+            }
+            v *= power_of_ten((axis == 'x' ? X_DIGITS : Y_DIGITS) - digits);
+            *(axis == 'x' ? x : y) = v;
+            *(axis == 'x' ? &have_x : &have_y) = true;
+            pattern += 4;
+        } else if (*pattern == '#' ? *name >= '0' && *name <= '9' : *name == *pattern) {
+            pattern++;
+            name++;
+        } else {
+            return false;
+        }
+    }
+    return have_x && have_y;
+}
+
+bool tile_name_prefix(const char* pattern, double x, char* out, size_t out_len) {
+    size_t n = 0;
+    char axis;
+    int digits;
+    for (; *pattern && *pattern != '#'; pattern++) {
+        if (name_field(pattern, &axis, &digits)) {
+            if (axis == 'y')
+                break;
+            const long v = (long)floor(x / power_of_ten(X_DIGITS - digits));
+            const int m = snprintf(out + n, out_len - n, "%0*ld", digits, v);
+            if (v < 0 || m != digits || n + (size_t)m >= out_len)
+                return false;
+            n += (size_t)m;
+            pattern += 3;
+        } else {
+            if (n + 1 >= out_len)
+                return false;
+            out[n++] = *pattern;
+        }
+    }
+    if (n >= out_len)
+        return false;
+    out[n] = '\0';
+    return true;
+}
+
+// Text of the first <tag> in [from, to). False when there is none.
+static bool xml_text(const char* from, const char* to, const char* tag, char* out, size_t out_len) {
+    char open[32];
+    const int m = snprintf(open, sizeof(open), "<%s>", tag);
+    const char* s = strstr(from, open);
+    const char* e = s && s < to ? strstr(s, "</") : NULL;
+    if (m < 0 || !e || e > to || (size_t)(e - s - m) >= out_len)
+        return false;
+    memcpy(out, s + m, (size_t)(e - s - m));
+    out[e - s - m] = '\0';
+    return true;
+}
+
+// Adds the tiles of one page of a listing. `last` receives its last key, or "" when
+// there are no more pages. Returns -1 when the page is not a listing.
+static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, size_t bucket_len,
+                            double tile_m, tile_pick_t* pk, char* last, size_t last_len) {
+    const char* folder = ix->url + bucket_len;
+    const char* end = xml + strlen(xml);
+    char more[8] = "";
+    if (!strstr(xml, "<ListBucketResult"))
+        return -1;
+    xml_text(xml, end, "IsTruncated", more, sizeof(more));
+    last[0] = '\0';
+    const char* s = xml;
+    while ((s = strstr(s, "<Contents>")) != NULL) {
+        const char* e = strstr(s, "</Contents>");
+        char url[512], tag[80], *key = url + bucket_len;
+        if (!e || bucket_len >= sizeof(url))
+            return -1;
+        memcpy(url, ix->url, bucket_len);
+        if (!xml_text(s, e, "Key", key, sizeof(url) - bucket_len) ||
+            !xml_text(s, e, "ETag", tag, sizeof(tag)))
+            return -1;
+        s = e;
+        if (strcmp(more, "true") == 0)
+            snprintf(last, last_len, "%s", key);
+        double b[4];
+        const size_t folder_len = strlen(folder), key_len = strlen(key);
+        static const char k_suffix[] = ".copc.laz";
+        if (key_len < sizeof(k_suffix) ||
+            strcmp(key + key_len - sizeof(k_suffix) + 1, k_suffix) != 0 ||
+            strncmp(key, folder, folder_len) != 0 ||
+            !tile_name_corner(ix->name, key + folder_len, &b[0], &b[1]))
+            continue;
+        b[2] = b[0] + tile_m;
+        b[3] = b[1] + tile_m;
+        if (pick_touches(pk, b) && pick_add(pk, b, url, tag, 0) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+int s3_page_select(const char* xml, const provider_tile_index_t* ix, double tile_m,
+                   const double bbox[4], char*** items, size_t* n, char* last, size_t last_len) {
+    tile_pick_t pk = {.bbox = bbox, .edition = ix->edition};
+    const char* host = strstr(ix->url, "://");
+    const char* folder = host ? strchr(host + 3, '/') : NULL;
+    if (!folder || add_listed_tiles(xml, ix, (size_t)(folder + 1 - ix->url), tile_m, &pk, last,
+                                    last_len) != 0) {
+        free_items(pk.items, pk.n);
+        return -1;
+    }
+    *items = pk.items;
+    *n = pk.n;
+    return 0;
+}
+
+static int read_s3_names(step_context_t* ctx, const provider_tiles_t* src,
+                         const provider_tile_index_t* ix, const store_handle_t* file,
+                         const provider_location_t* loc, char*** items, size_t* n,
+                         double* coverage) {
+    const double* bbox = loc->bbox;
+    (void)file;
+    enum { MAX_PAGES = 40 };
+    const char* host = strstr(ix->url, "://");
+    const char* folder = host ? strchr(host + 3, '/') : NULL;
+    if (!folder)
+        return step_fail(ctx, V3_ERR_INTERNAL, "bad survey address %s", ix->url);
+    folder++;
+    fetch_client_t* client = upstream_client();
+    store_t* store = step_runner_store(ctx);
+    intent_map_t* im = step_runner_intent_map(ctx);
+    char day[16];
+    today(day, sizeof(day));
+
+    // The scene in the CRS of the names, a little larger when that turns it.
+    double turned[4] = {HUGE_VAL, HUGE_VAL, -HUGE_VAL, -HUGE_VAL};
+    if (ix->name_epsg) {
+        for (int i = 0; i < 4; i++) {
+            double lon, lat, x, y;
+            if (projected_to_wgs84(loc->provider->epsg, loc->bbox[i & 1 ? 2 : 0],
+                                   loc->bbox[i & 2 ? 3 : 1], &lon, &lat) != 0 ||
+                wgs84_to_projected(ix->name_epsg, lon, lat, &x, &y) != 0)
+                return step_fail(ctx, V3_ERR_INTERNAL, "cannot place the scene in EPSG:%d",
+                                 ix->name_epsg);
+            turned[0] = fmin(turned[0], x);
+            turned[1] = fmin(turned[1], y);
+            turned[2] = fmax(turned[2], x);
+            turned[3] = fmax(turned[3], y);
+        }
+        bbox = turned;
+    }
+    tile_pick_t pk = {.bbox = bbox, .read = loc->bbox, .edition = ix->edition};
+    char start[256], previous[256] = "";
+    int rc = 0;
+    // One column of tiles after the other. Where the names do not start with the
+    // column, the start is the same for all of them.
+    for (double x = floor(bbox[0] / src->tile_m) * src->tile_m; rc == 0 && x < bbox[2];
+         x += src->tile_m) {
+        if (!tile_name_prefix(ix->name, x, start, sizeof(start))) {
+            rc = step_fail(ctx, V3_ERR_INTERNAL, "bad pattern of tile names %s", ix->name);
+            break;
+        }
+        if (strcmp(start, previous) == 0)
+            break;
+        snprintf(previous, sizeof(previous), "%s", start);
+        char last[512] = "";
+        int page = 0;
+        do {
+            char url[1536], key[1600];
+            snprintf(url, sizeof(url), "%.*s?list-type=2&prefix=%s%s%s%s", (int)(folder - ix->url),
+                     ix->url, folder, start, last[0] ? "&start-after=" : "", last);
+            snprintf(key, sizeof(key), "%s#%s", url, day);
+            hash_t blob;
+            store_handle_t h;
+            if (fetch_and_cache_as(client, store, im, url, key, &blob) != 0 ||
+                store_lookup(store, &blob, &h) != 0) {
+                rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s list of tiles (%s) download failed",
+                               src->label, ix->edition);
+                break;
+            }
+            char* xml = strndup((const char*)h.bytes, h.len);
+            store_release(store, &h);
+            if (!xml || add_listed_tiles(xml, ix, (size_t)(folder - ix->url), src->tile_m, &pk,
+                                         last, sizeof(last)) != 0) {
+                fetch_cache_forget(im, key);
+                rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s list of tiles (%s) cannot be read",
+                               src->label, ix->edition);
+            }
+            free(xml);
+        } while (rc == 0 && last[0] && ++page < MAX_PAGES);
+    }
+    if (rc != 0) {
+        free_items(pk.items, pk.n);
+        return -1;
+    }
+    *coverage = pick_finish(&pk);
+    *items = pk.items;
+    *n = pk.n;
+    return 0;
+}
+
+int driver_s3_tiles(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                    const provider_location_t* loc, char*** out_items, size_t* out_n) {
+    (void)p;
+    return find_in_generations(ctx, src, loc, read_s3_names, out_items, out_n);
 }

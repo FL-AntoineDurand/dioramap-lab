@@ -131,6 +131,15 @@ agency, the name of the data and their date are credited.
 The outlines of the surveys come from
 [hobu/usgs-lidar](https://github.com/hobu/usgs-lidar). Both agencies ask to be credited.
 
+**Canada, Ontario** (`canelevation-lidar-point-clouds.s3.ca-central-1.amazonaws.com`, `ws.geoservices.lrc.gov.on.ca`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **CanElevation, LiDAR point clouds** (point cloud; terrain is computed from it) | Natural Resources Canada, with provinces, cities and conservation authorities | [Open Government Licence - Canada](https://open.canada.ca/en/open-government-licence-canada) |
+| **Ontario imagery** (orthophotos, RGB and infrared) | Ontario Ministry of Natural Resources | [Open Government Licence - Ontario](https://www.ontario.ca/page/open-government-licence-ontario) |
+
+Both licences ask for the source to be named.
+
 **New Zealand** (`opentopography.s3.sdsc.edu`, `nz-imagery.s3.ap-southeast-2.amazonaws.com`,
 `nz-elevation.s3.ap-southeast-2.amazonaws.com`, `services.arcgis.com`):
 
