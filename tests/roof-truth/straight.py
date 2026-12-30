@@ -45,7 +45,7 @@ def short_sides(faces):
             plan = unary_union([Polygon(f.outer[:, :2], [np.asarray(h)[:, :2] for h in f.holes])
                                 .buffer(SAME_POINT_M, join_style="mitre") for f in group])
         plan = plan.buffer(-SAME_POINT_M, join_style="mitre")
-        for p in getattr(plan, "geoms", [plan]):
+        for p in () if plan.is_empty else getattr(plan, "geoms", [plan]):
             for ring in (p.exterior, *p.interiors):
                 a = straightened(np.array(ring.coords)[:-1])
                 b = np.roll(a, -1, 0)

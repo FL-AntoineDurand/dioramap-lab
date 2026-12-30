@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 212,
+  "total": 213,
   "categoryCounts": {
     "benchmark": 11,
-    "bugfix": 25,
+    "bugfix": 26,
     "development": 80,
     "experiment": 10,
     "design": 16,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 173,
+    "concluded": 174,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,7 +25,7 @@
     "export": 2,
     "real-data": 4,
     "large-buildings": 1,
-    "v7": 55,
+    "v7": 56,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
@@ -49,7 +49,7 @@
     "clustering": 4,
     "round-parts": 1,
     "dome": 1,
-    "walls": 6,
+    "walls": 7,
     "jags": 1,
     "overhang": 4,
     "watertight": 3,
@@ -515,7 +515,9 @@
     "performance": 2,
     "dense-blocks": 1,
     "belgium": 1,
-    "lod2-contest": 1
+    "lod2-contest": 1,
+    "wings": 1,
+    "closed-shape": 1
   },
   "milestones": [
     {
@@ -604,6 +606,25 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-walls-that-cut-corners",
+      "date": "2026-12-30",
+      "title": "Pinched wings — a guessed wall no longer cuts through the roof's points",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "walls",
+        "wings",
+        "closed-shape",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-29-laser-points-choose-the-roof"
+      ],
+      "path": "2026/12/2026-12-30-walls-that-cut-corners.md"
+    },
     {
       "id": "2026-12-30-lod2-benchmark-four-areas",
       "date": "2026-12-30",
