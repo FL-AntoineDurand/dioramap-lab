@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **LoD2 benchmark files closer to the LiDAR**: planes of the pipeline were read at a wrong height and never used, two
+  roofs could share a cell so that a gable lost a side, and the strip along the eaves could take a roof from
+  elsewhere. Buildings above 140,000 points now run in tiles, and a plain roof replaces found roofs that are far
+  from the points. With the new outlines, heights on 60 new synthetic houses are off by 0.35 cm, not 2.7. The four areas take
+  about an hour and a half instead of five.
 - **Small slopes get a plane of their own** (`v7-grow-refit-merge` v15): a flat patch of points counts as a roof when
   its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
   On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer

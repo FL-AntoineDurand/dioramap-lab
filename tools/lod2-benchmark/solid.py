@@ -16,9 +16,13 @@ from shapely.geometry import LineString, Point, Polygon
 GRID_M = 0.001          # corner grid, also the CityJSON scale
 SAME_LINE_M = 0.1       # roof outlines closer than this are one line
 JOG_M = 0.02            # a bend smaller than this in a border between roofs is removed
+NECK_M = 0.3            # a passage this narrow between two parts of a cell is a missing piece of outline
 RIM_M = 1.5             # widest strip between a roof outline and the footprint that follows the roof
 SMALL_M2 = 1.0          # a roof piece below this joins a neighbour
-THIN_M = 0.25           # so does one narrower than this
+STRIP_M2 = 0.3          # a roof cell with more than this in narrow ends is cut there
+THIN_M = 0.6            # so does one narrower than this: the LiDAR on a facade or a parapet
+PART_M2, UNLIKE_M = 10.0, 0.3       # and one below this size that misses its own LiDAR by this much,
+                                    # unless the roof next to it would miss it by much more
 SAME_Z_M = 0.01         # heights closer than this at a corner are one
 SAME_ROOF_M = 0.2       # planes of two tiles of a large building closer than this are one roof
 TILE_SHARE = 0.02       # share of a tile's points a roof without an outline must explain
@@ -190,18 +194,84 @@ def rim(footprint, cells, roofs):
     corners = shapely.MultiPoint(shapely.get_coordinates(edge))
     out = []
     for c in cells:
-        p = c.representative_point()
+        p, reach = c.representative_point(), RIM_M
         if any(r.shape.contains(p) for r in roofs) and not c.buffer(-RIM_M / 4).is_empty:
-            continue
+            # A roof cell, but it may run on into the strip along the other sides.
+            wide = shapely.union_all(polygons(shapely.make_valid(c.buffer(-THIN_M / 2).buffer(THIN_M / 2 + JOG_M, join_style="mitre"))))
+            if shapely.difference(c, wide, grid_size=GRID_M).area < STRIP_M2:
+                continue
+            reach = THIN_M
         at = shapely.points(np.unique(shapely.get_coordinates(c), axis=0))
         away = shapely.distance(edge, at)
-        close = (away > 2 * GRID_M) & (away < RIM_M)
+        close = (away > 2 * GRID_M) & (away < reach)
         inside = c.buffer(GRID_M) if close.any() else None
         for q, d in zip(at[close], away[close]):
             to = corners if corners.distance(q) < 1.6 * d else edge
             line = shapely.shortest_line(q, to)
             if inside.contains(line):
                 out.append(line)
+    return out
+
+
+def longer(line):
+    """The line with both ends moved out a little, so that it surely meets what it ends on."""
+    a, b = np.array(line.coords)
+    over = (b - a) / line.length * 2 * GRID_M
+    return LineString([a - over, b + over])
+
+
+def necks(cells, net):
+    """Lines that close narrow passages between two parts of a cell.
+
+    Where two outlines end just short of each other or of the footprint, two roofs would share
+    one cell, and one of them would lose its plane. Then the line between them is in `net`, but
+    part of no cell's outline, or the cell is almost cut in two."""
+    out = []
+    _, cuts, dangles, _ = shapely.polygonize_full(net)
+    loose = np.array([g for g in [*shapely.get_parts(cuts), *shapely.get_parts(dangles)] if g.length > 2 * GRID_M])
+    tree = shapely.STRtree(loose)
+    todo = []
+    for c in cells:
+        if c.area > 2 * SMALL_M2:
+            walls = loose[tree.query(c, "intersects")] if len(loose) else []
+            todo.append((c, [w for w in walls if c.contains(w.interpolate(0.5, normalized=True))]))
+    while todo:
+        c, walls = todo.pop()
+        space = shapely.difference(c, shapely.union_all(shapely.buffer(walls, GRID_M)), grid_size=GRID_M / 10) if walls else c
+        parts = [p for p in shapely.get_parts(space.buffer(-NECK_M / 2)) if p.area > SMALL_M2]
+        if len(parts) < 2:
+            continue
+        rings = [c.exterior, *c.interiors, *walls]
+        own = np.array([k for k, ring in enumerate(rings) for _ in ring.coords[1:]])       # ring of a side
+        sides = [LineString(e) for ring in rings for e in zip(ring.coords, ring.coords[1:])]
+        near = shapely.STRtree(sides)
+        corners = np.unique(np.c_[shapely.get_coordinates(rings, return_index=True)], axis=0)
+        q, k = near.query(shapely.points(corners[:, :2]), "dwithin", NECK_M)
+        lines = shapely.shortest_line(shapely.points(corners[q, :2]), np.array(sides)[k])
+        far = shapely.length(lines)
+        inside = c.buffer(GRID_M)
+        keep = np.flatnonzero((far > GRID_M) & shapely.contains(inside, lines))
+        keep = keep[np.argsort(far[keep], kind="stable")]
+        # First join the loose lines to what is next to them, each by its shortest way.
+        group = np.arange(len(rings))
+        for i, j in zip(*shapely.STRtree(rings).query(rings, "dwithin", GRID_M)):
+            group[group == group[i]] = group[j]
+        links = []
+        for n in keep:
+            i, j = group[int(corners[q[n], 2])], group[own[k[n]]]
+            if i != j:
+                group[group == i] = j
+                links.append(lines[n])
+        out += links
+        links = [longer(g) for g in links]
+        walls, rings = walls + links, rings + links
+        for line in lines[keep]:
+            halves = shapely.get_parts(shapely.polygonize(shapely.get_parts(shapely.union_all([*rings, longer(line)], grid_size=GRID_M))))
+            halves = [h for h in halves if c.contains(h.representative_point())]
+            if len(halves) > 1 and sorted(h.area for h in halves)[-2] > SMALL_M2:
+                out.append(line)
+                todo += [(h, [w for w in walls if h.contains(w.interpolate(0.5, normalized=True))]) for h in halves]
+                break
     return out
 
 
@@ -219,10 +289,13 @@ def cut(footprint, roofs, more=()):
             if new:
                 net = np.concatenate([net[~close], shapely.get_parts(shapely.union_all([near, *new], grid_size=GRID_M))])
     cells = shapely.get_parts(shapely.polygonize(net))
-    spokes = rim(footprint, [c for c in cells if footprint.contains(c.representative_point())], roofs)
-    if spokes:
-        net = shapely.union_all([*net, *spokes], grid_size=GRID_M)
-        cells = shapely.get_parts(shapely.polygonize(shapely.get_parts(net)))
+    cells = [c for c in cells if footprint.contains(c.representative_point())]
+    spokes = rim(footprint, cells, roofs) + necks(cells, net)
+    # A line that just misses a corner of the footprint would give a roof a spike without width there.
+    corners = shapely.MultiPoint(shapely.get_coordinates(footprint))
+    net = shapely.set_precision(shapely.snap([*net, *spokes], corners, 5 * GRID_M), GRID_M)
+    net = shapely.union_all(net[shapely.length(net) > 0], grid_size=GRID_M)
+    cells = shapely.get_parts(shapely.polygonize(shapely.get_parts(net)))
     return [c for c in cells if footprint.contains(c.representative_point())]
 
 
@@ -335,17 +408,26 @@ def assign(cells, roofs, extra, points, details=False):
     area = np.array([c.area for c in cells])
     cost = np.zeros((len(cells), len(planes)))
     label, filled = [], 0.0
+    edge = shapely.union_all(cells, grid_size=GRID_M).boundary
+    some = points[::len(points) // 5000 + 1]
     index = {p: k for k, p in enumerate(planes)}
     for i, (c, q) in enumerate(zip(cells, inside)):
         p = c.representative_point()
         over = [r for r in roofs if r.shape.contains(p)]
         filled += 0 if over else area[i]
         first = index[max(over, key=lambda r: height(r.plane, (p.x, p.y))).plane] if over else None
-        if len(q) >= GAP_POINTS or (len(q) >= 3 and len(q) / area[i] > 3):
+        strip = c.buffer(-THIN_M / 2).is_empty and c.distance(edge) < GRID_M
+        if strip and first is None:     # between the outline and the footprint: its LiDAR lies on the facade
+            q = q[:0]
+        elif len(q) >= GAP_POINTS or (len(q) >= 3 and len(q) / area[i] > 3):
             cost[i] = np.minimum(misses(planes, q), MISFIT_CAP_M).mean(1) * area[i]
         elif first is not None:
             cost[i] = 0.2 * area[i]     # no LiDAR: keep the outline's roof unless a border says otherwise
             cost[i, first] = 0
+        elif not strip and len(some):   # neither: a roof about as high as the nearest LiDAR
+            z = np.median(some[np.argsort(np.hypot(*(some[:, :2] - [p.x, p.y]).T))[:GAP_POINTS], 2])
+            ends = shapely.get_coordinates(c)
+            cost[i] = 0.1 * area[i] * misses(planes, np.c_[ends, np.full(len(ends), z)]).clip(max=MISFIT_CAP_M).mean(1)
         label.append(int(np.argmin(cost[i])) if first is None or len(q) else first)
     border = neighbours(cells)
 
@@ -381,7 +463,7 @@ def assign(cells, roofs, extra, points, details=False):
     if not details:
         drop_superstructures(cells, label, planes, border, area)
 
-    # Small and thin roof pieces join the neighbour they touch most.
+    # Small and thin roof pieces join the neighbour that fits best, or that they touch most.
     changed = True
     while changed:
         changed, moved = False, set()
@@ -394,8 +476,11 @@ def assign(cells, roofs, extra, points, details=False):
             if not around or moved & {*members, *(j for i in members for j in border[i])}:
                 continue            # a piece next to a change waits for the next round
             shape = shapely.union_all([cells[i] for i in members])
-            if shape.area < SMALL_M2 or shape.buffer(-THIN_M / 2).is_empty:
-                k = max(around, key=around.get)
+            own = cost[members].sum(0)
+            k = min(around, key=lambda k: own[k] - BORDER_COST * around[k])
+            now = own[label[members[0]]]
+            unlike = shape.area < PART_M2 and now > UNLIKE_M * shape.area and own[k] - now < UNLIKE_M / 2 * shape.area
+            if shape.area < SMALL_M2 or unlike or shape.buffer(-THIN_M / 2).is_empty:
                 for i in members:
                     label[i] = k
                 moved.update(members)
@@ -461,8 +546,19 @@ def spread(a, t):
     return np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
 
 
+def tilt(a, t):
+    """How far the corners `a` lie from the planes through a[t[0]], a[t[1]], a[t[2]], in height."""
+    n = np.cross(a[t[1]] - a[t[0]], a[t[2]] - a[t[0]])
+    flat = np.abs(n[:, 2]) < 1e-9
+    slope = n[:, :2] / np.where(flat, 1, n[:, 2])[:, None]
+    away = a[None] - a[t[0]][:, None]
+    miss = np.abs(away[..., 2] + (away[..., :2] * slope[:, None]).sum(2)).max(1)
+    return np.where(flat, np.inf, miss)
+
+
 def well_started(ring):
-    """The ring from the corner whose first three real corners span the widest triangle.
+    """The ring from the corner whose first three real corners give the plane of the roof best,
+    or span the widest triangle where that makes no difference.
 
     Readers often take the plane of a face from its first corners, the benchmark's scorer
     among them; it stops altogether when those are in line.
@@ -476,7 +572,9 @@ def well_started(ring):
     n = len(a)
     skip = np.array([np.roll(real, -k) for k in range(3)])          # ignoring the bends that are none
     plain = np.array([real, (real + 1) % n, (real + 2) % n])
+    miss = tilt(a, skip)
     skip, plain = spread(a, skip), spread(a, plain)
+    skip[miss > max(0.03, miss.min())] = 0
     good = np.flatnonzero(skip >= 0.7 * skip.max())
     start = real[good[np.argmax(plain[good])]]
     return ring[start:] + ring[:start]
@@ -571,6 +669,7 @@ def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=(), details=Fa
     for p, q in edges:
         out[p].add(q)
         into[q].add(p)
+    every = np.array(list(out))
     for v in list(out):
         inner = {n for n in out[v] | into[v]}
         if len(inner) != 2:
@@ -579,6 +678,12 @@ def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=(), details=Fa
         outside = any(None in edges[e] for e in ((a, v), (v, a), (v, c), (c, v)) if e in edges)
         if not straight(a, v, c, GRID_M * 0.75 if outside else JOG_M) or (a, c) in edges or (c, a) in edges:
             continue
+        if not straight(a, v, c, GRID_M * 0.75):        # no other corner may end up on the wrong side of the line
+            swept = LineString([a, v, c, a]).convex_hull.buffer(GRID_M)
+            x0, y0, x1, y1 = swept.bounds
+            near = every[(every[:, 0] > x0) & (every[:, 0] < x1) & (every[:, 1] > y0) & (every[:, 1] < y1)]
+            if shapely.contains_xy(swept, near[:, 0], near[:, 1]).sum() > sum(tuple(w) in (a, v, c) for w in near.tolist()):
+                continue
         for a, c in ((a, c), (c, a)):
             if (a, v) in edges and (v, c) in edges and edges[a, v] == edges[v, c]:
                 edges[a, c] = edges.pop((a, v))
@@ -634,7 +739,7 @@ def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=(), details=Fa
         by_roof[k].append((p, q))
     for k, es in by_roof.items():
         for outer, holes in nest(chain(es)):
-            faces.append(Face("roof", [(*v, top[v, k]) for v in well_started(outer)], [[(*v, top[v, k]) for v in h] for h in holes]))
+            faces.append(Face("roof", well_started([(*v, top[v, k]) for v in outer]), [[(*v, top[v, k]) for v in h] for h in holes]))
     ground = [(q, p) for (p, q), (k, m) in edges.items() if m is None]
     # The floor looks down: chain it the right way up, then reverse.
     for outer, holes in nest(chain([(q, p) for p, q in ground])):
