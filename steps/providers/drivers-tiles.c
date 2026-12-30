@@ -401,6 +401,7 @@ int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefi
                     hits = grown;
                 }
                 hits[n].row = row;
+                hits[n].at = o;
                 memcpy(hits[n].bounds, b, sizeof(b));
                 n++;
             }

@@ -25,6 +25,9 @@ embedder-visible breaking changes.
   `geoportal.saarland.de` (add it to a strict CSP). A street needs its town.
 - **Brandenburg** (`'de-bb'`, part of `'de'`): map, photos and address search from
   `isk.geobasis-bb.de` (add it to a strict CSP). It answers in one to two seconds.
+- **Bavaria** (`'de-by'`, part of `'de'`): map from `wmtsod1.bayernwolke.de`, photos from
+  `geoservices.bayern.de` (add both to a strict CSP). The state has no open address search: the one of
+  Saarland, `geoportal.saarland.de`, knows its addresses. There, whole towns are found too ("Saarbrücken").
 - **United States** (`'us'`): map and photos from `basemap.nationalmap.gov`, address search in the
   list of buildings of `services2.arcgis.com` (add both to a strict CSP). The search needs a house
   number, and a ZIP code or a town. Many places have no address there, California none at all:

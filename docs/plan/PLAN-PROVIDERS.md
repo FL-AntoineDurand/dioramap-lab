@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States and Brandenburg (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg and Bavaria (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia and Brandenburg. The United States are the first country outside Europe.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg and Bavaria. The United States are the first country outside Europe.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -32,7 +32,7 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
@@ -41,6 +41,8 @@ acquisition steps, so a country added here is available to both.
 | `steps/providers/copc-range.c` | partial reads of a remote COPC file |
 | `steps/providers/ept.c` | surveys published as Entwine Point Tiles, and the choice among them |
 | `steps/providers/laz-grid.c` | plain LAZ files on a regular grid of tiles, zipped or not: found by their address, downloaded whole |
+| `steps/providers/shapefile.c` | polygons published as whole zipped shapefiles, one per district |
+| `steps/providers/whole-file.c` | download of a large file over four connections, unpacked and kept in the store |
 | `steps/providers/stac-image.c` | photos from a STAC catalogue, joined where a scene lies on several sheets |
 | `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
@@ -226,7 +228,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P11 | `be-bru` (Brussels: UrbIS buildings, parcels, addresses) | done: three places inspected; roofs at three of six addresses, see below |
 | P12 | United States: `us-3dep-10` to `-19`, Entwine Point Tiles, STAC photos, solar time | done: 15 places inspected, three viewed; roofs of all 23 buildings at eleven addresses |
 | P13 | `de-bb` (Brandenburg), plain LAZ tiles | done: eight places inspected, two viewed; roofs of all 28 buildings at eight addresses |
-| P14 | Next countries, from the archive where possible (§12) | open |
+| P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of 39 of 40 buildings at eight addresses |
+| P15 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -393,6 +396,24 @@ Cottbus, Eberswalde, Brandenburg an der Havel, Frankfurt (Oder), Senftenberg and
   existed: the south-west, the north and parts of the west are missing (Prenzlau, Schwedt, Lübbenau, Bad Belzig).
 - Everything above ground is one class (20), or class 0 for all echoes of a pulse but the last.
 - The years differ between lots (2018 to 2023 in the three files looked at), and the photos are newer.
+
+**Bavaria** is not in the archive either. Its LAZ files are named by their kilometres too, so
+`driver_laz_grid` reads them as in Brandenburg. The building outlines come as one shapefile for each
+of the seven districts: `driver_shapefiles` downloads the one whose outline holds the scene, 66 to 174 MB zipped, keeps it
+unpacked in the store (up to 500 MB) and reads the few polygons it needs. The parcels are only open as a picture.
+The agency has no open address search; the picker asks the one of Saarland, which knows all of Germany.
+
+**Checked in Bavaria** (2026-12-30): Munich, Nuremberg, Würzburg, Regensburg, Passau, Bayreuth, Aschaffenburg,
+the harbour of Lindau, Neuschwanstein, Mittenwald, a farm and the forest on the Czech border. A first scene takes 11 to 98 s,
+mostly the download of the laser file; the next ones in the same square kilometre take 1 to 4 s.
+
+**Known limits in Bavaria**
+
+- A laser file takes 0.1 to 0.9 GB for a square kilometre and stays in the store: size the cache for it.
+- Class 6 holds the points inside the building outlines. Class 20 holds all the rest above ground: trees, cars, walls, new
+  buildings and some towers. It is read as "not sorted" (1), or the roof chain would drop those buildings as trees.
+- One in 20 to 30 requests to the terrain server is refused with HTTP 403, for files that it serves a second later. The driver
+  asks again, twice at most.
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

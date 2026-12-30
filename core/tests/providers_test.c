@@ -56,6 +56,13 @@ static void test_places(void) {
     expect_place(49.4736, 6.3697, "de-sl", "Perl");
     expect_place(49.1886, 6.9003, "fr-ign", "Forbach, next to Saarbruecken");
     expect_place(49.2190, 6.9210, "fr-ign", "Schoeneck, across the street from Saarbruecken");
+    expect_place(48.1386, 11.5736, "de-by", "Munich");
+    expect_place(49.9760, 9.1420, "de-by", "Aschaffenburg");
+    expect_place(50.3135, 11.9128, "de-by", "Hof");
+    expect_place(47.4420, 11.2620, "de-by", "Mittenwald");
+    expect_place(48.4600, 10.0080, NULL, "Dornstadt, west of Bavaria");
+    expect_place(47.8095, 13.0550, NULL, "Salzburg");
+    expect_place(50.4950, 12.1380, "de-sn", "Plauen, next to Bavaria");
     expect_place(59.4372, 24.7453, "ee-maa", "Tallinn");
     expect_place(58.3806, 26.7224, "ee-maa", "Tartu");
     expect_place(57.8050, 23.2450, "ee-maa", "Ruhnu, an island far from the coast");
@@ -122,7 +129,8 @@ static void test_enable(void) {
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
     check(strcmp(names, "France, Netherlands, Germany (Berlin), "
-                        "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), Estonia, "
+                        "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
+                        "Germany (Bavaria), Estonia, "
                         "Belgium (Brussels), "
                         "Belgium (Flanders), United States") == 0,
           names);
@@ -229,6 +237,66 @@ static size_t make_shapefile(uint8_t* out) {
         o += 8 + 36;
     }
     return o;
+}
+
+// The record of a polygon with `n` rings of `len[k]` points each.
+static size_t make_polygon(uint8_t* out, const double* xy, const uint32_t* len, uint32_t n) {
+    uint32_t total = 0;
+    put32(out, 5, false);
+    memset(out + 4, 0, 32);
+    put32(out + 36, n, false);
+    for (uint32_t k = 0; k < n; k++) {
+        put32(out + 44 + 4 * (size_t)k, total, false);
+        total += len[k];
+    }
+    put32(out + 40, total, false);
+    memcpy(out + 44 + 4 * (size_t)n, xy, (size_t)total * 16);
+    return 44 + 4 * (size_t)n + (size_t)total * 16;
+}
+
+static void test_shapefile_polygon(void) {
+    // Two houses, clockwise, then the courtyard of the first one.
+    static const double k_rings[] = {0,  0, 0,  9, 9, 9, 9, 0, 0, 0, 20, 0, 20, 5,
+                                     25, 0, 20, 0, 3, 3, 6, 3, 6, 6, 3,  6, 3,  3};
+    static const uint32_t k_len[] = {5, 4, 5};
+    uint8_t rec[512];
+    size_t len = make_polygon(rec + 8, k_rings, k_len, 3) + 8;
+    json_t* g = shapefile_polygon(rec, len, 8);
+    char* txt = json_dumps(g, JSON_COMPACT | JSON_REAL_PRECISION(12));
+    check(txt && strcmp(txt, "{\"type\":\"MultiPolygon\",\"coordinates\":[[[[0.0,0.0],[0.0,9.0],"
+                             "[9.0,9.0],[9.0,0.0],[0.0,0.0]],[[3.0,3.0],[6.0,3.0],[6.0,6.0],"
+                             "[3.0,6.0],[3.0,3.0]]],[[[20.0,0.0],[20.0,5.0],[25.0,0.0],"
+                             "[20.0,0.0]]]]}") == 0,
+          "the hole goes to the house around it");
+    free(txt);
+    json_decref(g);
+    for (size_t cut = 0; cut < len; cut++)
+        check(!shapefile_polygon(rec, cut, 8), "truncated record");
+    put32(rec + 8 + 44 + 4, 99, false);
+    check(!shapefile_polygon(rec, len, 8), "a ring that starts after the last point");
+
+    len = make_polygon(rec, k_rings, k_len, 1);
+    g = shapefile_polygon(rec, len, 0);
+    check(g && strcmp(json_string_value(json_object_get(g, "type")), "Polygon") == 0, "one ring");
+    json_decref(g);
+    put32(rec, 0, false);
+    check(!shapefile_polygon(rec, len, 0), "null shape");
+}
+
+// Every place of a provider lies in a file of a source published by district.
+static void test_district_files(void) {
+    static const double k_places[][2] = {
+        {48.1386, 11.5736}, {47.5437, 9.6835},  {48.5742, 13.4648},
+        {49.0197, 12.0975}, {49.9450, 11.5790}, {49.4580, 11.0757},
+        {49.9760, 9.1420},  {50.3135, 11.9128}, {47.4420, 11.2620}};
+    const provider_vector_t* src = &provider_de_by.buildings;
+    for (size_t i = 0; i < sizeof(k_places) / sizeof(k_places[0]); i++) {
+        size_t n = 0;
+        for (size_t k = 0; k < src->n_files; k++)
+            n += ring_contains_point(src->files[k].outline, src->files[k].n_outline, k_places[i][1],
+                                     k_places[i][0]);
+        check(n >= 1 && n <= 2, "one district, or two near their border");
+    }
 }
 
 static void test_shapefile(void) {
@@ -354,6 +422,9 @@ static void test_xyz(void) {
     check(xyz_to_grid(a, len, 0, 0, 1, 2, z) == 3, "three points");
     check(z[2] == 10 && z[3] == 20 && z[0] == -3.25f && z[1] == PROVIDER_NO_DATA_M,
           "north row first, the missing cell is a hole");
+    const char* k_unknown = "0.5 0.5 -9999.00\n1.5 0.5 7\n";
+    check(xyz_to_grid(k_unknown, strlen(k_unknown), 0, 0, 1, 2, z) == 2, "both are points");
+    check(z[2] == PROVIDER_NO_DATA_M && z[3] == 7, "-9999 means no height");
     check(xyz_to_grid("<html>\nnope", 11, 0, 0, 1, 2, z) == 0, "not a grid");
     xyz_to_grid(a, len, 0, 0, 1, 2, z);
     free(a);
@@ -512,6 +583,8 @@ int main(void) {
     test_classes();
     test_tile_index();
     test_shapefile();
+    test_shapefile_polygon();
+    test_district_files();
     test_drop_rules();
     test_xyz();
     test_gml();
