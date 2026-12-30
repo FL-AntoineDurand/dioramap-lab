@@ -228,7 +228,7 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P11 | `be-bru` (Brussels: UrbIS buildings, parcels, addresses) | done: three places inspected; roofs at three of six addresses, see below |
 | P12 | United States: `us-3dep-10` to `-19`, Entwine Point Tiles, STAC photos, solar time | done: 15 places inspected, three viewed; roofs of all 23 buildings at eleven addresses |
 | P13 | `de-bb` (Brandenburg), plain LAZ tiles | done: eight places inspected, two viewed; roofs of all 28 buildings at eight addresses |
-| P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of 39 of 40 buildings at eight addresses |
+| P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of 43 of 44 buildings at eight addresses |
 | P15 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
