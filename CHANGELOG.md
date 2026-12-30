@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Small slopes get a plane of their own** (`v7-grow-refit-merge` v15): a flat patch of points counts as a roof when
+  its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
+  On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer
+  hedges and trees become roofs.
 - **New Zealand** (`nz-linz`), almost all of it: the laser surveys of the regional councils, photos of 5 to 40 cm with near
   infrared, the national 1 m terrain, LINZ building outlines and parcels; roofs too. Not in the location picker yet: the official
   background map needs a key.

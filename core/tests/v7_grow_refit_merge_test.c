@@ -781,6 +781,48 @@ static void test_ground_starts_no_roof_side(void) {
     v7_grm_outputs_free(&out);
 }
 
+// A narrow strip of roof beside the large one, 0.45 m by 1.8 m: its points show its
+// slope well enough. With points at many depths under it, it is the top of a hedge.
+enum { STRIP_N = 4 * 13, UNDER_N = 26, STRIP_ALL = LOST_BIG + STRIP_N + UNDER_N };
+
+static int planes_with_strip(bool points_under) {
+    double pts[STRIP_ALL * 3];
+    size_t k = 0;
+    for (int i = 0; i < 40; i++) for (int j = 0; j < 40; j++, k++) {
+        pts[k * 3 + 0] = i * 0.4; pts[k * 3 + 1] = 0.6 * i * 0.4; pts[k * 3 + 2] = j * 0.4;
+    }
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 13; j++, k++) {
+        pts[k * 3 + 0] = 20.0 + i * 0.15; pts[k * 3 + 1] = 5.0 + 0.8 * i * 0.15; pts[k * 3 + 2] = j * 0.15;
+    }
+    for (int i = 0; i < UNDER_N; i++, k++) {
+        const int at = LOST_BIG + i * 2;
+        pts[k * 3 + 0] = pts[at * 3 + 0];
+        pts[k * 3 + 1] = pts[at * 3 + 1] - 1.05 - (i * 7 % UNDER_N) * 0.015;
+        pts[k * 3 + 2] = pts[at * 3 + 2];
+    }
+    const size_t n = points_under ? STRIP_ALL : STRIP_ALL - UNDER_N;
+    uint32_t pool[STRIP_ALL]; fill_identity_indices_u32(pool, STRIP_ALL);
+    float weights[STRIP_ALL]; for (int i = 0; i < STRIP_ALL; i++) weights[i] = 0.16f;
+    kd_tree_t tree; memset(&tree, 0, sizeof(tree));
+    CHECK(kd_build(&tree, pts, n) == 0);
+    uint32_t seed_idx[100];
+    for (int i = 0; i < 100; i++) seed_idx[i] = (uint32_t)((i / 10 + 8) * 40 + i % 10 + 8);
+    const double len = sqrt(1.0 + 0.36);
+    v7_grm_input_seed_t seed = { .normal = { -0.6 / len, 1.0 / len, 0 }, .d = 0,
+                                 .seed_indices = seed_idx, .n_seeds = 100 };
+    v7_grm_params_t p; params_for_tests(&p);
+    p.density = 1.0 / 0.16; p.max_iterations = 40; p.find_lost_sides = true;
+    v7_grm_outputs_t out; v7_grm_outputs_init(&out);
+    CHECK(v7_grm_compute(pts, weights, NULL, n, pool, n, &tree, &seed, 1, &p, &out) == 0);
+    const int planes = (int)out.n_planes;
+    v7_grm_outputs_free(&out);
+    kd_free(&tree);
+    return planes;
+}
+
+static void test_narrow_strip_shows_its_slope(void) { CHECK(planes_with_strip(false) == 2); }
+static void test_roof_has_nothing_under_it(void)    { CHECK(planes_with_strip(true) == 1); }
+
 // ─── main ───────────────────────────────────────────────────────────
 
 int main(void) {
@@ -798,6 +840,8 @@ int main(void) {
     test_tombstoned_records_kept_with_flag();
     test_lost_roof_side_gets_its_own_plane();
     test_ground_starts_no_roof_side();
+    test_narrow_strip_shows_its_slope();
+    test_roof_has_nothing_under_it();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;
