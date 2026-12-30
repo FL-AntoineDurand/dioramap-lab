@@ -649,13 +649,25 @@ static int own_side(const shape_t* s, int roof, double x, double y) {
     return roof;
 }
 
+enum { MAX_NEAR = 64 };
+
 // True in a gap between roof outlines where the laser saw nothing below the
 // roofs: a roof with too few points there is as likely as no roof.
 static bool in_unseen_gap(const shape_t* s, double x, double y) {
     if (!s->lowest) return false;
+    int near[MAX_NEAR], n_near = 0;     // the roofs within reach, or all when there are many
+    for (int r = 0; r < s->n_roofs && n_near <= MAX_NEAR; r++) {
+        const roof_t* f = &s->roofs[r];
+        if (x < f->lo[0] - UNSEEN_REACH_M || x > f->hi[0] + UNSEEN_REACH_M ||
+            y < f->lo[1] - UNSEEN_REACH_M || y > f->hi[1] + UNSEEN_REACH_M) continue;
+        if (n_near < MAX_NEAR) near[n_near] = r;
+        n_near++;
+    }
+    const bool all = n_near > MAX_NEAR;
+    if (all) n_near = s->n_roofs;
     int axes = 0;
     double z = INFINITY;    // the lowest of the roofs around, carried on to this point
-    for (int a = 0; a < 8; a++) {
+    for (int a = 0; a < 8 && axes + 8 - a >= UNSEEN_AXES; a++) {
         const double dx = cos(a * M_PI / 8.0), dy = sin(a * M_PI / 8.0);
         double across = 0.0, low = INFINITY;
         for (int side = -1; side <= 1; side += 2) {
@@ -663,8 +675,10 @@ static bool in_unseen_gap(const shape_t* s, double x, double y) {
             double t = 0.0;
             while (hit == NOTHING && across + t < UNSEEN_REACH_M) {
                 t += 0.2;
-                for (int r = 0; r < s->n_roofs && hit == NOTHING; r++)
+                for (int k = 0; k < n_near && hit == NOTHING; k++) {
+                    const int r = all ? k : near[k];
                     if (covers(&s->roofs[r], x + side * t * dx, y + side * t * dy)) hit = r;
+                }
             }
             across += t;
             if (hit == NOTHING) break;
@@ -725,17 +739,15 @@ static void vote_at(const shape_t* s, double x, double y, double weight, const v
     v->body[top == NOTHING ? s->n_roofs : top] += weight;
 }
 
-static int label_cells(shape_t* s) {
-    const int nr = s->n_roofs;
-    s->label = (int*)safe_malloc_array((size_t)s->cells.n_cells, sizeof(int));
-    s->over = (uint8_t*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr + 1, 1);
-    s->body = (double*)safe_calloc_array((size_t)s->cells.n_cells * ((size_t)nr + 1), sizeof(double));
-    s->eave = (double*)safe_calloc_array((size_t)s->cells.n_cells * (size_t)nr + 1, sizeof(double));
-    s->unseen = (double*)safe_calloc_array((size_t)s->cells.n_cells, sizeof(double));
-    if (!s->label || !s->over || !s->body || !s->eave || !s->unseen) return -1;
-    for (int ci = 0; ci < s->cells.n_cells; ci++) {
+enum { PART_CELLS = 64 };
+
+// Votes and label of the cells of one part. Cells do not depend on each other.
+static void label_part(void* arg, size_t part) {
+    shape_t* s = (shape_t*)arg;
+    const int nr = s->n_roofs, from = (int)part * PART_CELLS, end = from + PART_CELLS;
+    const double *X = s->cells.x, *Y = s->cells.y;
+    for (int ci = from; ci < end && ci < s->cells.n_cells; ci++) {
         const v7_pc_cell_t* c = &s->cells.cells[ci];
-        const double *X = s->cells.x, *Y = s->cells.y;
         const vote_t vote = {s->body + (size_t)ci * ((size_t)nr + 1), s->eave + (size_t)ci * (size_t)nr, &s->unseen[ci]};
         // Fan of triangles, each split into m² equal ones with a sample in the middle.
         for (int k = 1; k + 1 < c->n; k++) {
@@ -756,6 +768,17 @@ static int label_cells(shape_t* s) {
             if (vote.body[r] > vote.body[best]) best = r;
         s->label[ci] = best == nr ? NOTHING : best;
     }
+}
+
+static int label_cells(shape_t* s, thread_pool_t* pool) {
+    const size_t nr = (size_t)s->n_roofs, n = (size_t)s->cells.n_cells;
+    s->label = (int*)safe_malloc_array(n, sizeof(int));
+    s->over = (uint8_t*)safe_calloc_array(n * nr + 1, 1);
+    s->body = (double*)safe_calloc_array(n * (nr + 1), sizeof(double));
+    s->eave = (double*)safe_calloc_array(n * nr + 1, sizeof(double));
+    s->unseen = (double*)safe_calloc_array(n, sizeof(double));
+    if (!s->label || !s->over || !s->body || !s->eave || !s->unseen) return -1;
+    pool_parallel_for(pool, (n + PART_CELLS - 1) / PART_CELLS, label_part, s);
     return 0;
 }
 
@@ -2633,13 +2656,14 @@ void v7_cs_outputs_free(v7_cs_outputs_t* o) {
 int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
                   const double* points, const int* planes_of, size_t n_points, v7_cs_outputs_t* out) {
-    return v7_cs_compute_round(planes, n_planes, polygons, n_polygons, points, planes_of, n_points, NULL, 0, out);
+    return v7_cs_compute_round(planes, n_planes, polygons, n_polygons, points, planes_of, n_points, NULL, 0, NULL, out);
 }
 
 int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
                         const v7_cs_polygon_t* polygons, size_t n_polygons,
                         const double* points, const int* planes_of, size_t n_points,
-                        const v7_rp_part_t* parts, size_t n_parts, v7_cs_outputs_t* out) {
+                        const v7_rp_part_t* parts, size_t n_parts,
+                        thread_pool_t* pool, v7_cs_outputs_t* out) {
     if (!out) return -1;
     memset(out, 0, sizeof(*out));
     if (!planes || !n_planes || !polygons) n_polygons = 0;
@@ -2695,7 +2719,7 @@ int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
     for (int k = 0; k < 2; k++)
         if (add_line(&s, k == 0, k == 1, lo[k]) != 0 || add_line(&s, k == 0, k == 1, hi[k]) != 0) goto done;
     if (find_meetings(&s) != 0) goto done;
-    if (label_cells(&s) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
+    if (label_cells(&s, pool) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
     before = (int*)safe_malloc_array((size_t)s.cells.n_cells, sizeof(int));
     if (!before) goto done;
     memcpy(before, s.label, (size_t)s.cells.n_cells * sizeof(int));
