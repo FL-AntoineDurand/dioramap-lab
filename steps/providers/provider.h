@@ -37,6 +37,17 @@ typedef struct provider_location provider_location_t;
 // and owned by the caller.
 // ---------------------------------------------------------------------------
 
+// One survey published as sheets of the agency's own grid, each a large file that
+// can be read in pieces (cog.h).
+typedef struct provider_survey {
+    const char* url;  // folder of the sheets, with the slash at its end
+    int scale;        // of the grid, for agencies that cut it at several scales
+    double bounds[4]; // of all the sheets, scene CRS
+} provider_survey_t;
+// The sheet of a survey that holds the point (x, y): its address and its bounds.
+typedef bool (*provider_sheet_fn)(const provider_survey_t* survey, double x, double y, char* url,
+                                  size_t url_len, double bounds[4]);
+
 // Aerial photograph as a north-up JPEG covering the bbox. The infrared source
 // must be colour-infrared, with near infrared in the red channel, or stand in
 // for one (driver_greenness).
@@ -61,6 +72,11 @@ typedef struct provider_image {
     double tile_m;
     double cell_m;
     int first_year;
+    // Surveys, the preferred one first (driver_cog_photos). `layer` lists the
+    // bands of the files to use, "4,1,2".
+    const provider_survey_t* surveys;
+    size_t n_surveys;
+    provider_sheet_fn sheet;
 } provider_image_t;
 
 // Bare-earth terrain heights: size_px × size_px float32 cells, north row
@@ -81,6 +97,10 @@ typedef struct provider_elevation {
     // Survey classes that lie on the terrain, before the class map; ends with 0
     // (driver_lidar_ground).
     uint8_t ground[4];
+    // As for provider_image_t (driver_cog_terrain).
+    const provider_survey_t* surveys;
+    size_t n_surveys;
+    provider_sheet_fn sheet;
 } provider_elevation_t;
 
 // Leave out the features whose `property` is `value`.
@@ -116,6 +136,7 @@ typedef struct provider_vector {
 typedef struct provider_tile_index {
     const char* edition; // "AHN6"
     const char* url;     // GeoJSON or shapefile, tile outlines in the scene CRS
+    double bounds[4];    // of all its tiles, scene CRS; all 0 when not known
 } provider_tile_index_t;
 
 // COPC tiles covering a bbox. The driver returns `n` JSON objects (malloc'ed
@@ -252,6 +273,7 @@ extern const provider_t provider_ch_swisstopo;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
+extern const provider_t provider_nz_linz;
 extern const provider_t provider_us_3dep_10; // UTM zone
 extern const provider_t provider_us_3dep_11;
 extern const provider_t provider_us_3dep_12;

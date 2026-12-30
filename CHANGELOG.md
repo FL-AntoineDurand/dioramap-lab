@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **New Zealand** (`nz-linz`), almost all of it: the laser surveys of the regional councils, photos of 5 to 40 cm with near
+  infrared, the national 1 m terrain, LINZ building outlines and parcels; roofs too. Not in the location picker yet: the official
+  background map needs a key.
+- New shared reader for very large GeoTIFF files that can be read in pieces (`cog.c`): it downloads the parts that show the
+  scene, a few MB, instead of files of 170 MB to several GB.
+- The search for the sun of the photos looks at the summer of the southern hemisphere there (`find-best-sun-time` v2). Results
+  north of the equator are the same.
 - **Roofs go on over places where the laser saw nothing** (`v7-roof-outlines` v2): small wings that lost most of
   their points kept only the part with points, or no roof at all. A roof now ends where the laser saw something
   else, not where its points stop. The shadow of a wall does not count as such a place. On new synthetic houses with

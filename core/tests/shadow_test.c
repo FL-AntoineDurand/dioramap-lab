@@ -682,7 +682,8 @@ static void free_b8b_globals(void) {
     free(g_fitted_mask_bytes); g_fitted_mask_bytes = NULL;
 }
 
-static void test_find_best_sun_time_recovery(void) {
+// Puts the sun of a known time of 2024 (UTC) over (lat, lon), and has it found.
+static void recover_sun_time(double lat, double lon, int t_mo, int t_d, int t_h, int t_mi) {
     register_fbst_test_steps();
 
     const uint32_t cols = 60, rows = 60;
@@ -706,10 +707,9 @@ static void test_find_best_sun_time_recovery(void) {
     float* maxZ = raster_channel_ptr(g_lidar_bytes, cols, rows, LIDAR_RC_MAX_Z);
     memcpy(maxZ, maxZ_ref, (size_t)cols * rows * sizeof(float));
 
-    // Truth: June 15 14:30 UTC at Paris.
-    const int t_y = 2024, t_mo = 6, t_d = 15, t_h = 14, t_mi = 30;
+    const int t_y = 2024;
     double u = sun_unix_from_utc(t_y, t_mo, t_d, t_h, t_mi);
-    sun_position_t sp = sun_position_at(u, 48.8566, 2.3522);
+    sun_position_t sp = sun_position_at(u, lat, lon);
     double truth_dir[3];
     sun_dir_l93(sp, truth_dir);
 
@@ -728,7 +728,9 @@ static void test_find_best_sun_time_recovery(void) {
 
     g_orgb_bytes = raster_alloc(cols, rows, ORGB__COUNT);
     g_orgb_len = raster_total_bytes(cols, rows, ORGB__COUNT);
-    g_canon_loc = strdup("{\"lat\":48.8566,\"lon\":2.3522}");
+    char place[64];
+    snprintf(place, sizeof(place), "{\"lat\":%.4f,\"lon\":%.4f}", lat, lon);
+    g_canon_loc = strdup(place);
 
     char root[256];
     make_tmpdir(root, sizeof(root));
@@ -798,6 +800,12 @@ static void test_find_best_sun_time_recovery(void) {
     rm_rf(root);
     free(maxZ_ref);
     free_b8b_globals();
+}
+
+static void test_find_best_sun_time_recovery(void) {
+    recover_sun_time(48.8566, 2.3522, 6, 15, 14, 30); // Paris
+    // Wellington, in the middle of the southern summer and of the day.
+    recover_sun_time(-41.2865, 174.7762, 1, 10, 1, 40);
 }
 
 // ----------------------------------------------------------------------------

@@ -60,6 +60,7 @@ More places, by country: [docs/gallery](docs/gallery/README.md).
 | [Switzerland](docs/gallery/switzerland.md) | all, with Liechtenstein | swissSURFACE3D |
 | [Estonia](docs/gallery/estonia.md) | all | Maa- ja Ruumiamet |
 | [United States](docs/gallery/united-states.md) | where a 3DEP survey is published, without Alaska and Hawaii | USGS 3DEP |
+| [New Zealand](docs/gallery/new-zealand.md) | almost all, where a survey is published | surveys of the regional councils |
 
 The country is chosen from the location. Each country, or region, is one descriptor behind a common
 [provider layer](docs/plan/PLAN-PROVIDERS.md), so scenes and building models work the same everywhere.

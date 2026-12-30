@@ -3,17 +3,23 @@
 // Country providers: choice by place, enabled set, scene location, tile
 // index selection, terrain rasters. No network.
 
+#define _POSIX_C_SOURCE 200809L
+
 #include <jansson.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <tiffio.h>
+#include <unistd.h>
 #include <zlib.h>
 
 #include "v3/coords.h"
 #include "v3/lazperf.h"
 
+#include "cog.h"
 #include "drivers.h"
 #include "ept.h"
 #include "gml.h"
@@ -104,6 +110,13 @@ static void test_places(void) {
     expect_place(32.5149, -117.0382, NULL, "Tijuana");
     expect_place(49.2827, -123.1207, NULL, "Vancouver");
     expect_place(43.6532, -79.3832, NULL, "Toronto");
+    expect_place(-36.8485, 174.7633, "nz-linz", "Auckland");
+    expect_place(-41.2865, 174.7762, "nz-linz", "Wellington");
+    expect_place(-34.4270, 172.6810, "nz-linz", "Cape Reinga");
+    expect_place(-37.6890, 178.5480, "nz-linz", "East Cape");
+    expect_place(-46.9000, 168.1300, "nz-linz", "Oban, Stewart Island");
+    expect_place(-45.4160, 166.8000, "nz-linz", "Doubtful Sound");
+    expect_place(-33.8688, 151.2093, NULL, "Sydney");
     expect_place(61.2181, -149.9003, NULL, "Anchorage, left out");
 }
 
@@ -147,7 +160,7 @@ static void test_enable(void) {
                         "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
                         "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                         "Belgium (Brussels), "
-                        "Belgium (Flanders), Switzerland, United States") == 0,
+                        "Belgium (Flanders), Switzerland, United States, New Zealand") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
@@ -693,6 +706,245 @@ static void test_geotiff(void) {
     check(!geotiff_decode_f32((const uint8_t*)"<xml/>", 6, 3, 2, err, sizeof(err)), "XML");
 }
 
+// ---------------------------------------------------------------------------
+// Tiled GeoTIFF files read in pieces
+// ---------------------------------------------------------------------------
+
+typedef struct file_bytes {
+    uint8_t* bytes;
+    size_t len;
+    size_t asked; // bytes read so far
+    bool broken;  // answers nothing any more
+    pthread_mutex_t lock;
+} file_bytes_t;
+
+static int read_file_bytes(void* user, uint64_t at, size_t len, uint8_t* to) {
+    file_bytes_t* f = user;
+    pthread_mutex_lock(&f->lock);
+    const bool ok = !f->broken && at + len <= f->len;
+    f->asked += len;
+    pthread_mutex_unlock(&f->lock);
+    if (ok)
+        memcpy(to, f->bytes + at, len);
+    return ok ? 0 : -1;
+}
+
+// Four bands, the last one alpha, or float32 heights. The value of a cell tells its
+// place, in cells of the full picture, whose north-west corner is (1000, 2000).
+// A smaller copy of the picture follows it. Cells are 0.5 m wide.
+static file_bytes_t make_cog(int side, bool heights) {
+    enum { TILE = 64 };
+    static const TIFFFieldInfo k_geo[] = {
+        {33550, -1, -1, TIFF_DOUBLE, FIELD_CUSTOM, true, true, (char*)"ModelPixelScale"},
+        {33922, -1, -1, TIFF_DOUBLE, FIELD_CUSTOM, true, true, (char*)"ModelTiepoint"},
+    };
+    char path[] = "/tmp/dioramap-cog-XXXXXX";
+    const int fd = mkstemp(path);
+    check(fd >= 0, "temporary file");
+    close(fd);
+    TIFF* tif = TIFFOpen(path, "w");
+    check(tif != NULL, "open for writing");
+    TIFFMergeFieldInfo(tif, k_geo, 2);
+    const int bands = heights ? 1 : 4;
+    for (int step = 1; step <= 2; step++) {
+        TIFFSetField(tif, TIFFTAG_SUBFILETYPE, step == 1 ? 0 : FILETYPE_REDUCEDIMAGE);
+        TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, side / step);
+        TIFFSetField(tif, TIFFTAG_IMAGELENGTH, side / step);
+        TIFFSetField(tif, TIFFTAG_TILEWIDTH, TILE);
+        TIFFSetField(tif, TIFFTAG_TILELENGTH, TILE);
+        TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, bands);
+        TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, heights ? 32 : 8);
+        TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, heights ? SAMPLEFORMAT_IEEEFP : SAMPLEFORMAT_UINT);
+        TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+        TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
+        TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, heights ? PHOTOMETRIC_MINISBLACK : PHOTOMETRIC_RGB);
+        const uint16_t alpha = EXTRASAMPLE_UNASSALPHA;
+        if (!heights)
+            TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, &alpha);
+        const double cell[3] = {0.5, 0.5, 0}, tie[6] = {0, 0, 0, 1000, 2000, 0};
+        if (step == 1) {
+            TIFFSetField(tif, 33550, 3, cell);
+            TIFFSetField(tif, 33922, 6, tie);
+        }
+        for (int ty = 0; ty * TILE < side / step; ty++)
+            for (int tx = 0; tx * TILE < side / step; tx++) {
+                uint8_t px[TILE * TILE * 4];
+                for (int i = 0; i < TILE * TILE; i++) {
+                    const int col = (tx * TILE + i % TILE) * step;
+                    const int row = (ty * TILE + i / TILE) * step;
+                    const float z = row == 0 ? -9999.0f : (float)(col + 1000 * row);
+                    const uint8_t rgba[4] = {(uint8_t)col, (uint8_t)row, (uint8_t)step,
+                                             col < 32 ? 0 : 255};
+                    if (heights)
+                        memcpy(px + 4 * i, &z, 4);
+                    else
+                        memcpy(px + 4 * i, rgba, 4);
+                }
+                check(TIFFWriteEncodedTile(
+                          tif,
+                          TIFFComputeTile(tif, (uint32_t)(tx * TILE), (uint32_t)(ty * TILE), 0, 0),
+                          px, sizeof(px)) > 0,
+                      "write a tile");
+            }
+        check(TIFFWriteDirectory(tif) == 1, "write a picture");
+    }
+    TIFFClose(tif);
+    FILE* in = fopen(path, "rb");
+    file_bytes_t f = {0};
+    pthread_mutex_init(&f.lock, NULL);
+    fseek(in, 0, SEEK_END);
+    f.len = (size_t)ftell(in);
+    rewind(in);
+    f.bytes = malloc(f.len);
+    check(f.bytes && fread(f.bytes, 1, f.len, in) == f.len, "read back");
+    fclose(in);
+    unlink(path);
+    return f;
+}
+
+static void test_cog(void) {
+    char err[160];
+    cog_window_t w;
+    file_bytes_t f = make_cog(256, false);
+    // Cells 100 to 140 east, 60 to 80 south.
+    const double box[4] = {1050, 1960, 1070, 1970};
+    check(cog_decode_window(read_file_bytes, &f, f.len, box, 0.5, &w, err, sizeof(err)) == COG_OK,
+          err);
+    check(w.u8 && !w.f32 && w.bands == 4 && w.has_alpha && w.cell_m == 0.5, "kind of window");
+    check(w.x0 <= 1050 && w.x0 + w.w * 0.5 >= 1070 && w.y0 >= 1970 && w.y0 - w.h * 0.5 <= 1960,
+          "covers the box");
+    const int pick[3] = {2, 0, 1};
+    uint8_t px[3];
+    check(cog_sample_u8(&w, 1000 + 120.5 * 0.5, 2000 - 70.5 * 0.5, pick, 3, px) && px[0] == 1 &&
+              px[1] == 120 && px[2] == 70,
+          "the centre of a cell, bands in the order asked");
+    check(cog_sample_u8(&w, 1000 + 121 * 0.5, 2000 - 70.5 * 0.5, pick, 3, px) && px[1] == 121,
+          "between two cells");
+    check(!cog_sample_u8(&w, 900, 1965, pick, 3, px), "outside the window");
+    cog_window_free(&w);
+    check(cog_decode_window(read_file_bytes, &f, f.len, box, 1.2, &w, err, sizeof(err)) == COG_OK &&
+              w.cell_m == 1 && cog_sample_u8(&w, 1000 + 120.5, 2000 - 35.5, pick, 3, px) == false &&
+              cog_sample_u8(&w, 1000 + 60.5, 2000 - 35.5, pick, 3, px) && px[0] == 2 &&
+              px[1] == 120 && px[2] == 70,
+          "the smaller copy");
+    cog_window_free(&w);
+    // Cells without a picture, and the edge beside them.
+    const double west[4] = {990, 1960, 1020, 1970};
+    check(cog_decode_window(read_file_bytes, &f, f.len, west, 0.5, &w, err, sizeof(err)) == COG_OK,
+          err);
+    check(!cog_sample_u8(&w, 1010, 1965, pick, 3, px), "alpha says that nothing is there");
+    check(cog_sample_u8(&w, 1000 + 32.1 * 0.5, 1965, pick, 3, px) && px[1] == 32,
+          "empty cells do not bleed");
+    cog_window_free(&w);
+    const double away[4] = {5000, 1960, 5010, 1970};
+    check(cog_decode_window(read_file_bytes, &f, f.len, away, 0.5, &w, err, sizeof(err)) ==
+              COG_OUTSIDE,
+          "elsewhere");
+    f.broken = true;
+    check(cog_decode_window(read_file_bytes, &f, f.len, box, 0.5, &w, err, sizeof(err)) == COG_HTTP,
+          "a failed download is not a bad file");
+    f.broken = false;
+    // Any damage ends in an error or in pixels, never in a crash.
+    for (size_t cut = 0; cut < f.len; cut += 97) {
+        if (cog_decode_window(read_file_bytes, &f, cut, box, 0.5, &w, err, sizeof(err)) == COG_OK)
+            cog_window_free(&w);
+        const uint8_t old = f.bytes[cut];
+        f.bytes[cut] = (uint8_t)(old ^ 0x5a);
+        if (cog_decode_window(read_file_bytes, &f, f.len, box, 0.5, &w, err, sizeof(err)) == COG_OK)
+            cog_window_free(&w);
+        f.bytes[cut] = old;
+    }
+    free(f.bytes);
+
+    f = make_cog(256, true);
+    const double north[4] = {1050, 1990, 1070, 2010};
+    check(cog_decode_window(read_file_bytes, &f, f.len, north, 0.5, &w, err, sizeof(err)) ==
+                  COG_OK &&
+              w.f32 && !w.u8,
+          err);
+    check(fabsf(cog_sample_f32(&w, 1000 + 120.5 * 0.5, 2000 - 5.5 * 0.5) - 5120) < 0.1f, "height");
+    check(fabsf(cog_sample_f32(&w, 1000 + 120.5 * 0.5, 2000 - 1.1 * 0.5) - 1120) < 0.1f,
+          "no-data does not bleed");
+    check(cog_sample_f32(&w, 1060, 2005) == PROVIDER_NO_DATA_M, "north of the file");
+    cog_window_free(&w);
+    free(f.bytes);
+}
+
+// ---------------------------------------------------------------------------
+// Tables of files of OpenTopography
+// ---------------------------------------------------------------------------
+
+typedef struct seen_files {
+    int n;
+    char last[64];
+    double bounds[4];
+} seen_files_t;
+
+static int see_file(void* user, const double bounds[4], const char* url) {
+    seen_files_t* s = user;
+    s->n++;
+    snprintf(s->last, sizeof(s->last), "%s", url);
+    memcpy(s->bounds, bounds, sizeof(s->bounds));
+    return 0;
+}
+
+static void test_opentopo_table(void) {
+    // Five fields: four numbers of 8 characters, and an address of 12.
+    enum { N_FIELDS = 5, HEAD = 32 + 32 * N_FIELDS + 1, ROW = 1 + 4 * 8 + 12 };
+    static const char* const names[N_FIELDS] = {"MinX", "MinY", "MaxX", "MaxY", "URL"};
+    static const char k_rows[3][ROW + 1] = {
+        "      0.0     0.0    10.0    10.0http://a.laz",
+        "     10.0     0.0    20.0    10.0http://b.laz",
+        "                                 http://c.laz",
+    };
+    uint8_t dbf[HEAD + 3 * ROW] = {3};
+    dbf[4] = 3;
+    dbf[8] = HEAD;
+    dbf[10] = ROW;
+    for (int i = 0; i < N_FIELDS; i++) {
+        memcpy(dbf + 32 + 32 * i, names[i], strlen(names[i]));
+        dbf[32 + 32 * i + 16] = i < 4 ? 8 : 12;
+    }
+    dbf[HEAD - 1] = 0x0d;
+    for (int i = 0; i < 3; i++)
+        memcpy(dbf + HEAD + i * ROW, k_rows[i], ROW);
+    const double box[4] = {12, 2, 14, 4}, both[4] = {8, 2, 14, 4}, away[4] = {50, 2, 60, 4};
+    seen_files_t s = {0};
+    check(dbf_files_in(dbf, sizeof(dbf), "URL", box, see_file, &s) == 0 && s.n == 1 &&
+              strcmp(s.last, "http://b.laz") == 0 && s.bounds[2] == 20,
+          "the file under the box");
+    s.n = 0;
+    check(dbf_files_in(dbf, sizeof(dbf), "URL", both, see_file, &s) == 0 && s.n == 2, "two files");
+    s.n = 0;
+    check(dbf_files_in(dbf, sizeof(dbf), "URL", away, see_file, &s) == 0 && s.n == 0, "no file");
+    check(dbf_files_in(dbf, sizeof(dbf), "Path", box, see_file, &s) == -1, "no such field");
+    check(dbf_files_in(dbf, sizeof(dbf) - 1, "URL", box, see_file, &s) == -1, "cut short");
+}
+
+static void test_nz_grid(void) {
+    const provider_t* p = provider_by_id("nz-linz");
+    const provider_survey_t s = {.url = "x/", .scale = 1000};
+    const provider_survey_t coarse = {.url = "x/", .scale = 5000};
+    char url[64];
+    double b[4];
+    // The centre of Auckland, in a file of 2024.
+    check(p->ortho_rgb.sheet(&s, 1757209, 5920483, url, sizeof(url), b) &&
+              strcmp(url, "x/BA32_1000_3603.tiff") == 0,
+          "sheet of Auckland");
+    check(b[0] == 1756960 && b[1] == 5920080 && b[2] == 1757440 && b[3] == 5920800, "its bounds");
+    check(p->ortho_rgb.sheet(&coarse, 1757209, 5920483, url, sizeof(url), b) &&
+              strcmp(url, "x/BA32_5000_0801.tiff") == 0,
+          "at another scale");
+    check(p->ortho_rgb.sheet(&s, 1756000, 5910000, url, sizeof(url), b) &&
+              strcmp(url, "x/BA32_1000_5001.tiff") == 0,
+          "the south edge of a sheet belongs to it");
+    check(p->terrain.sheet(&s, 1406262, 4916899, url, sizeof(url), b) &&
+              strcmp(url, "x/CE17.tiff") == 0,
+          "Dunedin: no row I nor O");
+    check(!p->terrain.sheet(&s, 1406262, 9916899, url, sizeof(url), b), "off the grid");
+    check(!p->ortho_rgb.sheet(&s, 1757209, 5920483, url, 10, b), "address too long");
+}
+
 static void test_ept(void) {
     check(ept_survey_year("CO_DRCOG_2_2020") == 2020, "year at the end");
     check(ept_survey_year("CA_SanFrancisco_1_B23") == 2023, "block of a year");
@@ -829,6 +1081,9 @@ int main(void) {
     test_ept();
     test_jpeg();
     test_jp2();
+    test_cog();
+    test_opentopo_table();
+    test_nz_grid();
     test_shapefile_cut();
     test_stac_sheets();
     test_greenness();
