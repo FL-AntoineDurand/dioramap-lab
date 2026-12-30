@@ -5,8 +5,8 @@
 // Writes: scene-origin (JSON: {x, y, z} in L93 metres; z is midZ from elevation)
 //
 // The L93 center comes directly from canonical-location (no recomputation);
-// the Z component is (min+max)/2 over the elevation Float32 grid, with NODATA
-// sentinel (-99999) ignored. The elevation artifact is the raw BIL bytes —
+// the Z component is (min+max)/2 over the elevation Float32 grid, with cells
+// without data ignored. The elevation artifact is the raw BIL bytes —
 // just a flat Float32 row-major grid — so we scan it directly as floats.
 
 #include <jansson.h>
@@ -21,12 +21,14 @@
 #include "v3/store.h"
 
 #include "coord-steps.h"
+#include "elevation.h"
 
-static int scan_bil_minmax(const float* data, size_t n, float* out_min, float* out_max) {
+static int scan_bil_minmax(const float* data, size_t cols, size_t rows, float* out_min,
+                           float* out_max) {
     float mn = INFINITY, mx = -INFINITY;
-    for (size_t i = 0; i < n; i++) {
+    for (size_t i = 0; i < cols * rows; i++) {
         float v = data[i];
-        if (v == -99999.0f)
+        if (!elevation_is_known(data, cols, rows, i % cols, i / cols))
             continue;
         if (v < mn)
             mn = v;
@@ -54,8 +56,13 @@ static int exec_fn(step_context_t* ctx) {
     if (!elev_bytes || elev_len < 12 + sizeof(float))
         return step_fail(ctx, V3_ERR_INTERNAL, "elevation raster missing or too short (%zu bytes)",
                          elev_bytes ? elev_len : (size_t)0);
+    uint32_t size[2];
+    memcpy(size, elev_bytes, sizeof(size));
     elev_bytes += 12;
     elev_len -= 12;
+    if ((uint64_t)size[0] * size[1] * sizeof(float) != elev_len)
+        return step_fail(ctx, V3_ERR_INTERNAL, "elevation raster of %u x %u cells has %zu bytes",
+                         size[0], size[1], elev_len);
 
     json_error_t je;
     json_t* loc = json_loadb(loc_bytes, loc_len, 0, &je);
@@ -67,10 +74,10 @@ static int exec_fn(step_context_t* ctx) {
 
     size_t n_floats = elev_len / sizeof(float);
     float minZ, maxZ;
-    if (scan_bil_minmax((const float*)elev_bytes, n_floats, &minZ, &maxZ) != 0)
+    if (scan_bil_minmax((const float*)elev_bytes, size[0], size[1], &minZ, &maxZ) != 0)
         return step_fail(ctx, V3_ERR_NO_DATA,
                          "IGN elevation (RGE ALTI) has no valid height at this place: every cell "
-                         "of the %zu-cell grid is no-data (sea, or outside coverage)", n_floats - 3);
+                         "of the %zu-cell grid is no-data (sea, or outside coverage)", n_floats);
 
     double midZ = (minZ + maxZ) / 2.0;
     char buf[256];
@@ -96,7 +103,8 @@ const step_def_t compute_scene_origin_def = {
     .name = "compute-scene-origin",
     // v2: skip the 12-byte raster header that fetch-elevation v2 now
     // emits before the BIL F32 grid.
-    .version = 2,
+    // v3: skip no-data blended with heights, at the shore.
+    .version = 3,
     .reads = reads_arr,
     .n_reads = 2,
     .writes = writes_arr,

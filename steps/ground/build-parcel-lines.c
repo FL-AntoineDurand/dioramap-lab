@@ -39,6 +39,7 @@
 #include "v3/artifact.h"
 #include "v3/step.h"
 
+#include "../coords/elevation.h"
 #include "../registration/raster_format.h"
 #include "ground-steps.h"
 
@@ -179,6 +180,11 @@ static float sample_elevation(const float* grid, uint32_t side, const double bbo
     float b = grid[r0 * side + c1];
     float c_ = grid[r1 * side + c0];
     float d = grid[r1 * side + c1];
+    if (!elevation_is_known(grid, side, side, (size_t)c0, (size_t)r0) ||
+        !elevation_is_known(grid, side, side, (size_t)c1, (size_t)r0) ||
+        !elevation_is_known(grid, side, side, (size_t)c0, (size_t)r1) ||
+        !elevation_is_known(grid, side, side, (size_t)c1, (size_t)r1))
+        return fallback_min;
     return (float)((1 - wc) * (1 - wr) * a + wc * (1 - wr) * b +
                    (1 - wc) * wr * c_ + wc * wr * d);
 }
@@ -362,7 +368,9 @@ static int exec_fn(step_context_t* ctx) {
     if ((size_t)elev_side * elev_side != elev_n) return -1;
     float elev_min = INFINITY;
     for (size_t i = 0; i < elev_n; i++) {
-        if (elev_grid[i] < elev_min) elev_min = elev_grid[i];
+        if (elev_grid[i] < elev_min &&
+            elevation_is_known(elev_grid, elev_side, elev_side, i % elev_side, i / elev_side))
+            elev_min = elev_grid[i];
     }
     if (!isfinite(elev_min)) elev_min = 0.0f;
 
@@ -439,7 +447,8 @@ const step_def_t build_parcel_lines_def = {
     // the version bump so cached v1 entries don't get served as v2.
     // v3: read past the 12-byte raster header that fetch-elevation v2
     // now emits before the BIL F32 grid.
-    .version = 3,
+    // v4: skip no-data blended with heights, at the shore.
+    .version = 4,
     .reads = reads_arr,
     .n_reads = 6,
     .writes = writes_arr,
