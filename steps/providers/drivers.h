@@ -15,6 +15,12 @@ int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_ima
                     const double bbox[4], int size_px, const char* layer, uint8_t** out,
                     size_t* out_len);
 
+// STAC API with a TiTiler service (Planetary Computer): `url` is the root of
+// both, `layer` lists the three bands to use. Takes the newest photographs.
+int driver_stac_image(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                      size_t* out_len);
+
 // WMS 1.3.0 GetMap, image/x-bil;bits=32 (raw float32). Values are passed
 // through untouched unless the source asks for hole filling.
 int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
@@ -53,6 +59,10 @@ int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vect
 int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                         const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
 
+// ArcGIS feature service: `url` is the layer, `layer` the fields to return.
+int driver_arcgis_features(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                           const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
+
 // LiDAR tile index served by a WFS, one feature per tile.
 int driver_wfs_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                           const provider_location_t* loc, char*** items, size_t* n);
@@ -71,6 +81,12 @@ bool vector_is_dropped(const provider_vector_t* src, json_t* feature);
 // choice between generations as above. `file_property` is "fname".
 int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
+
+// Surveys published as Entwine Point Tiles (ept.h). `url` lists them as GeoJSON,
+// with the outline, the name and the address of each. Takes the newest that
+// covers the most of the scene and has points there.
+int driver_ept_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                     const provider_location_t* loc, char*** items, size_t* n);
 
 // Polygons of a shapefile whose bounds touch the bbox, in file order. `*hits`
 // is malloc'ed. Returns -1 when the bytes are not a polygon shapefile.

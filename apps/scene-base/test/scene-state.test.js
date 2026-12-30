@@ -197,6 +197,21 @@ console.log('\n[test] sun.setFromSunDirection sanity');
   check('sun event fired', sunEvt !== null);
   checkEq('sun state.dir', sunEvt?.dir, { dx: 0.5, dy: 0.0, dz: 0.866 });
 
+  // Paris: the sliders show UTC, as before.
+  const t = { year: 2024, month: 6, day: 15, hour: 14, minute: 30 };
+  s.sun.setFromClock(t);
+  checkEq('European clock is UTC', s.sun.state.date, t);
+  checkEq('and back', sunEvt?.clock, t);
+
+  const la = createSceneState({ sun: null }, { lat: 34.05, lon: -118.25 });
+  la.sun.setFromClock({ year: 2024, month: 6, day: 30, hour: 18, minute: 10 });
+  checkEq('Los Angeles evening is past midnight UTC', la.sun.state.date,
+    { year: 2024, month: 7, day: 1, hour: 2, minute: 10 });
+  check('sun low in the west', la.sun.state.dir.dx < -0.8 && la.sun.state.dir.dz > 0);
+  la.sun.setFromDate({ year: 2024, month: 6, day: 15, hour: 20, minute: 0 });
+  checkEq('UTC input shows on the local clock', la.sun.state.clock,
+    { year: 2024, month: 6, day: 15, hour: 12, minute: 0 });
+
   s.sun.setEnabled(false);
   check('sun disabled toggles light visibility', light.visible === false);
 }

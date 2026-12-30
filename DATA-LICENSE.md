@@ -83,4 +83,16 @@ The credit is "GeoBasis DE/LVGL-SL (dl-de/by-2-0)".
 The [Estonian licence](https://geoportaal.maaamet.ee/) allows any use, commercial included, if the
 agency, the name of the data and their date are credited.
 
+**United States** (`s3-us-west-2.amazonaws.com/usgs-lidar-public`, `planetarycomputer.microsoft.com`,
+`services2.arcgis.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **3DEP** (point cloud; terrain is computed from it) | U.S. Geological Survey, copy by Hobu, Inc. in AWS Open Data | public domain |
+| **NAIP** (orthophotos, RGB and infrared) | U.S. Department of Agriculture, copy on Microsoft's Planetary Computer | public domain |
+| **USA Structures** (buildings) | FEMA and Oak Ridge National Laboratory | CC BY 4.0 |
+
+The outlines of the surveys come from
+[hobu/usgs-lidar](https://github.com/hobu/usgs-lidar). Both agencies ask to be credited.
+
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).

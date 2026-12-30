@@ -25,6 +25,11 @@
 import './styles.css';
 import { mountViewer } from './viewer.js';
 
+const utcFields = (t) => ({
+  year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate(),
+  hour: t.getUTCHours(), minute: t.getUTCMinutes(),
+});
+
 // Local processor started with `dioramap-processor serve` (default port 7801).
 const DEFAULT_BACKEND = 'ws://127.0.0.1:7801/';
 const _warned = new Set();
@@ -87,7 +92,7 @@ export async function init(config) {
 
   const sdk = {
     // Working at V2.
-    setSunTime: (t) => viewer.sceneState.sun.setFromDate(t),
+    setSunTime: (t) => viewer.sceneState.sun.setFromDate(t instanceof Date ? utcFields(t) : t),
     dispose: () => viewer.dispose(),
 
     // V6 — models system.

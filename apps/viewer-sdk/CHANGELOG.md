@@ -17,8 +17,12 @@ add/remove curated `EXPOSED_VISIBILITY_TOGGLES` entries (PLAN-VIEWER-SDK-PORT
   `scene-credits` artifact, the "Data: …" credits come with the scene (IGN and
   cadastre in France, AHN, Beeldmateriaal and Kadaster in the Netherlands,
   Digitaal Vlaanderen and UrbIS in Belgium, Geoportal Berlin in Berlin, GeoSN in Saxony, LVGL in Saarland,
-  Maa- ja Ruumiamet in Estonia).
+  Maa- ja Ruumiamet in Estonia, USGS, USDA and USA Structures in the United States).
   With older processors nothing changes.
+- **The time slider shows local solar time in places far from Europe** (more than 30° of longitude),
+  instead of UTC, where an American afternoon ran past midnight. `setSunTime` still takes UTC.
+- `setSunTime(new Date(…))`, as in the README, works. It took only an object with `year`, `month`,
+  `day`, `hour` and `minute`, which it still accepts.
 - The photo around the scene no longer stays grey until the camera moves, when
   it is the last thing to load.
 - Error texts no longer name IGN or France, since a server can cover several

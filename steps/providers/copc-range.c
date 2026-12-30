@@ -12,6 +12,8 @@
 
 #include "v3/lazperf.h"
 
+#include "ept.h"
+
 enum { RANGE_THREADS = 4, HEAD_LEN = 64 * 1024 };
 
 typedef struct range_reader {
@@ -61,4 +63,17 @@ int copc_read_ranges(fetch_client_t* client, const char* url, const double bbox[
     free(r.head.body);
     *bad_file = rc == LAZ_SPARSE_BAD_FILE;
     return rc == 0 ? 0 : -1;
+}
+
+int tile_read_part(fetch_client_t* client, json_t* item, const double bbox[4], double max_spacing_m,
+                   uint8_t** out, size_t* out_len, bool* bad_file) {
+    const char* url = json_string_value(json_object_get(item, "url"));
+    const char* format = json_string_value(json_object_get(item, "format"));
+    *bad_file = false;
+    if (!url)
+        return -1;
+    if (format && strcmp(format, "ept") == 0)
+        return ept_read(client, url, (int)json_integer_value(json_object_get(item, "epsg")), bbox,
+                        max_spacing_m, out, out_len, bad_file);
+    return copc_read_ranges(client, url, bbox, max_spacing_m, out, out_len, bad_file);
 }

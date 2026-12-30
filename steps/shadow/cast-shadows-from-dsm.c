@@ -104,9 +104,15 @@ static int exec_fn(step_context_t* ctx) {
     float* out = raster_channel_ptr(buf, cols, rows, 0);
     (void)cells;
 
-    cast_shadow_grid(max_z, cols, rows,
+    shadow_ceiling_t ceiling;
+    if (shadow_ceiling_init(&ceiling, max_z, cols, rows) != 0) {
+        free(buf);
+        return -1;
+    }
+    cast_shadow_grid(max_z, &ceiling, cols, rows,
                      params.sun_dx, params.sun_dy, params.sun_dz,
                      params.cell_size_m, params.epsilon_m, out);
+    shadow_ceiling_free(&ceiling);
 
     return step_write_output_owned(ctx, "synth-shadow-mask", buf,
                                    raster_total_bytes(cols, rows, 1));

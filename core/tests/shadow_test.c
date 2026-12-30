@@ -487,6 +487,40 @@ static void test_cast_shadow_nan_cells_lit(void) {
     g_lidar_bytes = NULL;
 }
 
+// Skipping lookups under the ceiling must change no cell. An infinite ceiling
+// skips nothing.
+static void test_cast_shadow_ceiling_is_exact(void) {
+    enum { COLS = 133, ROWS = 97 };
+    static float dsm[ROWS * COLS], fast[ROWS * COLS], plain[ROWS * COLS];
+    uint32_t seed = 7;
+    for (int i = 0; i < ROWS * COLS; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        const uint32_t k = seed >> 16;
+        dsm[i] = k % 50 == 0   ? NAN
+                 : k % 211 == 0 ? 60.0f + (float)(k % 40) // towers
+                                : (float)(k % 300) / 100.0f;
+    }
+    shadow_ceiling_t ceiling, none;
+    CHECK(shadow_ceiling_init(&ceiling, dsm, COLS, ROWS) == 0);
+    CHECK(shadow_ceiling_init(&none, dsm, COLS, ROWS) == 0);
+    none.top = INFINITY;
+    for (uint32_t i = 0; i < none.block_cols * none.block_rows; i++)
+        none.near_top[i] = INFINITY;
+    size_t shadow = 0;
+    for (int i = 0; i < 40; i++) {
+        const double az = i * 0.7, alt = 0.06 + 0.035 * i;
+        const double d[3] = {cos(alt) * cos(az), cos(alt) * sin(az), sin(alt)};
+        cast_shadow_grid(dsm, &ceiling, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, fast);
+        cast_shadow_grid(dsm, &none, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, plain);
+        CHECK(memcmp(fast, plain, sizeof(fast)) == 0);
+        for (int k = 0; k < ROWS * COLS; k++)
+            shadow += plain[k] > 0;
+    }
+    CHECK(shadow > 1000);
+    shadow_ceiling_free(&ceiling);
+    shadow_ceiling_free(&none);
+}
+
 // ----------------------------------------------------------------------------
 // sun-position oracle (B8b)
 // ----------------------------------------------------------------------------
@@ -657,9 +691,12 @@ static void test_find_best_sun_time_recovery(void) {
     // hard 0/1 values so soft_precision treats the recovery problem cleanly.
     uint8_t* photo_buf = raster_alloc(cols, rows, 1);
     float* photo = raster_channel_ptr(photo_buf, cols, rows, 0);
-    cast_shadow_grid(maxZ, cols, rows,
+    shadow_ceiling_t ceiling;
+    CHECK(shadow_ceiling_init(&ceiling, maxZ, cols, rows) == 0);
+    cast_shadow_grid(maxZ, &ceiling, cols, rows,
                      truth_dir[0], truth_dir[1], truth_dir[2],
                      cell_size, 0.1, photo);
+    shadow_ceiling_free(&ceiling);
     g_photo_mask_bytes = photo_buf;
     g_photo_mask_len = raster_total_bytes(cols, rows, 1);
 
@@ -858,6 +895,7 @@ int main(void) {
     test_cast_shadow_overhead_no_shadow();
     test_cast_shadow_step_casts_eastward();
     test_cast_shadow_nan_cells_lit();
+    test_cast_shadow_ceiling_is_exact();
     test_sun_position_oracle();
     test_sun_dir_l93_jun_paris();
     test_find_best_sun_time_recovery();

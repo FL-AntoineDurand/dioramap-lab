@@ -147,6 +147,38 @@ int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vect
     return rc;
 }
 
+int driver_arcgis_features(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                           const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
+    char url[2048];
+    int n = snprintf(url, sizeof(url),
+                     "%s/query?where=1%%3D1&geometry=%.3f,%.3f,%.3f,%.3f"
+                     "&geometryType=esriGeometryEnvelope&inSR=%d&outSR=%d"
+                     "&spatialRel=esriSpatialRelIntersects&outFields=%s"
+                     "&resultRecordCount=%d&f=geojson",
+                     src->url, bbox[0], bbox[1], bbox[2], bbox[3], p->epsg, p->epsg, src->layer,
+                     max_count);
+    if (n < 0 || (size_t)n >= sizeof(url))
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                         sizeof(url));
+    fetch_response_t resp;
+    if (get_geojson(ctx, url, src->label, "ArcGIS features", src->layer, &resp) != 0)
+        return -1;
+    // Errors come as HTTP 200 and a JSON object too.
+    json_error_t je;
+    json_t* doc = json_loadb((const char*)resp.body, resp.body_len, 0, &je);
+    const bool ok = json_is_array(json_object_get(doc, "features"));
+    json_decref(doc);
+    if (!ok) {
+        const int rc = upstream_fail_bad_body(ctx, src->label, url, resp.body, resp.body_len,
+                                              "a GeoJSON FeatureCollection");
+        free(resp.body);
+        return rc;
+    }
+    *out = resp.body;
+    *out_len = resp.body_len;
+    return 0;
+}
+
 static const char* next_link(json_t* page) {
     size_t i;
     json_t* link;
