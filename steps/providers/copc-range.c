@@ -75,9 +75,9 @@ int tile_read_part(step_context_t* ctx, fetch_client_t* client, json_t* item, co
     if (format && strcmp(format, "ept") == 0)
         return ept_read(client, url, (int)json_integer_value(json_object_get(item, "epsg")), bbox,
                         max_spacing_m, out, out_len, bad_file);
-    if (format && strcmp(format, "laz") == 0)
+    if (format && (strcmp(format, "laz") == 0 || strcmp(format, "las") == 0))
         return laz_file_read(ctx, client, url,
-                             (uint64_t)json_integer_value(json_object_get(item, "size")), bbox, out,
-                             out_len, bad_file);
+                             (uint64_t)json_integer_value(json_object_get(item, "size")),
+                             format[2] == 'z' ? ".laz" : ".las", bbox, out, out_len, bad_file);
     return copc_read_ranges(client, url, bbox, max_spacing_m, out, out_len, bad_file);
 }

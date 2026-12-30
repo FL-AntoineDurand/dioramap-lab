@@ -38,7 +38,8 @@ typedef struct provider_location provider_location_t;
 // ---------------------------------------------------------------------------
 
 // Aerial photograph as a north-up JPEG covering the bbox. The infrared source
-// must be colour-infrared, with near infrared in the red channel.
+// must be colour-infrared, with near infrared in the red channel, or stand in
+// for one (driver_greenness).
 typedef struct provider_image {
     int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_image* src,
                  const double bbox[4], int size_px, const char* layer, uint8_t** out,
@@ -52,6 +53,9 @@ typedef struct provider_image {
     // vegetation index takes its red from this channel of the infrared one
     // (1 green, 2 blue). 0: red of the colour photo.
     int red_channel;
+    // Greenness of the colour photo above which a place counts as leaves or grass
+    // (driver_greenness).
+    double leaf_green;
     bool northing_first; // the CRS is defined with the northing first (WMS 1.3.0)
     // Files on a regular grid (driver_jp2_tiles), as for provider_elevation_t.
     double tile_m;
@@ -90,6 +94,9 @@ typedef struct provider_file {
     const char* url;
     const double (*outline)[2]; // lon/lat ring, a kilometre or more around the district
     size_t n_outline;
+    // `url` is a zip archive too large to download: the end of the name of the
+    // one file to read in it, in lower case. NULL: the whole file at `url`.
+    const char* member;
 } provider_file_t;
 
 // Polygons (buildings, parcels) as a GeoJSON FeatureCollection in the scene CRS.
@@ -121,7 +128,8 @@ typedef struct provider_tiles {
                 const provider_location_t* loc, char*** items, size_t* n);
     const char* label; // "IGN LiDAR HD", names the survey in error reports
     // Query service (WFS driver), or the address of a tile with {x} and {y}, the
-    // kilometres of its south-west corner (driver_laz_grid).
+    // kilometres of its south-west corner (driver_laz_grid), or the items of a
+    // STAC collection (driver_stac_sheets).
     const char* url;
     const char* layer;                    // WFS type name
     const provider_tile_index_t* indexes; // newest first (static index driver)
@@ -240,6 +248,7 @@ extern const provider_t provider_de_sn;
 extern const provider_t provider_de_sl;
 extern const provider_t provider_de_by;
 extern const provider_t provider_de_rp;
+extern const provider_t provider_ch_swisstopo;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;

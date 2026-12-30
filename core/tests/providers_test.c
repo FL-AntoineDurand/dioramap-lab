@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 #include "v3/coords.h"
 #include "v3/lazperf.h"
@@ -57,6 +58,15 @@ static void test_places(void) {
     expect_place(49.7597, 6.6440, "de-rp", "Trier, inside the French rectangle");
     expect_place(50.3643, 7.6060, "de-rp", "Koblenz");
     expect_place(50.0782, 8.2398, "fr-ign", "Wiesbaden, across the Rhine from Mainz");
+    expect_place(46.9466, 7.4443, "ch-swisstopo", "Bern");
+    expect_place(46.2010, 6.1486, "ch-swisstopo", "Geneva, inside the French rectangle");
+    expect_place(47.5565, 7.5925, "ch-swisstopo", "Basel, inside the French rectangle");
+    expect_place(47.1393, 9.5228, "ch-swisstopo", "Vaduz, Liechtenstein");
+    expect_place(46.0037, 8.9511, "ch-swisstopo", "Lugano");
+    expect_place(45.8992, 6.1294, "fr-ign", "Annecy");
+    expect_place(47.5900, 7.5600, "fr-ign", "Saint-Louis, next to Basel");
+    expect_place(46.1935, 6.2350, "fr-ign", "Annemasse, next to Geneva");
+    expect_place(47.5437, 9.6835, "de-by", "Lindau, across the lake from Switzerland");
     expect_place(49.2354, 6.9960, "de-sl", "Saarbruecken, inside the French rectangle");
     expect_place(49.4736, 6.3697, "de-sl", "Perl");
     expect_place(49.1886, 6.9003, "fr-ign", "Forbach, next to Saarbruecken");
@@ -137,7 +147,7 @@ static void test_enable(void) {
                         "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
                         "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                         "Belgium (Brussels), "
-                        "Belgium (Flanders), United States") == 0,
+                        "Belgium (Flanders), Switzerland, United States") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
@@ -178,6 +188,9 @@ static void test_classes(void) {
     uint8_t b[] = {1, 2, 5, 9};
     provider_map_classes(&provider_de_be, b, 4);
     check(b[0] == 1 && b[1] == 2 && b[2] == 1 && b[3] == 9, "Berlin 5 is not only vegetation");
+    uint8_t w[] = {3, 26};
+    provider_map_classes(&provider_ch_swisstopo, w, 2);
+    check(w[0] == 3 && w[1] == 6, "Swiss walls are building");
 }
 
 #define TILE(name, x, y)                                                                           \
@@ -333,6 +346,146 @@ static void test_shapefile(void) {
           "field position");
     check(dbf_find_field(dbf, sizeof(dbf), "nope", &f) == -1, "no such field");
     check(dbf_find_field(dbf, 10, "fname", &f) == -1, "truncated header");
+}
+
+// Raw deflate, as in a zip archive.
+static size_t deflated(const uint8_t* in, size_t len, uint8_t* out, size_t cap) {
+    z_stream z = {.next_in = (z_const Bytef*)(uintptr_t)in, .avail_in = (uInt)len};
+    check(deflateInit2(&z, 6, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) == Z_OK, "deflate");
+    z.next_out = out;
+    z.avail_out = (uInt)cap;
+    check(deflate(&z, Z_FINISH) == Z_STREAM_END, "deflates");
+    deflateEnd(&z);
+    return cap - z.avail_out;
+}
+
+static void test_shapefile_cut(void) {
+    uint8_t shp[512], packed[600];
+    const size_t len = make_shapefile(shp);
+    size_t n = deflated(shp, len, packed, sizeof(packed));
+    const double second[4] = {1400, 400, 1500, 500}, none[4] = {5000, 0, 6000, 1};
+    uint8_t* out;
+    size_t out_len;
+    check(shapefile_cut(packed, n, len, second, &out, &out_len) == 0, "cuts");
+    check(out_len == 100 + 44 && memcmp(out + 100, shp + len - 44, 44) == 0, "one shape is left");
+    shapefile_hit_t* hits;
+    size_t n_hits;
+    check(shapefile_find(out, out_len, second, &hits, &n_hits) == 0 && n_hits == 1,
+          "the result is a shapefile");
+    free(hits);
+    free(out);
+    check(shapefile_cut(packed, n, len, none, &out, &out_len) == 0 && out_len == 100, "no shape");
+    free(out);
+    check(shapefile_cut(packed, n - 5, len, second, &out, &out_len) == -1, "cut archive");
+    check(shapefile_cut(packed, n, len + 1, second, &out, &out_len) == -1, "another length");
+    n = deflated(shp, len - 10, packed, sizeof(packed));
+    check(shapefile_cut(packed, n, len - 10, second, &out, &out_len) == -1, "half a record");
+    n = deflated((const uint8_t*)"<xml/>", 6, packed, sizeof(packed));
+    check(shapefile_cut(packed, n, 6, second, &out, &out_len) == -1, "XML");
+
+    // Longer than the pieces it is unpacked in: 60 000 squares of 1 m in a row.
+    enum { MANY = 60000, REC = 44 };
+    const size_t big_len = 100 + (size_t)MANY * REC;
+    uint8_t* big = calloc(1, big_len);
+    uint8_t* big_packed = malloc(big_len);
+    check(big && big_packed, "memory");
+    memcpy(big, shp, 100);
+    put32(big + 32, 15, false); // with heights
+    for (uint32_t i = 0; i < MANY; i++) {
+        uint8_t* rec = big + 100 + (size_t)i * REC;
+        const double b[4] = {i, 0, i + 1.0, 1};
+        put32(rec, i + 1, true);
+        put32(rec + 4, 18, true);
+        put32(rec + 8, 15, false);
+        memcpy(rec + 12, b, sizeof(b));
+    }
+    n = deflated(big, big_len, big_packed, big_len);
+    const double far[4] = {41000.5, 0, 41002.5, 1};
+    check(shapefile_cut(big_packed, n, big_len, far, &out, &out_len) == 0, "large file");
+    check(out_len == 100 + 3 * REC &&
+              memcmp(out + 100, big + 100 + (size_t)41000 * REC, 3 * REC) == 0,
+          "three neighbours");
+    check(shapefile_find(out, out_len, far, &hits, &n_hits) == 0 && n_hits == 3, "with heights");
+    free(hits);
+    free(out);
+    free(big);
+    free(big_packed);
+}
+
+#define SHEET(id, date, file)                                                                      \
+    "{\"id\":\"" id "\",\"properties\":{\"datetime\":\"" date                                      \
+    "\"},\"assets\":{\"a\":{\"href\":\"https://h/" file "\"}}}"
+
+static void test_stac_sheets(void) {
+    json_error_t je;
+    json_t* page = json_loads(
+        "{\"features\":[" SHEET("s_2019_2600-1199", "2019-01-01T00:00:00Z", "old.las.zip") "," SHEET(
+            "s_2024_2600-1199", "2024-01-01T00:00:00Z",
+            "new.copc.laz") "," SHEET("s_2021_2600-1199", "2021-01-01T00:00:00Z",
+                                      "mid.las.zip") "," SHEET("s_2025_2600-1199",
+                                                               "2025-01-01T00:00:00Z",
+                                                               "picture.tif") "," SHEET("s_2020_"
+                                                                                        "2601-1199",
+                                                                                        "2020-01-"
+                                                                                        "01T00:00:"
+                                                                                        "00Z",
+                                                                                        "east.las."
+                                                                                        "zip") "," SHEET("s_2020_2602-1199",
+                                                                                                         "2020-01-01T00:00:00Z",
+                                                                                                         "far.las.zip") "," SHEET("nonsense",
+                                                                                                                                  "2020-01-01T00:00:00Z",
+                                                                                                                                  "x.las.zip") ",{}]}",
+        0, &je);
+    json_t* best = json_object();
+    const double b[4] = {2600900, 1199400, 2601050, 1199550};
+    check(page && stac_sheets_select(page, b, best) == 0, "a page of sheets");
+    check(json_object_size(best) == 2 && json_object_get(best, "2601-1199"), "the two it touches");
+    check(strcmp(json_string_value(json_object_get(json_object_get(best, "2600-1199"), "id")),
+                 "s_2024_2600-1199") == 0,
+          "the newest that has points");
+    json_decref(page);
+    page = json_pack("{s:s}", "code", "500");
+    check(stac_sheets_select(page, b, best) == -1, "an error message is not a page");
+    json_decref(page);
+    json_decref(best);
+}
+
+// The vegetation index that later steps read from the picture.
+static double index_at(const uint8_t* rgb, size_t i) {
+    return (rgb[3 * i] - rgb[3 * i + 1]) / (double)(rgb[3 * i] + rgb[3 * i + 1]);
+}
+
+static void test_greenness(void) {
+    enum { SIDE = 8, N = SIDE * SIDE };
+    static const struct {
+        uint8_t c[3];
+        bool leaf;
+        const char* what;
+    } k_colours[] = {
+        {{70, 100, 50}, true, "grass"},    {{60, 75, 50}, true, "a tree"},
+        {{150, 90, 70}, false, "tiles"},   {{120, 120, 120}, false, "asphalt"},
+        {{40, 90, 85}, false, "a lake"},   {{85, 115, 95}, false, "a river"},
+        {{26, 28, 33}, false, "a shadow"}, {{255, 255, 255}, false, "white"},
+        {{0, 0, 0}, false, "black"},
+    };
+    uint8_t in[4 * N], out[3 * N];
+    for (size_t k = 0; k < sizeof(k_colours) / sizeof(k_colours[0]); k++) {
+        for (size_t i = 0; i < N; i++) {
+            memcpy(in + 4 * i, k_colours[k].c, 3);
+            in[4 * i + 3] = 255;
+        }
+        check(greenness_picture(in, SIDE, SIDE, 2, 0.04, out) == 0, "picture");
+        for (size_t i = 0; i < N; i++)
+            check((index_at(out, i) > 0.1) == k_colours[k].leaf, k_colours[k].what);
+    }
+    // One green pixel does not make a lawn, but it does without averaging.
+    for (size_t i = 0; i < N; i++)
+        memset(in + 4 * i, 120, 3);
+    memcpy(in + 4 * 27, k_colours[0].c, 3);
+    check(greenness_picture(in, SIDE, SIDE, 2, 0.04, out) == 0 && index_at(out, 27) < 0.1, "grain");
+    check(greenness_picture(in, SIDE, SIDE, 0, 0.04, out) == 0 && index_at(out, 27) > 0.1 &&
+              index_at(out, 28) < 0.1,
+          "no averaging");
 }
 
 static void test_drop_rules(void) {
@@ -676,6 +829,9 @@ int main(void) {
     test_ept();
     test_jpeg();
     test_jp2();
+    test_shapefile_cut();
+    test_stac_sheets();
+    test_greenness();
     test_places();
     test_descriptors();
     test_enable();
