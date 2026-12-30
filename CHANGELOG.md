@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Roof outlines follow the laser beams** (`v7-roof-outlines` v3): what was seen under a roof counts where its beam came
+  down, so a roof scanned from one side no longer runs into the shadow of its walls. Trees over a roof no longer cut
+  into it, and all points of a roof stay inside its outline. On 231 new synthetic houses of ten hard kinds walls go from 92.2 to
+  95.5 and roofs from 97.7 to 98.1; with trees over the edges walls go from 90 to 95, at 3 points per m2 from 77 to 83.
 - **LoD2 benchmark files closer to the LiDAR**: planes of the pipeline were read at a wrong height and never used, two
   roofs could share a cell so that a gable lost a side, and the strip along the eaves could take a roof from
   elsewhere. Buildings above 140,000 points now run in tiles, and a plain roof replaces found roofs that are far

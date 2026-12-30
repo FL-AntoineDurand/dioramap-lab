@@ -5,6 +5,8 @@
 //
 // Reads:
 //   lidar-positions
+//   bi-directions, lidar-classifications   (optional: without them beams count as
+//                                           vertical, and trees as any other point)
 //   per-building-records, building-local-frames, grm-owner, round-parts,
 //   boundary-topology-roof-graph   (arrays, one item per building)
 //   A building without points is a neighbour of which only the outline is known.
@@ -94,9 +96,11 @@ typedef struct building {
     uint32_t        n_pts;
 } building_t;
 
-static int do_building(const uint8_t* bytes, size_t len, const building_t* b, int first_owner, const double* positions,
-                       size_t n_positions, const v7_ro_scan_t* scan, const v7_ro_disc_t* towers, size_t n_towers, blob_t* out) {
+static int do_building(const uint8_t* bytes, size_t len, const building_t* b, int first_owner, const v7_ro_beams_t* beams,
+                       const v7_ro_scan_t* scan, const v7_ro_disc_t* towers, size_t n_towers, blob_t* out) {
     int rc = -1;
+    const double* positions = beams->xyz;
+    const size_t n_positions = beams->n;
     rg_reader_t r;
     rg_writer_t w;
     rg_writer_init(&w);
@@ -140,8 +144,14 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
         }
         outline_t* q = &o[n_out];
         *q = (outline_t){.plane = p->id, .normal = {p->normal[0], p->normal[1], p->normal[2]}, .d = p->d};
-        if (v7_ro_outline(xy, m, slope_of(p) < FLAT_SLOPE ? angle : atan2(p->normal[1], p->normal[0]), first_owner + (int)p->id,
-                          &near, towers, n_towers, &q->xy, &q->n) != 0) goto done;
+        const double plane[4] = {p->normal[0], p->normal[1], p->normal[2], p->d};
+        const int own = first_owner + (int)p->id;
+        v7_ro_scan_t at;
+        if (v7_ro_scan_at_roof(&at, &near, beams, plane, xy, m, own) != 0) goto done;
+        const int drawn = v7_ro_outline(xy, m, slope_of(p) < FLAT_SLOPE ? angle : atan2(p->normal[1], p->normal[0]), own,
+                                        &at, towers, n_towers, &q->xy, &q->n);
+        v7_ro_scan_free(&at);
+        if (drawn != 0) goto done;
         if (q->n) n_out++;
     }
     static const uint32_t REPLACED[] = {RG_SECT_CORNERS, RG_SECT_EDGES, RG_SECT_POLYGON_PATHS, RG_SECT_POLYGON_HOLES};
@@ -217,6 +227,12 @@ static int v7_roof_outlines_exec(step_context_t* ctx) {
     size_t pos_bytes = 0;
     const double* positions = (const double*)step_read(ctx, "lidar-positions", &pos_bytes);
     const size_t n_positions = positions ? pos_bytes / (3 * sizeof(double)) : 0;
+    size_t dir_bytes = 0, cls_bytes = 0;
+    v7_ro_beams_t beams = {.xyz = positions, .n = n_positions};
+    beams.dir = (const float*)step_read(ctx, "bi-directions", &dir_bytes);
+    beams.cls = (const uint8_t*)step_read(ctx, "lidar-classifications", &cls_bytes);
+    if (dir_bytes < n_positions * 3 * sizeof(float)) beams.dir = NULL;
+    if (cls_bytes < n_positions) beams.cls = NULL;
     int rc = -1;
     blob_t out = {0};
     v7_ro_scan_t scan = {0};
@@ -271,7 +287,7 @@ static int v7_roof_outlines_exec(step_context_t* ctx) {
             memcpy(&p, from + k * sizeof(p), sizeof(p));
             towers[k] = (v7_ro_disc_t){p.cx + c[0], p.cy + c[1], p.radius};
         }
-        rc = do_building(bytes, len, &b[i], (int)i * MAX_ROOFS, positions, n_positions, &scan, towers, n_towers, &out);
+        rc = do_building(bytes, len, &b[i], (int)i * MAX_ROOFS, &beams, &scan, towers, n_towers, &out);
         free(towers);
         if (rc != 0) fprintf(stderr, "[v7-roof-outlines] bldg %zu failed\n", i);
     }
@@ -287,6 +303,8 @@ done:
 
 static const step_read_t v7_roof_outlines_reads[] = {
     {.name = "lidar-positions"},
+    {.name = "bi-directions"},
+    {.name = "lidar-classifications"},
     {.name = "per-building-records",         .array = true},
     {.name = "building-local-frames",        .array = true},
     {.name = "grm-owner",                    .array = true},
@@ -300,7 +318,7 @@ static const step_write_t v7_roof_outlines_writes[] = {
 
 const step_def_t v7_roof_outlines_def = {
     .name             = "v7-roof-outlines",
-    .version          = 2,  // v2: a roof goes on over the bare places beside it
+    .version          = 3,  // v3: sees the scan along the laser beams, trees over a roof do not end it
     .reads            = v7_roof_outlines_reads,
     .n_reads          = sizeof(v7_roof_outlines_reads) / sizeof(v7_roof_outlines_reads[0]),
     .writes           = v7_roof_outlines_writes,

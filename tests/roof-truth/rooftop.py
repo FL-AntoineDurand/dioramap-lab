@@ -81,6 +81,15 @@ class Tree:
         return np.where((inner > 0) & (t < (-b + root) / a), t, np.inf)
 
 
+def with_trees(house, seed):
+    """One to three trees that hang over the edge of the roof."""
+    rng = np.random.default_rng(seed)
+    for _ in range(int(rng.integers(1, 4))):
+        edge = house.outline.exterior.interpolate(rng.random(), normalized=True)
+        r = rng.uniform(1.2, 2.5)
+        house.things.append(Tree((edge.x, edge.y, rng.uniform(5, 9)), (r, r, rng.uniform(1.2, 2.5)), VEGETATION))
+
+
 # ── houses ───────────────────────────────────────────────────────────────────
 
 def roof_height(faces, x, y):

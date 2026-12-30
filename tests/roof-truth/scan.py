@@ -17,7 +17,6 @@ from surface import flats
 
 STRIPS = ((37, -12.0), (38, 1.0), (39, 14.0))   # (strip id, mean scan angle in degrees)
 SPREAD_DEG = 2.0         # scan angle range within a strip over the scene
-PULSES_PER_M2 = 7.0      # per strip
 LINE_ASPECT = 1.5        # line spacing / pulse spacing along the line
 RANGE_NOISE_M = 0.02
 PLAN_NOISE_M = 0.03
@@ -39,7 +38,7 @@ def scan(house, seed=1):
     gn = np.array([-house.slope[0], -house.slope[1], 1.0])
     out = []
     for sid, mean in ONE_SIDE if house.one_side else STRIPS:
-        across = (PULSES_PER_M2 * LINE_ASPECT) ** -0.5
+        across = (house.pulses * LINE_ASPECT) ** -0.5
         # Start wide enough that oblique rays still cover the margins.
         pad = top * np.tan(np.radians(abs(mean) + SPREAD_DEG)) + 1
         xs = np.arange(x0 - pad, x1 + pad, across)

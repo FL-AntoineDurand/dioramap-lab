@@ -85,6 +85,7 @@ class Face:
 
 class House:
     one_side = False        # scanned from one side only, so that walls cast a shadow
+    pulses = 7.0            # per m2 and flight strip
 
     def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None, bare=None):
         """`weak`: plan region where the roof reflects badly and loses most of its points.
