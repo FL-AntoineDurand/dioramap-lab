@@ -83,6 +83,9 @@ const palatinateWms = (layer) => `https://geo4.service24.rlp.de/wms/${layer}.fcg
   `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
   '&FORMAT=image/png&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
 
+// "Bundesplatz 3 <b>3011 Bern</b>" → the text alone.
+const htmlText = (s) => new DOMParser().parseFromString(s, 'text/html').body.textContent;
+
 // Transparent far from the border.
 const swissWms = (layer) => 'https://wms.geo.admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap' +
   `&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png&TRANSPARENT=true` +
@@ -734,7 +737,7 @@ export const COUNTRIES = {
            `&origins=address,zipcode,gg25&limit=${limit}&searchText=${encodeURIComponent(q)}`,
       // "fuzzy": nothing matches, and these are guesses, however far off.
       parse: (json) => (json.fuzzy ? [] : json.results ?? []).map(({ attrs }) => ({
-        label: attrs.label.replace(/<[^>]*>| #/g, ''),
+        label: htmlText(attrs.label).replace(' # ', ' '),
         lon: attrs.lon,
         lat: attrs.lat,
       })),
