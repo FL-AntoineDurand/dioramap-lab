@@ -56,7 +56,7 @@ sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build pkg-config git ca-certificates curl wget unzip zip jq \
     clang clang-format clang-tidy lld-21 llvm-21 gdb valgrind \
-    libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev zlib1g-dev \
+    libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev zlib1g-dev libopenjp2-7-dev \
     libjansson-dev libsqlite3-dev libssl-dev libxxhash-dev sqlite3 \
     libcgal-dev libgmp-dev libmpfr-dev libfmt-dev libeigen3-dev libboost-dev \
     python3 python3-websockets default-jdk

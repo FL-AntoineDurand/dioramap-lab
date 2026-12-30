@@ -53,6 +53,10 @@ typedef struct provider_image {
     // (1 green, 2 blue). 0: red of the colour photo.
     int red_channel;
     bool northing_first; // the CRS is defined with the northing first (WMS 1.3.0)
+    // Files on a regular grid (driver_jp2_tiles), as for provider_elevation_t.
+    double tile_m;
+    double cell_m;
+    int first_year;
 } provider_image_t;
 
 // Bare-earth terrain heights: size_px × size_px float32 cells, north row
@@ -67,8 +71,9 @@ typedef struct provider_elevation {
     bool fill_holes;   // the model has holes (under buildings, water): fill them
     // Files on a regular grid (driver_xyz_tiles). `url` then holds {x} and {y},
     // the kilometres of the tile's south-west corner.
-    double tile_m; // side of a tile
-    double cell_m; // side of a cell
+    double tile_m;  // side of a tile
+    double cell_m;  // side of a cell
+    int first_year; // `url` holds {year} too: the oldest one to look for
     // Survey classes that lie on the terrain, before the class map; ends with 0
     // (driver_lidar_ground).
     uint8_t ground[4];
@@ -80,6 +85,13 @@ typedef struct provider_drop_rule {
     const char* value;
 } provider_drop_rule_t;
 
+// One of the files of a source that is published by district.
+typedef struct provider_file {
+    const char* url;
+    const double (*outline)[2]; // lon/lat ring, a kilometre or more around the district
+    size_t n_outline;
+} provider_file_t;
+
 // Polygons (buildings, parcels) as a GeoJSON FeatureCollection in the scene CRS.
 typedef struct provider_vector {
     int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_vector* src,
@@ -89,6 +101,8 @@ typedef struct provider_vector {
     const char* layer;                // WFS type name; NULL when the URL names the collection
     int page_size;                    // OGC API Features: items per request
     const provider_drop_rule_t* drop; // ends with an empty rule; NULL = keep everything
+    const provider_file_t* files;     // by district (driver_shapefiles)
+    size_t n_files;
 } provider_vector_t;
 
 // One survey generation of LiDAR tiles, for drivers that read a static index.
@@ -175,6 +189,9 @@ const provider_t* const* provider_all(size_t* n);
 
 const provider_t* provider_by_id(const char* id);
 
+// Is the point inside a ring closed implicitly?
+bool ring_contains_point(const double (*ring)[2], size_t n, double lon, double lat);
+
 // The provider whose territory contains the point, or NULL. Does not look at
 // the enabled set, so a place always resolves to the same provider and cached
 // scenes stay valid when the operator changes that set.
@@ -221,6 +238,8 @@ extern const provider_t provider_de_be;
 extern const provider_t provider_de_bb;
 extern const provider_t provider_de_sn;
 extern const provider_t provider_de_sl;
+extern const provider_t provider_de_by;
+extern const provider_t provider_de_rp;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;

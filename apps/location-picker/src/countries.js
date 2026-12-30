@@ -44,7 +44,44 @@ const saarlandWms = (service, layer, format) => `${SAARLAND}/freewms/${service}?
   `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
   `&FORMAT=image/${format}&TRANSPARENT=true&BBOX={bbox-epsg-3857}`;
 
+// The address service of Saarland knows all of Germany and cannot be told to look
+// in one state only: `inState` picks its places that have a postcode.
+function germanSearch(query, limit, inState) {
+  return {
+    url: `${SAARLAND}/mapbender/geoportal/gaz_geom_mobile.php?outputFormat=json&resultTarget=web` +
+         `&searchEPSG=4326&maxResults=50&searchText=${encodeURIComponent(query)}`,
+    parse: (json) => {
+      const wanted = query.trim().toLowerCase();
+      const isWanted = (p) => p.label.replace(/^\d{5} /, '').toLowerCase() === wanted;
+      const places = germanPlaces(json.geonames ?? [], inState);
+      // "Rothenburg ob der Tauber": the town, then its streets.
+      return [...places.filter(isWanted), ...places.filter((p) => !isWanted(p))].slice(0, limit);
+    },
+  };
+}
+
+export function germanPlaces(geonames, inState) {
+  const places = geonames.map((g) => ({
+    label: g.title.replace(/ \((Haus|Ort|Straße)\)$/, ''),
+    lon: (Number(g.minx) + Number(g.maxx)) / 2,
+    lat: (Number(g.miny) + Number(g.maxy)) / 2,
+    postcode: /\b\d{5}\b/.exec(g.title)?.[0] ?? '',
+    town: / \(Ort\)$/.test(g.title),
+  }));
+  const here = places.filter((p) => p.postcode && inState(p));
+  // A whole town, "München", has no postcode; its parts do: "80686 München - Laim".
+  const isHere = (name) => here.some((p) => p.town &&
+    p.label.replace(/^\d{5} /, '').replace(/ - .*$/, '') === name);
+  return places
+    .filter((p) => (p.postcode ? here.includes(p) : p.town && isHere(p.label)))
+    .map(({ label, lon, lat }) => ({ label, lon, lat }));
+}
+
 const xmlText = (s) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const palatinateWms = (layer) => `https://geo4.service24.rlp.de/wms/${layer}.fcgi?SERVICE=WMS` +
+  `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
+  '&FORMAT=image/png&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
 
 // "Hauptstr. 12a, 01445 Radebeul" → street, number and town. The Saxon service
 // is the land register: it takes seconds without a house number.
@@ -602,24 +639,70 @@ export const COUNTRIES = {
       bounds: [6.35, 49.11, 7.41, 49.65],
       attribution: '&copy; GeoBasis DE/LVGL-SL',
     },
-    geocode: (q, limit) => ({
-      // The service knows all of Germany and cannot be told to look here only.
-      url: `${SAARLAND}/mapbender/geoportal/gaz_geom_mobile.php?outputFormat=json&resultTarget=web` +
-           `&searchEPSG=4326&maxResults=50&searchText=${encodeURIComponent(q)}`,
-      parse: (json) => (json.geonames ?? []).map((g) => ({
-        label: g.title.replace(/ \((Haus|Ort|Straße)\)$/, ''),
-        lon: (Number(g.minx) + Number(g.maxx)) / 2,
-        lat: (Number(g.miny) + Number(g.maxy)) / 2,
-        postcode: /\b\d{5}\b/.exec(g.title)?.[0] ?? '',
-      })).filter((r) => /^66/.test(r.postcode) && !/Pfalz/.test(r.label) &&
-        r.lon > 6.35 && r.lon < 7.41 && r.lat < 49.65)
-        .slice(0, limit).map(({ label, lon, lat }) => ({ label, lon, lat })),
-    }),
+    geocode: (q, limit) => germanSearch(q, limit, (p) => /^66/.test(p.postcode) &&
+      !/Pfalz/.test(p.label) && p.lon > 6.35 && p.lon < 7.41 && p.lat < 49.65),
+  },
+
+  // Bavaria. It has no open address search of its own.
+  'de-by': {
+    center: [11.4, 48.95],
+    zoom: 6.3,
+    extent: [8.97, 47.27, 13.85, 50.57],
+    plan: {
+      type: 'raster',
+      tiles: ['https://wmtsod1.bayernwolke.de/wmts/by_webkarte/smerc/{z}/{x}/{y}'],
+      tileSize: 256,
+      minzoom: 6,
+      maxzoom: 19,
+      bounds: [8.97, 47.27, 13.85, 50.57],
+      attribution: '&copy; Bayerische Vermessungsverwaltung',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: ['https://geoservices.bayern.de/od/wms/dop/v1/dop20?SERVICE=WMS&VERSION=1.3.0' +
+              '&REQUEST=GetMap&LAYERS=by_dop20c&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512' +
+              '&FORMAT=image/png&TRANSPARENT=true&BBOX={bbox-epsg-3857}'],
+      tileSize: 512,
+      minzoom: 6,
+      maxzoom: 20,
+      bounds: [8.97, 47.27, 13.85, 50.57],
+      attribution: '&copy; Bayerische Vermessungsverwaltung',
+    },
+    geocode: (q, limit) => germanSearch(q, limit, (p) =>
+      /^(63[7-9]|8[0-7]|881[3-7]|89[2-4]|9[0-6]|97[0-7]|978[0-5])/.test(p.postcode)),
+  },
+
+  // Rhineland-Palatinate
+  'de-rp': {
+    center: [7.4, 49.95],
+    zoom: 7,
+    extent: [6.11, 48.96, 8.52, 50.95],
+    plan: {
+      type: 'raster',
+      tiles: [palatinateWms('rp_dtk25')],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 17,
+      bounds: [6.11, 48.96, 8.52, 50.95],
+      attribution: '&copy; GeoBasis-DE / LVermGeoRP',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [palatinateWms('rp_dop20')],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 20,
+      bounds: [6.11, 48.96, 8.52, 50.95],
+      attribution: '&copy; GeoBasis-DE / LVermGeoRP',
+    },
+    geocode: (q, limit) => germanSearch(q, limit, (p) => new RegExp('^(51598|53(4|5[0-7])|5[46]|' +
+      '55(?!246|252)|57[56]|65(391|558|582|62[3-9])|66(4[89]|50|8[4-9]|9)|67|76(7[2-9]|8))')
+      .test(p.postcode)),
   },
 };
 
 /** Names that stand for several entries above. */
-const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl'] };
+const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl', 'de-by', 'de-rp'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {

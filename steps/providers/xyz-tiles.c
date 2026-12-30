@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// Terrain published as zipped "x y z" text files on a regular grid of tiles,
-// as several German states do.
+// Terrain published as files on a regular grid of tiles, zipped "x y z" text or
+// GeoTIFF, as several German states do.
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <zlib.h>
 
 #include "v3/cached_compute.h"
@@ -22,6 +23,7 @@
 #include "drivers.h"
 #include "raster.h"
 #include "upstream.h"
+#include "whole-file.h"
 
 // ---------------------------------------------------------------------------
 // Decoding
@@ -143,12 +145,13 @@ size_t xyz_to_grid(const char* text, size_t len, double x0, double y0, double ce
             const double r = floor((y - y0) / cell_m);
             if (c >= 0 && c < n && r >= 0 && r < n) {
                 out[(size_t)(n - 1 - (int)r) * (size_t)n + (size_t)c] = (float)z;
-                points++;
+                points++; // also where the file says "no height", often -9999
             }
         }
         const char* nl = memchr(s, '\n', (size_t)(end - s));
         s = nl ? nl + 1 : end;
     }
+    raster_normalise_no_data(out, (size_t)n * (size_t)n);
     return points;
 }
 
@@ -185,21 +188,33 @@ typedef struct tile_job {
     char url[512];
     double x0, y0, cell_m;
     int n;
+    int first_year; // 0: `url` is the address, else a pattern with {year}
     // result
     pthread_t thread;
     bool started;
     bool missing;  // the agency has no such tile
-    bool bad_file; // not a zipped text grid
+    bool bad_file; // not a grid
     int rc;
     uint32_t http_status;
     hash_t grid;
 } tile_job_t;
 
+static bool is_tiff(const uint8_t* b, size_t len) {
+    return len >= 4 && (memcmp(b, "II*\0", 4) == 0 || memcmp(b, "MM\0*", 4) == 0);
+}
+
 // compute_fn_t: runs on a cache miss.
 static int build_grid(void* vjob, uint8_t** out, size_t* out_len) {
     tile_job_t* job = vjob;
+    // Now and then a server of a group refuses a file that the others have: ask
+    // again, twice at most.
     fetch_response_t resp;
-    const int got = fetch_get(job->client, job->url, &resp);
+    int got = fetch_get(job->client, job->url, &resp);
+    for (int again = 0; got != 0 && resp.status_code == 403 && again < 2; again++) {
+        free(resp.body);
+        nanosleep(&(struct timespec){.tv_nsec = 300 * 1000 * 1000}, NULL);
+        got = fetch_get(job->client, job->url, &resp);
+    }
     job->http_status = resp.status_code;
     if (got != 0) {
         free(resp.body);
@@ -209,11 +224,22 @@ static int build_grid(void* vjob, uint8_t** out, size_t* out_len) {
     const size_t cells = (size_t)job->n * (size_t)job->n;
     size_t len = 0;
     // No line of such a file is near 100 characters long.
-    char* text = zip_read_file(resp.body, resp.body_len, "", cells * 100, &len);
+    float* z = NULL;
+    size_t points = 0;
+    if (is_tiff(resp.body, resp.body_len)) {
+        char why[160];
+        z = geotiff_decode_f32(resp.body, resp.body_len, job->n, job->n, why, sizeof(why));
+        if (z) {
+            raster_normalise_no_data(z, cells);
+            points = cells;
+        }
+    } else {
+        char* text = zip_read_file(resp.body, resp.body_len, "", cells * 100, &len);
+        z = text ? malloc(cells * sizeof(float)) : NULL;
+        points = z ? xyz_to_grid(text, len, job->x0, job->y0, job->cell_m, job->n, z) : 0;
+        free(text);
+    }
     free(resp.body);
-    float* z = text ? malloc(cells * sizeof(float)) : NULL;
-    const size_t points = z ? xyz_to_grid(text, len, job->x0, job->y0, job->cell_m, job->n, z) : 0;
-    free(text);
     if (points == 0) {
         free(z);
         job->bad_file = true;
@@ -226,9 +252,20 @@ static int build_grid(void* vjob, uint8_t** out, size_t* out_len) {
 
 static void* run_job(void* vjob) {
     tile_job_t* job = vjob;
+    if (job->first_year > 0) {
+        char url[sizeof(job->url)];
+        uint64_t size;
+        job->rc =
+            dated_tile_find(job->client, job->url, lround(job->x0 / 1000), lround(job->y0 / 1000),
+                            job->first_year, url, sizeof(url), &size, &job->http_status);
+        job->missing = job->rc != 0 && job->http_status == 404;
+        if (job->rc != 0)
+            return NULL;
+        memcpy(job->url, url, sizeof(url));
+    }
     char key[640];
     snprintf(key, sizeof(key), "%s#%d#%g", job->url, job->n, job->cell_m);
-    const hash_t identity = hash_namespaced("xyz-grid-1", key, strlen(key));
+    const hash_t identity = hash_namespaced("xyz-grid-2", key, strlen(key));
     job->rc = cached_compute(job->im, job->store, &identity, build_grid, job, &job->grid);
     return NULL;
 }
@@ -308,8 +345,11 @@ int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_el
             job->y0 = (double)ty * src->tile_m;
             job->cell_m = src->cell_m;
             job->n = n;
-            if (!tile_url(src->url, lround(job->x0 / 1000), lround(job->y0 / 1000), job->url,
-                          sizeof(job->url)))
+            job->first_year = src->first_year;
+            if (src->first_year > 0)
+                snprintf(job->url, sizeof(job->url), "%s", src->url);
+            else if (!tile_url(src->url, lround(job->x0 / 1000), lround(job->y0 / 1000), job->url,
+                               sizeof(job->url)))
                 rc = step_fail(ctx, V3_ERR_INTERNAL, "bad tile URL %s", src->url);
         }
     }
@@ -329,8 +369,9 @@ int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_el
             continue;
         store_handle_t h;
         if (job->bad_file) {
-            rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s: %s is not a zipped xyz grid",
-                           src->label, job->url);
+            rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
+                           "%s: %s is neither a zipped xyz grid nor a GeoTIFF", src->label,
+                           job->url);
         } else if (job->rc != 0) {
             rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s: download of %s failed (HTTP %u)",
                            src->label, job->url, job->http_status);

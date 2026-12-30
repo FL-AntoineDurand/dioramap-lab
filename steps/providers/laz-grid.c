@@ -8,11 +8,9 @@
 
 #include <jansson.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "v3/cached_compute.h"
 #include "v3/hash.h"
 #include "v3/lazperf.h"
 #include "v3/store.h"
@@ -21,110 +19,23 @@
 #include "drivers.h"
 #include "raster.h"
 #include "upstream.h"
+#include "whole-file.h"
 
 // ---------------------------------------------------------------------------
-// Downloading a file
+// Points of a file
 // ---------------------------------------------------------------------------
-
-// The agencies serve one connection slowly and several at full speed. Short
-// pieces also stay clear of the request timeout.
-enum { READ_THREADS = 4, PIECE_LEN = 4 << 20 };
-
-#define MAX_FILE_LEN ((uint64_t)2 << 30)
-
-typedef struct file_job {
-    fetch_client_t* client;
-    const char* url;
-    uint8_t* bytes;
-    size_t len;
-    bool bad_file;
-    pthread_mutex_t lock;
-    size_t next; // first byte nobody reads yet
-    bool failed;
-} file_job_t;
-
-static void* download_pieces(void* vjob) {
-    file_job_t* job = vjob;
-    fetch_range_session_t* session = fetch_range_session_new(); // NULL works too
-    for (;;) {
-        pthread_mutex_lock(&job->lock);
-        const size_t at = job->failed ? job->len : job->next;
-        const size_t len = job->len - at < PIECE_LEN ? job->len - at : PIECE_LEN;
-        job->next = at + len;
-        pthread_mutex_unlock(&job->lock);
-        if (len == 0)
-            break;
-        fetch_response_t resp;
-        const int rc = fetch_get_range(job->client, session, job->url, at, len, &resp);
-        const bool ok = rc == 0 && resp.body_len == len;
-        if (ok)
-            memcpy(job->bytes + at, resp.body, len);
-        free(resp.body);
-        if (!ok) {
-            pthread_mutex_lock(&job->lock);
-            job->failed = true;
-            pthread_mutex_unlock(&job->lock);
-        }
-    }
-    fetch_range_session_free(session);
-    return NULL;
-}
-
-// compute_fn_t: the LAZ file, unpacked. Runs on a cache miss.
-static int download_file(void* vjob, uint8_t** out, size_t* out_len) {
-    file_job_t* job = vjob;
-    job->bytes = malloc(job->len);
-    if (!job->bytes)
-        return -1;
-    pthread_t threads[READ_THREADS];
-    int n = 0;
-    while (n < READ_THREADS - 1 && pthread_create(&threads[n], NULL, download_pieces, job) == 0)
-        n++;
-    download_pieces(job);
-    for (int i = 0; i < n; i++)
-        pthread_join(threads[i], NULL);
-    if (job->failed) {
-        free(job->bytes);
-        return -1;
-    }
-    if (job->len >= 4 && memcmp(job->bytes, "PK\x03\x04", 4) == 0) {
-        size_t len = 0;
-        char* laz = zip_read_file(job->bytes, job->len, ".laz", MAX_FILE_LEN, &len);
-        free(job->bytes);
-        job->bytes = (uint8_t*)laz;
-        job->len = len;
-    }
-    if (!job->bytes || job->len < 4 || memcmp(job->bytes, "LASF", 4) != 0) {
-        free(job->bytes);
-        job->bad_file = true;
-        return -1;
-    }
-    *out = job->bytes;
-    *out_len = job->len;
-    return 0;
-}
 
 int laz_file_read(step_context_t* ctx, fetch_client_t* client, const char* url, uint64_t size,
                   const double bbox[4], uint8_t** out, size_t* out_len, bool* bad_file) {
-    *bad_file = false;
-    if (size == 0 || size > MAX_FILE_LEN) {
-        *bad_file = true;
-        return -1;
-    }
-    char key[640];
-    snprintf(key, sizeof(key), "%s#%llu", url, (unsigned long long)size);
-    const hash_t identity = hash_namespaced("laz-file-1", key, strlen(key));
-    file_job_t job = {.client = client, .url = url, .len = (size_t)size};
-    pthread_mutex_init(&job.lock, NULL);
-    store_t* store = step_runner_store(ctx);
+    static const whole_file_kind_t k_laz = {.suffix = ".laz", .magic = "LASF", .magic_len = 4};
     hash_t file;
-    int rc =
-        cached_compute(step_runner_intent_map(ctx), store, &identity, download_file, &job, &file);
-    pthread_mutex_destroy(&job.lock);
-    *bad_file = job.bad_file;
-    store_handle_t h;
-    if (rc != 0 || store_lookup(store, &file, &h) != 0)
+    if (whole_file_fetch(ctx, client, url, size, &k_laz, &file, bad_file) != 0)
         return -1;
+    store_t* store = step_runner_store(ctx);
+    store_handle_t h;
+    if (store_lookup(store, &file, &h) != 0)
+        return -1;
+    int rc;
     laz_points_t* points = laz_points_new(bbox);
     if (!points) {
         rc = -1;
@@ -172,24 +83,21 @@ int driver_laz_grid(step_context_t* ctx, const provider_t* p, const provider_til
             rc = step_fail(ctx, V3_ERR_INTERNAL, "bad tile URL %s", src->url);
             break;
         }
-        // The first bytes tell whether the tile exists, and its size: a file
-        // that the agency replaces gets another cache entry.
-        fetch_response_t resp;
-        const int got = fetch_get_range(client, NULL, url, 0, 4, &resp);
-        free(resp.body);
-        if (got != 0 && resp.status_code == 404)
-            continue;
-        if (got != 0 || resp.total_len == 0) {
+        uint64_t size = 0;
+        uint32_t status = 0;
+        if (whole_file_size(client, url, &size, &status) != 0) {
+            if (status == 404)
+                continue;
             rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s: %s does not answer (HTTP %u)",
-                           src->label, url, resp.status_code);
+                           src->label, url, status);
             break;
         }
         char name[48];
         snprintf(name, sizeof(name), "%ld_%ld", x, y);
         json_t* it =
             json_pack("{s:s, s:s, s:s, s:b, s:s, s:I, s:[f,f,f,f], s:i}", "url", url, "name", name,
-                      "edition", src->label, "range", 1, "format", "laz", "size",
-                      (json_int_t)resp.total_len, "bbox", b[0], b[1], b[2], b[3], "version", 1);
+                      "edition", src->label, "range", 1, "format", "laz", "size", (json_int_t)size,
+                      "bbox", b[0], b[1], b[2], b[3], "version", 1);
         items[n] = it ? json_dumps(it, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
         json_decref(it);
         if (!items[n++])

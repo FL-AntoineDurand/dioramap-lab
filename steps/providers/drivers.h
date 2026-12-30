@@ -21,6 +21,12 @@ int driver_stac_image(step_context_t* ctx, const provider_t* p, const provider_i
                       const double bbox[4], int size_px, const char* layer, uint8_t** out,
                       size_t* out_len);
 
+// Large JPEG 2000 files, one per square tile of a regular grid. Only the parts
+// that show the scene are read. `layer` lists the three bands to use, "4,1,2".
+int driver_jp2_tiles(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                     const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                     size_t* out_len);
+
 // WMS 1.3.0 GetMap, image/x-bil;bits=32 (raw float32). Values are passed
 // through untouched unless the source asks for hole filling.
 int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
@@ -34,7 +40,8 @@ int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_
 int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      int size_px, float* z, float** out);
 
-// Text files "x y z" in zip archives, one per square tile of a regular grid.
+// Text files "x y z" in zip archives, or float32 GeoTIFF files, one per square
+// tile of a regular grid.
 // Resampled here (bilinear). A tile the agency does not publish is a hole.
 int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      const double bbox[4], int size_px, const char* layer, float** out);
@@ -73,6 +80,11 @@ int driver_wfs_tile_index(step_context_t* ctx, const provider_t* p, const provid
 int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
 
+// Whole shapefiles, zipped or not, one per district (`files`). A file is downloaded
+// once, and kept for the next scenes. Its attributes are left out.
+int driver_shapefiles(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                      const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
+
 // True when one of the source's drop rules matches.
 bool vector_is_dropped(const provider_vector_t* src, json_t* feature);
 
@@ -98,10 +110,14 @@ int driver_laz_grid(step_context_t* ctx, const provider_t* p, const provider_til
 // is malloc'ed. Returns -1 when the bytes are not a polygon shapefile.
 typedef struct shapefile_hit {
     uint32_t row;
+    size_t at; // where the shape starts in the file
     double bounds[4];
 } shapefile_hit_t;
 int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefile_hit_t** hits,
                    size_t* n);
+
+// The shape at `at` as a GeoJSON geometry, or NULL when it is not a sound polygon.
+json_t* shapefile_polygon(const uint8_t* shp, size_t len, size_t at);
 
 // Where a text field is in a dBASE file, from the first bytes of the file.
 typedef struct dbf_field {

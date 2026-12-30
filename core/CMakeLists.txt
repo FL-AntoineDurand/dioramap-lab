@@ -276,6 +276,7 @@ pkg_check_modules(PROJ REQUIRED IMPORTED_TARGET proj)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
 pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
+pkg_check_modules(OPENJP2 REQUIRED IMPORTED_TARGET libopenjp2)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 
 # Run journal (L6.1) — SQLite-backed history of completed pipeline runs.
@@ -396,12 +397,17 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/gml.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ept.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/stac-image.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/jp2-tiles.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-rp.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/us-3dep.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-bb.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-be.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/laz-grid.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-by.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/whole-file.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/shapefile.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/be-vlg.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ee-maa.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-sn.c
@@ -414,7 +420,7 @@ target_include_directories(dioramap_providers
 target_link_libraries(dioramap_providers PUBLIC
     dioramap_lazperf
     dioramap_runner dioramap_fetch dioramap_coords dioramap_jpeg jansson
-    PkgConfig::TIFF PkgConfig::ZLIB m)
+    PkgConfig::TIFF PkgConfig::ZLIB PkgConfig::OPENJP2 m)
 
 set(FETCHERS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetchers.c
