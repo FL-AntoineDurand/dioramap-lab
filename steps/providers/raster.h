@@ -13,6 +13,12 @@
 float* geotiff_decode_f32(const uint8_t* bytes, size_t len, int width, int height, char* err,
                           size_t err_len);
 
+// Is this a plausible height on Earth? Dead Sea shore -430 m, Everest 8849 m.
+// False for NaN.
+static inline bool raster_is_height(float z) {
+    return z > -1000.0f && z < 9000.0f;
+}
+
 // Set every cell that is not a plausible height on Earth (NaN, infinities,
 // "no data" sentinels such as ±3.4e38 or -9999) to PROVIDER_NO_DATA_M.
 // Returns the number of cells with data.

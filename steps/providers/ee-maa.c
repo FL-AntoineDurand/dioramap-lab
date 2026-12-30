@@ -10,10 +10,11 @@
 // Every spring the towns are flown low ("madal", 20 to 30 points per square
 // metre), every summer a quarter of the country higher ("tava", from 3). The
 // first year that covers a scene is used, so towns come first.
-#define MAA_AMET(survey, edition)                                                                  \
+#define MAA_AMET(survey, edition_)                                                                 \
     {                                                                                              \
-        edition, "https://open-lidar-data.s3.amazonaws.com/data/EE/Maa_amet/ALS_" survey           \
-                 "/shp/files_bbox_ALS_" survey ".shp"                                              \
+        .edition = edition_,                                                                       \
+        .url = "https://open-lidar-data.s3.amazonaws.com/data/EE/Maa_amet/ALS_" survey             \
+               "/shp/files_bbox_ALS_" survey ".shp"                                                \
     }
 static const provider_tile_index_t k_indexes[] = {
     MAA_AMET("2023_madal", "Estonia ALS 2023 (towns)"),

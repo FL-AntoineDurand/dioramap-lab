@@ -21,7 +21,8 @@
 //
 // Algorithm (port of bench-v2 viewer/backend/preprocess/shadow-fit.js
 // findBestSunTime, see PLAN-VIEWER-PORT §11 B8):
-//   1. Coarse pass — month ∈ {Mar..Oct}, day ∈ {1, 15}, hour ∈ {9..17},
+//   1. Coarse pass — month ∈ {Mar..Oct}, or {Sep..Apr} south of the equator
+//      where photographs are taken in that summer, day ∈ {1, 15}, hour ∈ {9..17},
 //      minute ∈ {0, 30}. 16 days × 18 times = 288 candidates max.
 //   2. Fine pass — ±7 days × ±15 minutes around the coarse winner,
 //      day step 1, minute step 5. 15 × 7 = 105 candidates.
@@ -257,15 +258,18 @@ static int exec_fn(step_context_t* ctx) {
     static const int coarse_days[] = {1, 15};
     static const int coarse_hours[] = {9, 10, 11, 12, 13, 14, 15, 16, 17};
     static const int coarse_minutes[] = {0, 30};
+    // South of the equator, summer is six months away.
     // These hours are UTC, right for Europe. Elsewhere, shift them to local
     // solar time.
+    const int shift_m = lat < 0 ? 6 : 0;
     const int shift_h = fabs(lon) > 30.0 ? (int)lround(-lon / 15.0) : 0;
     for (size_t mi = 0; mi < sizeof(coarse_months) / sizeof(int); mi++) {
         for (size_t di = 0; di < sizeof(coarse_days) / sizeof(int); di++) {
             for (size_t hi = 0; hi < sizeof(coarse_hours) / sizeof(int); hi++) {
                 for (size_t qi = 0; qi < sizeof(coarse_minutes) / sizeof(int); qi++) {
                     int y, mo, d, h, mn;
-                    offset_date(params.year, coarse_months[mi], coarse_days[di], coarse_hours[hi],
+                    const int month = (coarse_months[mi] - 1 + shift_m) % 12 + 1;
+                    offset_date(params.year, month, coarse_days[di], coarse_hours[hi],
                                 coarse_minutes[qi], 0, shift_h * 60, &y, &mo, &d, &h, &mn);
                     evaluate_candidate(y, mo, d, h, mn,
                                        lat, lon, &params, maxZ, &ceiling, cols, rows,
@@ -344,7 +348,7 @@ static const step_write_t writes_arr[] = {
 
 const step_def_t find_best_sun_time_def = {
     .name = "find-best-sun-time",
-    .version = 1,
+    .version = 2, // v2: summer of the southern hemisphere
     .reads = reads_arr,
     .n_reads = 3,
     .writes = writes_arr,

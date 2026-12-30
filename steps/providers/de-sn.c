@@ -11,8 +11,9 @@
 #define GEOSN "https://geodienste.sachsen.de/"
 
 static const provider_tile_index_t k_indexes[] = {
-    {"Saxony ALS 2015-2023", "https://open-lidar-data.s3.amazonaws.com/data/DE/GeoSN/"
-                             "lidar_2015-2023/shp/files_bbox_lidar_2015-2023.shp"},
+    {.edition = "Saxony ALS 2015-2023",
+     .url = "https://open-lidar-data.s3.amazonaws.com/data/DE/GeoSN/"
+            "lidar_2015-2023/shp/files_bbox_lidar_2015-2023.shp"},
 };
 
 // The agency adds computed points on a grid: 62 where the ground is hidden,

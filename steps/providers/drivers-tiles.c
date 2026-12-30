@@ -16,7 +16,9 @@
 #include "v3/store.h"
 
 #include "drivers.h"
+#include "raster.h"
 #include "upstream.h"
+#include "whole-file.h"
 
 static int cmp_cstr(const void* a, const void* b) {
     return strcmp(*(const char* const*)a, *(const char* const*)b);
@@ -178,7 +180,8 @@ enum { COV = 16 };
 typedef struct tile_pick {
     const double* bbox;
     const char* edition;
-    char** items; // copc-tile-urls elements
+    const char* format; // "laz": plain files, whose size the item tells; NULL: COPC
+    char** items;       // copc-tile-urls elements
     size_t n, cap;
     bool covered[COV][COV];
 } tile_pick_t;
@@ -189,7 +192,8 @@ static bool pick_touches(const tile_pick_t* pk, const double b[4]) {
 }
 
 // Returns 0, or -1 when out of memory.
-static int pick_add(tile_pick_t* pk, const double b[4], const char* url, const char* version) {
+static int pick_add(tile_pick_t* pk, const double b[4], const char* url, const char* version,
+                    uint64_t size) {
     const double* q = pk->bbox;
     for (int r = 0; r < COV; r++) {
         for (int c = 0; c < COV; c++) {
@@ -212,6 +216,10 @@ static int pick_add(tile_pick_t* pk, const double b[4], const char* url, const c
     json_t* it = json_pack("{s:s, s:s, s:s, s:b, s:[f,f,f,f], s:s}", "url", url, "name",
                            basename_of(url), "edition", pk->edition, "range", 1, "bbox", q[0], q[1],
                            q[2], q[3], "version", version ? version : "");
+    if (it && pk->format) {
+        json_object_set_new(it, "format", json_string(pk->format));
+        json_object_set_new(it, "size", json_integer((json_int_t)size));
+    }
     char* txt = it ? json_dumps(it, JSON_COMPACT | JSON_REAL_PRECISION(12)) : NULL;
     json_decref(it);
     if (!txt)
@@ -258,7 +266,7 @@ int tile_index_select(const char* json, size_t len, const char* file_property, c
         const char* version = json_string_value(json_object_get(props, "sha256"));
         if (!version)
             version = json_string_value(json_object_get(props, "mtime"));
-        rc = pick_add(&pk, b, url, version);
+        rc = pick_add(&pk, b, url, version, 0);
         if (rc != 0)
             break;
     }
@@ -301,6 +309,10 @@ static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
     double best_cov = 0;
     for (size_t i = 0; i < src->n_indexes && best_cov < 1.0; i++) {
         const provider_tile_index_t* ix = &src->indexes[i];
+        const double* b = ix->bounds;
+        if (b[0] < b[2] && (b[0] >= loc->bbox[2] || b[2] <= loc->bbox[0] || b[1] >= loc->bbox[3] ||
+                            b[3] <= loc->bbox[1]))
+            continue;
         char key[1024];
         snprintf(key, sizeof(key), "%s#%s", ix->url, day);
         hash_t blob;
@@ -499,7 +511,7 @@ static int read_archive_index(step_context_t* ctx, const provider_tiles_t* src,
         if (w == 0 || k < 0 || (size_t)k >= sizeof(url))
             rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s tile index (%s): row %u has no file",
                            src->label, ix->edition, hits[i].row);
-        else if (pick_add(&pk, hits[i].bounds, url, NULL) != 0)
+        else if (pick_add(&pk, hits[i].bounds, url, NULL, 0) != 0)
             rc = step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
     }
     fetch_range_session_free(session);
@@ -518,4 +530,113 @@ int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const pr
                               const provider_location_t* loc, char*** out_items, size_t* out_n) {
     (void)p;
     return find_in_generations(ctx, src, loc, read_archive_index, out_items, out_n);
+}
+
+// ---------------------------------------------------------------------------
+// OpenTopography: the table of a shapefile holds all there is to know
+// ---------------------------------------------------------------------------
+
+// A trimmed copy of a field. False when it does not fit.
+static bool dbf_text(const uint8_t* row, const dbf_field_t* f, char* out, size_t out_len) {
+    const char* s = (const char*)row + f->offset;
+    size_t n = f->width;
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\0'))
+        n--;
+    while (n > 0 && *s == ' ') {
+        s++;
+        n--;
+    }
+    if (n >= out_len)
+        return false;
+    memcpy(out, s, n);
+    out[n] = '\0';
+    return true;
+}
+
+int dbf_files_in(const uint8_t* dbf, size_t len, const char* file_property, const double bbox[4],
+                 int (*each)(void* user, const double bounds[4], const char* url), void* user) {
+    static const char* const k_names[4][2] = {
+        {"min_x", "MinX"}, {"min_y", "MinY"}, {"max_x", "MaxX"}, {"max_y", "MaxY"}};
+    dbf_field_t side[4], url;
+    for (int k = 0; k < 4; k++)
+        if (dbf_find_field(dbf, len, k_names[k][0], &side[k]) != 0 &&
+            dbf_find_field(dbf, len, k_names[k][1], &side[k]) != 0)
+            return -1;
+    if (dbf_find_field(dbf, len, file_property, &url) != 0)
+        return -1;
+    for (uint32_t i = 0; i < url.n_rows; i++) {
+        const uint64_t at = url.first_row + (uint64_t)i * url.row_len;
+        if (at + url.row_len > len)
+            return -1;
+        char text[256];
+        double b[4];
+        bool ok = true;
+        for (int k = 0; ok && k < 4; k++) {
+            char* end = text;
+            ok = dbf_text(dbf + at, &side[k], text, sizeof(text));
+            if (ok)
+                b[k] = strtod(text, &end);
+            ok = ok && end != text && isfinite(b[k]);
+        }
+        if (!ok || b[0] >= bbox[2] || b[2] <= bbox[0] || b[1] >= bbox[3] || b[3] <= bbox[1])
+            continue;
+        if (!dbf_text(dbf + at, &url, text, sizeof(text)) || each(user, b, text) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+typedef struct opentopo_pick {
+    tile_pick_t pk;
+    step_context_t* ctx;
+    const provider_tiles_t* src;
+    bool failed; // the step has already been told
+} opentopo_pick_t;
+
+static int add_opentopo_file(void* user, const double bounds[4], const char* url) {
+    opentopo_pick_t* op = user;
+    char name[256];
+    snprintf(name, sizeof(name), "\"%s\"", basename_of(url));
+    for (size_t i = 0; i < op->pk.n; i++)
+        if (strstr(op->pk.items[i], name))
+            return 0; // some files are listed twice
+    uint64_t size = 0;
+    uint32_t status = 0;
+    if (whole_file_size(upstream_client(), url, &size, &status) != 0) {
+        op->failed = true;
+        return step_fail(op->ctx, V3_ERR_UPSTREAM_HTTP, "%s: %s does not answer (HTTP %u)",
+                         op->src->label, url, status);
+    }
+    return pick_add(&op->pk, bounds, url, NULL, size);
+}
+
+static int read_opentopo_index(step_context_t* ctx, const provider_tiles_t* src,
+                               const provider_tile_index_t* ix, const store_handle_t* file,
+                               const double bbox[4], char*** items, size_t* n, double* coverage) {
+    const size_t max_len = (size_t)256 << 20;
+    size_t len = 0;
+    char* dbf = zip_read_file(file->bytes, file->len, ".dbf", max_len, &len);
+    opentopo_pick_t op = {
+        .pk = {.bbox = bbox, .edition = ix->edition, .format = "laz"}, .ctx = ctx, .src = src};
+    const int rc = dbf ? dbf_files_in((const uint8_t*)dbf, len, src->file_property, bbox,
+                                      add_opentopo_file, &op)
+                       : -1;
+    free(dbf);
+    if (rc != 0) {
+        free_items(op.pk.items, op.pk.n);
+        return op.failed ? -1
+                         : step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
+                                     "%s tile index (%s) is not a zipped table of files",
+                                     src->label, ix->edition);
+    }
+    *coverage = pick_finish(&op.pk);
+    *items = op.pk.items;
+    *n = op.pk.n;
+    return 0;
+}
+
+int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                          const provider_location_t* loc, char*** out_items, size_t* out_n) {
+    (void)p;
+    return find_in_generations(ctx, src, loc, read_opentopo_index, out_items, out_n);
 }

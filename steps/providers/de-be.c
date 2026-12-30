@@ -12,8 +12,9 @@
 #define GDI "https://gdi.berlin.de/"
 
 static const provider_tile_index_t k_indexes[] = {
-    {"Berlin ALS 2025", "https://open-lidar-data.s3.amazonaws.com/data/DE/Berlin/ALS_2025/"
-                        "shp/files_bbox_ALS_2025.shp"},
+    {.edition = "Berlin ALS 2025",
+     .url = "https://open-lidar-data.s3.amazonaws.com/data/DE/Berlin/ALS_2025/"
+            "shp/files_bbox_ALS_2025.shp"},
 };
 
 static const provider_drop_rule_t k_not_a_roof[] = {

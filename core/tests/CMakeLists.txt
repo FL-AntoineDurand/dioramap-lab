@@ -343,7 +343,8 @@ add_test(NAME pipelines_in_sync COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pipe
 
 # Country providers (steps/providers/) and reading COPC tiles by byte range.
 add_executable(providers_test providers_test.c)
-target_link_libraries(providers_test PRIVATE dioramap_providers dioramap_coords m)
+target_link_libraries(providers_test PRIVATE dioramap_providers dioramap_coords
+    PkgConfig::TIFF m)
 add_test(NAME providers_test COMMAND providers_test)
 
 add_executable(sparse_copc_test sparse_copc_test.cpp)
