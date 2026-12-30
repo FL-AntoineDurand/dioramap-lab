@@ -146,6 +146,11 @@
   photos, terrain model and building outlines, but no parcels, which the state publishes as a picture only.
   The picker's `'de'` includes it. A first scene downloads much: the laser file of the
   square kilometre (0.1 to 0.9 GB) and the building outlines of the district (up to 170 MB, kept for the next ones).
+- **Rhineland-Palatinate is the sixth German state** (`de-rp`): its survey tells ground from the rest, with 10 to 30
+  points per m²; 20 cm photos, terrain model and building outlines, but no parcels. The picker's `'de'` includes it.
+- New shared driver for photos published as large JPEG 2000 files: it reads the pieces of 3 MB that
+  show the scene instead of the 220 MB file. New build dependency: OpenJPEG (`libopenjp2-7-dev`).
+- Terrain tiles can also be GeoTIFF files, and tiles can have the year of the survey in their name.
 - New shared driver for polygons published as whole shapefiles, one per district.
 - Terrain files that write -9999 for "no height" no longer pull the ground down at the edge of lakes
   and borders.

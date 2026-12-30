@@ -73,6 +73,15 @@ The credit is "GeoBasis-DE / LGB (dl-de/by-2-0)".
 
 The credit is "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de".
 
+**Rhineland-Palatinate** (`geobasis-rlp.de`, `geo4.service24.rlp.de`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning** (point cloud), **DGM1** (terrain) | LVermGeoRP | dl-de/by-2-0 |
+| **DOP20** (orthophotos, RGB and infrared), **Hausumringe** (building outlines) | LVermGeoRP | dl-de/by-2-0 |
+
+The credit is "GeoBasis-DE / LVermGeoRP (dl-de/by-2-0)".
+
 **Saxony** (`geodienste.sachsen.de`, `open-lidar-data.s3.amazonaws.com`):
 
 | Dataset | Source | Licence |

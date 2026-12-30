@@ -53,6 +53,10 @@ typedef struct provider_image {
     // (1 green, 2 blue). 0: red of the colour photo.
     int red_channel;
     bool northing_first; // the CRS is defined with the northing first (WMS 1.3.0)
+    // Files on a regular grid (driver_jp2_tiles), as for provider_elevation_t.
+    double tile_m;
+    double cell_m;
+    int first_year;
 } provider_image_t;
 
 // Bare-earth terrain heights: size_px × size_px float32 cells, north row
@@ -67,8 +71,9 @@ typedef struct provider_elevation {
     bool fill_holes;   // the model has holes (under buildings, water): fill them
     // Files on a regular grid (driver_xyz_tiles). `url` then holds {x} and {y},
     // the kilometres of the tile's south-west corner.
-    double tile_m; // side of a tile
-    double cell_m; // side of a cell
+    double tile_m;  // side of a tile
+    double cell_m;  // side of a cell
+    int first_year; // `url` holds {year} too: the oldest one to look for
     // Survey classes that lie on the terrain, before the class map; ends with 0
     // (driver_lidar_ground).
     uint8_t ground[4];
@@ -234,6 +239,7 @@ extern const provider_t provider_de_bb;
 extern const provider_t provider_de_sn;
 extern const provider_t provider_de_sl;
 extern const provider_t provider_de_by;
+extern const provider_t provider_de_rp;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
