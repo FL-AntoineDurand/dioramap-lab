@@ -23,6 +23,11 @@
   its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
   On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer
   hedges and trees become roofs.
+- **Canada: Quebec** (`ca-qc-17` to `ca-qc-21`): Québec City, Lévis, Saguenay, Gatineau and other places with a laser survey in
+  the national archive, regional photos of 10 to 20 cm. The photos have no infrared, so their greenness stands in for it.
+  Montréal has no sharp free photos and is not covered. Not in the location picker yet.
+- New shared driver for photos from a WMS with a layer for each survey: it asks for one layer at a time, and the next one
+  fills in what the first does not show.
 - **Canada: Ontario** (`ca-on-15` to `ca-on-18`): 1 km laser tiles of the national archive, photos of the province (16 to
   20 cm, with near infrared), terrain from the laser points. There are no building outlines or parcels, so
   `viewer-buildings` makes its models from laser points marked as buildings, where the survey has them. Not in the location picker yet.

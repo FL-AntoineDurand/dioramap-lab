@@ -19,6 +19,11 @@ fetch_client_t* upstream_client(void);
 // Release the client on process teardown. Idempotent.
 void upstream_shutdown(void);
 
+// Download `url` into the store, or find it there. The steps for the two
+// pictures of a scene run side by side: the second one waits here for the file the
+// first one is downloading, and then finds it.
+int upstream_fetch_once(step_context_t* ctx, const char* url, hash_t* blob);
+
 // Fail the step with UPSTREAM_FORMAT when a 2xx response body is not what
 // was asked for (e.g. a WMS answers HTTP 200 + an XML ServiceException
 // instead of a JPEG). Puts the URL, size and a printable excerpt of the
