@@ -15,10 +15,10 @@
 // that places covered before keep their provider.
 static const provider_t* const g_providers[] = {
     &provider_fr_ign,     &provider_nl_ahn,     &provider_de_be,      &provider_de_sn,
-    &provider_de_bb,      &provider_de_sl,      &provider_ee_maa,     &provider_be_bru,
-    &provider_be_vlg,     &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12,
-    &provider_us_3dep_13, &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16,
-    &provider_us_3dep_17, &provider_us_3dep_18, &provider_us_3dep_19,
+    &provider_de_bb,      &provider_de_sl,      &provider_de_by,      &provider_ee_maa,
+    &provider_be_bru,     &provider_be_vlg,     &provider_us_3dep_10, &provider_us_3dep_11,
+    &provider_us_3dep_12, &provider_us_3dep_13, &provider_us_3dep_14, &provider_us_3dep_15,
+    &provider_us_3dep_16, &provider_us_3dep_17, &provider_us_3dep_18, &provider_us_3dep_19,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
@@ -40,19 +40,22 @@ const provider_t* provider_by_id(const char* id) {
     return NULL;
 }
 
-static bool outline_contains(const provider_t* p, double lon, double lat) {
-    if (p->lon_range[0] < p->lon_range[1] && !(lon >= p->lon_range[0] && lon < p->lon_range[1]))
-        return false;
+bool ring_contains_point(const double (*ring)[2], size_t n, double lon, double lat) {
     bool in = false;
-    size_t n = p->n_outline;
     for (size_t i = 0, j = n - 1; i < n; j = i++) {
-        const double* a = p->outline[i];
-        const double* b = p->outline[j];
+        const double* a = ring[i];
+        const double* b = ring[j];
         if ((a[1] > lat) != (b[1] > lat) &&
             lon < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0])
             in = !in;
     }
     return in;
+}
+
+static bool outline_contains(const provider_t* p, double lon, double lat) {
+    if (p->lon_range[0] < p->lon_range[1] && !(lon >= p->lon_range[0] && lon < p->lon_range[1]))
+        return false;
+    return ring_contains_point(p->outline, p->n_outline, lon, lat);
 }
 
 const provider_t* provider_for_point(double lon, double lat) {

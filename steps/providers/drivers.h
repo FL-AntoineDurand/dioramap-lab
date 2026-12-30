@@ -73,6 +73,11 @@ int driver_wfs_tile_index(step_context_t* ctx, const provider_t* p, const provid
 int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
 
+// Whole shapefiles, zipped or not, one per district (`files`). A file is downloaded
+// once, and kept for the next scenes. Its attributes are left out.
+int driver_shapefiles(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                      const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
+
 // True when one of the source's drop rules matches.
 bool vector_is_dropped(const provider_vector_t* src, json_t* feature);
 
@@ -98,10 +103,14 @@ int driver_laz_grid(step_context_t* ctx, const provider_t* p, const provider_til
 // is malloc'ed. Returns -1 when the bytes are not a polygon shapefile.
 typedef struct shapefile_hit {
     uint32_t row;
+    size_t at; // where the shape starts in the file
     double bounds[4];
 } shapefile_hit_t;
 int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefile_hit_t** hits,
                    size_t* n);
+
+// The shape at `at` as a GeoJSON geometry, or NULL when it is not a sound polygon.
+json_t* shapefile_polygon(const uint8_t* shp, size_t len, size_t at);
 
 // Where a text field is in a dBASE file, from the first bytes of the file.
 typedef struct dbf_field {

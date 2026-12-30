@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <zlib.h>
 
 #include "v3/cached_compute.h"
@@ -143,12 +144,13 @@ size_t xyz_to_grid(const char* text, size_t len, double x0, double y0, double ce
             const double r = floor((y - y0) / cell_m);
             if (c >= 0 && c < n && r >= 0 && r < n) {
                 out[(size_t)(n - 1 - (int)r) * (size_t)n + (size_t)c] = (float)z;
-                points++;
+                points++; // also where the file says "no height", often -9999
             }
         }
         const char* nl = memchr(s, '\n', (size_t)(end - s));
         s = nl ? nl + 1 : end;
     }
+    raster_normalise_no_data(out, (size_t)n * (size_t)n);
     return points;
 }
 
@@ -198,8 +200,15 @@ typedef struct tile_job {
 // compute_fn_t: runs on a cache miss.
 static int build_grid(void* vjob, uint8_t** out, size_t* out_len) {
     tile_job_t* job = vjob;
+    // Now and then a server of a group refuses a file that the others have: ask
+    // again, twice at most.
     fetch_response_t resp;
-    const int got = fetch_get(job->client, job->url, &resp);
+    int got = fetch_get(job->client, job->url, &resp);
+    for (int again = 0; got != 0 && resp.status_code == 403 && again < 2; again++) {
+        free(resp.body);
+        nanosleep(&(struct timespec){.tv_nsec = 300 * 1000 * 1000}, NULL);
+        got = fetch_get(job->client, job->url, &resp);
+    }
     job->http_status = resp.status_code;
     if (got != 0) {
         free(resp.body);
@@ -228,7 +237,7 @@ static void* run_job(void* vjob) {
     tile_job_t* job = vjob;
     char key[640];
     snprintf(key, sizeof(key), "%s#%d#%g", job->url, job->n, job->cell_m);
-    const hash_t identity = hash_namespaced("xyz-grid-1", key, strlen(key));
+    const hash_t identity = hash_namespaced("xyz-grid-2", key, strlen(key));
     job->rc = cached_compute(job->im, job->store, &identity, build_grid, job, &job->grid);
     return NULL;
 }

@@ -64,6 +64,15 @@ shown anyway.
 
 The credit is "GeoBasis-DE / LGB (dl-de/by-2-0)".
 
+**Bavaria** (`geodaten.bayern.de`, `geoservices.bayern.de`, `download1.bayernwolke.de`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning** (point cloud), **DGM1** (terrain) | Bayerische Vermessungsverwaltung | CC BY 4.0 |
+| **DOP20** (orthophotos, RGB and infrared), **Hausumringe** (building outlines) | Bayerische Vermessungsverwaltung | CC BY 4.0 |
+
+The credit is "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de".
+
 **Saxony** (`geodienste.sachsen.de`, `open-lidar-data.s3.amazonaws.com`):
 
 | Dataset | Source | Licence |
