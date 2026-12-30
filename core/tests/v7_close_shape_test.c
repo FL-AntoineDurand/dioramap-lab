@@ -262,6 +262,58 @@ static void test_points_choose_the_roof(void) {
     n_laser = 0;
 }
 
+// Laser points of a gable 10 m wide with its ridge at x = 5, except between two
+// values of x and two of y. It is 8 m long.
+static void gable_points(double from, double to, double y0, double y1) {
+    static double seen[3 * 4000];
+    static int of[4000];
+    n_laser = 0;
+    for (double x = 0.1; x < 10; x += 0.3)
+        for (double y = 0.1; y < 8; y += 0.3) {
+            if (x > from && x < to && y > y0 && y < y1) continue;
+            seen[3 * n_laser] = x;
+            seen[3 * n_laser + 1] = y;
+            seen[3 * n_laser + 2] = x < 5 ? 3 + 0.8 * x : 11 - 0.8 * x;
+            of[n_laser++] = x < 5 ? 10 : 11;
+        }
+    laser = seen;
+    laser_planes = of;
+}
+
+// A bare place on the ridge of a gable. The outline of one slope runs 2 m past
+// the ridge there, and that of the other one starts only then. Or both end at
+// the bare place, with walls under them. Each slope still ends at the ridge.
+static void test_bare_ridge(void) {
+    const double left[] = {0, 0, 5, 0, 5, 1.5, 7, 1.5, 7, 6.5, 5, 6.5, 5, 8, 0, 8};
+    const double right[] = {5, 0, 10, 0, 10, 8, 5, 8, 5, 6.5, 7, 6.5, 7, 1.5, 5, 1.5};
+    gable_points(3.5, 7.5, 1.5, 6.5);
+    reset();
+    roof(0.8, 0, 3, left, 8);
+    roof(-0.8, 0, 11, right, 8);
+    wall(0, 0, 3, 0, 8, 3, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_ROOF) == 2);
+    CHECK_CLOSE(volume(), 5.0 * 10 * 8, 0.5);
+
+    const double ends[] = {0, 0, 5, 0, 5, 5, 4, 5, 4, 8, 0, 8};
+    const double starts[] = {5, 0, 10, 0, 10, 8, 6, 8, 6, 5, 5, 5};
+    gable_points(3.6, 6.2, 5, 8);
+    reset();
+    roof(0.8, 0, 3, ends, 6);
+    roof(-0.8, 0, 11, starts, 6);
+    wall(0, 0, 3, 0, 8, 3, 0);
+    wall(3.7, 8, 5.96, 3.7, 5, 5.96, 0);
+    wall(6.3, 5, 5.96, 6.3, 8, 5.96, 0);
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_ROOF) == 2);
+    CHECK_CLOSE(volume(), 5.0 * 10 * 8, 0.5);
+    laser = NULL;
+    laser_planes = NULL;
+    n_laser = 0;
+}
+
 // Walls that cost more than the roof on them never take the roof away: a small
 // tall block alone, on a larger roof, and beside one of the same height.
 static void test_tall_and_small(void) {
@@ -540,6 +592,7 @@ int main(void) {
     test_gap_and_overlap();
     test_unseen_gap();
     test_points_choose_the_roof();
+    test_bare_ridge();
     test_tall_and_small();
     test_jogs();
     test_overhang_corner();
