@@ -30,7 +30,7 @@
 #define SAME_HEIGHT_M   0.05   // heights this close at one plan vertex become one corner
 #define CLEAR_M         0.5    // height error that counts as fully wrong
 #define WALL_COST       0.2    // cost of 1 m² of wall, against 1 m² of roof in the wrong place
-#define CORNER_COST     0.15   // cost of one corner in the outline of a roof, on the same scale
+#define CORNER_COST     0.22   // cost of one corner in the outline of a roof, on the same scale
 #define ASTRAY_COST     0.2    // cost of 1 m of outline where the input has no edge
 #define ASTRAY_M        0.30   // this far beside an edge, or ...
 #define ASTRAY_PAST_M   1.0    // ... this far past its end, is still on it
