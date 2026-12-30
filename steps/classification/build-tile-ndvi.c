@@ -116,8 +116,8 @@ static int exec_fn(step_context_t* ctx) {
 
     // Compute raw NDVI per cell. IGN's IRC encodes NIR in the image R
     // channel; the regular ortho's R comes from rgb[i*4+0], unless the
-    // provider asks for the red of the infrared photo (its G channel).
-    const bool own_red = loc.provider->ortho_nir.own_red;
+    // provider asks for the red of the infrared photo.
+    const int red = loc.provider->ortho_nir.red_channel;
     float* raw = safe_malloc_array(cells, sizeof(float));
     if (!raw) {
         free(rgb);
@@ -125,7 +125,7 @@ static int exec_fn(step_context_t* ctx) {
         return -1;
     }
     for (size_t i = 0; i < cells; i++) {
-        float R = (float)(own_red ? irc[i * 4 + 1] : rgb[i * 4]) / 255.0f;
+        float R = (float)(red ? irc[i * 4 + (size_t)red] : rgb[i * 4]) / 255.0f;
         float NIR = (float)irc[i * 4] / 255.0f;
         float denom = NIR + R + 1e-6f;
         raw[i] = (NIR - R) / denom;

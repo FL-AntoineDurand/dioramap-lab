@@ -3,6 +3,7 @@
 // Raster protocol drivers: WMS (JPEG, BIL) and WCS (GeoTIFF).
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,14 +29,15 @@ static int get(step_context_t* ctx, const char* url, const char* label, const ch
 }
 
 static int wms_url(step_context_t* ctx, char* url, size_t url_len, const char* endpoint,
-                   const char* layer, int epsg, const double bbox[4], int size_px,
-                   const char* format) {
+                   const char* layer, int epsg, const double bbox[4], bool northing_first,
+                   int size_px, const char* format) {
+    const int e = northing_first ? 1 : 0; // first of the two numbers of a corner
     int n = snprintf(url, url_len,
                      "%s?SERVICE=WMS&VERSION=1.3.0"
                      "&REQUEST=GetMap&LAYERS=%s&STYLES=&CRS=EPSG:%d"
                      "&BBOX=%.3f,%.3f,%.3f,%.3f&WIDTH=%d&HEIGHT=%d&FORMAT=%s",
-                     endpoint, layer, epsg, bbox[0], bbox[1], bbox[2], bbox[3], size_px, size_px,
-                     format);
+                     endpoint, layer, epsg, bbox[e], bbox[1 - e], bbox[2 + e], bbox[3 - e], size_px,
+                     size_px, format);
     if (n < 0 || (size_t)n >= url_len)
         return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes", url_len);
     return 0;
@@ -50,7 +52,8 @@ int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_ima
     if (src->max_px > 0 && size_px > src->max_px)
         size_px = src->max_px;
     char url[2048];
-    if (wms_url(ctx, url, sizeof(url), src->url, layer, p->epsg, bbox, size_px, "image/jpeg") != 0)
+    if (wms_url(ctx, url, sizeof(url), src->url, layer, p->epsg, bbox, src->northing_first, size_px,
+                "image/jpeg") != 0)
         return -1;
     fetch_response_t resp;
     if (get(ctx, url, src->label, layer, &resp) != 0)
@@ -93,7 +96,7 @@ int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elev
     if (!layer)
         layer = src->layer;
     char url[2048];
-    if (wms_url(ctx, url, sizeof(url), src->url, layer, p->epsg, bbox, size_px,
+    if (wms_url(ctx, url, sizeof(url), src->url, layer, p->epsg, bbox, false, size_px,
                 "image/x-bil;bits=32") != 0)
         return -1;
     fetch_response_t resp;

@@ -390,6 +390,7 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-be.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/be-vlg.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ee-maa.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-sn.c
 )
 target_include_directories(dioramap_providers

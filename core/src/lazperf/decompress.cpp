@@ -81,7 +81,8 @@ void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[
         const double dy = pt->Y() - cy;
         if (dx * dx + dy * dy > r2)
             continue;
-        if (pt->Classification() == drop_class)
+        const int cls = pt->Classification();
+        if (cls == drop_class || (drop_class == LAZ_DROP_NOISE && cls == 18))
             continue;
         fn(*pt);
     }

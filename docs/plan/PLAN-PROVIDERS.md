@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, and Saxony (2026-12-29) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, and Estonia (2026-12-29) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, and Estonia.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -31,7 +31,7 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `be-vlg.c` | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `be-vlg.c`, `ee-maa.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF (2.0.1 and 1.0.0) |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
@@ -137,7 +137,7 @@ These produce, or would produce, a plausible but wrong scene, with no error.
 - **Photos toned apart (done).** The vegetation index takes red from the colour photo and infrared
   from the infrared photo. In France, the Netherlands and Berlin the red of the two photos
   agrees. In Flanders it does not (mean 114 against 133 in Antwerp), and roofs came out as trees.
-  With `own_red` both bands come from the infrared photo.
+  With `red_channel` both bands come from the infrared photo.
 - **Computed points (done).** Saxony adds points that no laser measured: class 62 where the ground
   is hidden, mostly under buildings, and class 40 on water. The first would put a floor under every
   roof, so `noise_class` leaves it out of the scene, but the terrain uses both.
@@ -212,7 +212,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P6 | `de-be` (Berlin), archive tile index, text terrain tiles, noise class | done: seven places viewed or inspected, 15 of 17 buildings modelled |
 | P7 | `be-vlg` (Flanders, Brussels), WCS 1.0.0, vegetation index from the infrared photo alone | done: eight places inspected, four viewed; roofs at seven of eight addresses |
 | P8 | `de-sn` (Saxony), terrain from the point cloud, GML | done: eight places inspected, four viewed; roofs at seven of nine addresses |
-| P9 | Next countries, from the archive where possible (§12) | open |
+| P9 | `ee-maa` (Estonia), high noise left out | done: eight places inspected, four viewed; roofs at ten addresses, four small buildings without a model |
+| P10 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -297,7 +298,8 @@ index files:
 | Berlin 2025 | all | about 22 pts/m² | nothing: done |
 | Flanders and Brussels 2013–2015 | all | 19–65 pts/m² | buildings, parcels and addresses of Brussels: otherwise done |
 | Saxony 2015–2023 | all | 4–24 pts/m² | a terrain service, not needed: done |
-| Saarland 2025 | all | about 4 pts/m² | not checked |
+| Estonia 2020–2023 | all | about 27 pts/m² in towns, 3 elsewhere | a terrain service, not needed: done |
+| Saarland 2025 | all | about 4 pts/m² | nothing: every service answered |
 | Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | open infrared photos (§8) |
 | Slovenia | all | 22–49 pts/m² | its map services did not answer from our test machine |
 | Poland | about 60% of the area, all 18 cities checked | not measured | its map services reset connections from our test machine, but answer from an ordinary one; no key needed |
@@ -359,3 +361,17 @@ of Leipzig, Görlitz, the rocks of Rathen, a farm and the state border. A first 
 - With 4 to 10 points per m² the roof chain splits roofs into many small faces. Two addresses
   in the old town of Görlitz did not finish in 150 s.
 - Everything above ground is one class (20).
+
+**Estonia** has two kinds of survey: towns are flown low every spring, a quarter of the country higher
+every summer. The descriptor lists the town surveys first, newest first, then the country ones. Its
+services want the northing before the easting (`northing_first`), and its infrared photo holds near
+infrared, green and red, so the vegetation index reads the red from the blue channel.
+
+**Checked in Estonia** (2026-12-29): the old town of Tallinn, its harbour, Nõmme, Tartu, Narva, a forest,
+Saaremaa and the island of Ruhnu. A first scene takes 32 to 44 s.
+
+**Known limits in Estonia**
+
+- The agency writes its name, small, on the photos it serves.
+- Colour and infrared photos come from different flights, so tall buildings and trees lean differently.
+- Outside towns there are about 3 points per m²: enough for a scene, not for fine roofs.

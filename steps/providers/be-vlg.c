@@ -164,7 +164,7 @@ const provider_t provider_be_vlg = {
                   .url = VLAANDEREN "OMZ/wms",
                   .layer = "OMZNIR15VL",
                   .max_px = 2048,
-                  .own_red = true},
+                  .red_channel = 1},
     .terrain = {.fetch = driver_wcs_1_0_geotiff,
                 .label = "Flanders elevation WCS",
                 .url = VLAANDEREN "DHMV/wcs",

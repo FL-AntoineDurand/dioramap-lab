@@ -18,6 +18,8 @@ embedder-visible breaking changes.
 - **Saxony**: `'de'` now stands for Berlin and Saxony (`'de-be'`, `'de-sn'`). Map, photos and
   search come from `geodienste.sachsen.de` (add it to a strict CSP). The search is the land
   register: it needs a street and a house number, and answers in one to four seconds.
+- **Estonia** (`'ee'`): map and photos from `tiles.maaamet.ee`, address search from
+  `gsavalik.envir.ee` (add both to a strict CSP).
 - A search service that takes more than 8 s is left out of the results.
 - With several countries, results that contain the longest word of the search
   come first.

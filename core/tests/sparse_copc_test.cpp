@@ -120,6 +120,19 @@ int main(int argc, char** argv) {
     check(std::memcmp(a.intensities, b.intensities, a.n_points * 2) == 0, "same intensities");
     check(std::memcmp(a.num_returns, b.num_returns, a.n_points) == 0, "same returns");
 
+    // Noise is class 7, and class 18 when it hangs high above the ground.
+    laz_pointbuf_t quiet;
+    laz_pointbuf_init(&quiet);
+    check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, LAZ_DROP_NOISE,
+                                     &quiet) == 0,
+          "without noise");
+    size_t kept = 0;
+    for (size_t i = 0; i < a.n_points; i++)
+        kept += a.classifications[i] != 7 && a.classifications[i] != 18;
+    check(quiet.n_points == kept && (argc == 5 || kept < a.n_points),
+          "both kinds of noise left out");
+    laz_pointbuf_free(&quiet);
+
     laz_attrbuf_t ta = {}, tb = {};
     check(laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, LAZ_DROP_NONE,
                                            &ta) == 0,
