@@ -84,6 +84,8 @@ class Face:
 
 
 class House:
+    one_side = False        # scanned from one side only, so that walls cast a shadow
+
     def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None, bare=None):
         """`weak`: plan region where the roof reflects badly and loses most of its points.
         `bare`: plan region where the laser saw nothing at all."""

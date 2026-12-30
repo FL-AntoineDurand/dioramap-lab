@@ -15,6 +15,11 @@
 //      distance to the contour. Sides along or across the slope cost less,
 //      because roofs mostly end that way.
 //   4. Corners: neighbouring sides are extended until they meet.
+//   5. Bare places beside the roof: the laser sees something everywhere, so the
+//      roof ends where it saw something else, not where its points stop. The
+//      outline is drawn again with the bare places it reaches between the roofs
+//      of its building, without crossing a side that is known: one with something
+//      seen beyond it, or one that is straight (the shadow of a wall is bare too).
 //
 // Frame: metres, x and y in plan.
 
@@ -39,6 +44,8 @@ typedef struct v7_ro_scan {
     int           nx, ny;
     uint32_t*     start;    // nx * ny + 1
     uint32_t*     idx;
+    const double* house;    // points of all roofs of the building, n_house of them, or NULL
+    size_t        n_house;
 } v7_ro_scan_t;
 
 int  v7_ro_scan_init(v7_ro_scan_t* s, const double* xy, const int* owner, size_t n);

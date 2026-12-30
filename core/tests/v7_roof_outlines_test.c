@@ -27,7 +27,7 @@ static int g_failed = 0;
 
 #define MOST 40000
 #define ROOF 1
-static double all[2 * MOST], roof[2 * MOST];
+static double all[2 * MOST], roof[2 * MOST], house[2 * MOST];
 static int    owner[MOST];
 static size_t n_all, n_roof;
 static double* out = NULL;
@@ -69,6 +69,12 @@ static int draw(double angle, const v7_ro_disc_t* towers, size_t n_towers) {
     free(out);
     out = NULL;
     if (v7_ro_scan_init(&scan, all, owner, n_all) != 0) return -1;
+    scan.house = house;                       // all roofs, numbered from 1
+    for (size_t i = 0; i < n_all; i++) {
+        if (owner[i] < 1) continue;
+        house[2 * scan.n_house] = all[2 * i];
+        house[2 * scan.n_house++ + 1] = all[2 * i + 1];
+    }
     const int rc = v7_ro_outline(roof, n_roof, angle, ROOF, &scan, towers, n_towers, &out, &n_out);
     v7_ro_scan_free(&scan);
     return rc;
@@ -101,6 +107,17 @@ static int bare_corner(double x, double y) { return hypot(x - 10, y - 6) < 2.2 ?
 static int bare_middle(double x, double y) { return in_box(x, y) && x > 3 && x < 7 ? NOTHING : box(x, y); }
 // The same, but the ground is seen there: this is not one roof.
 static int two_parts(double x, double y) { return in_box(x, y) && x > 3 && x < 7.5 ? -1 : box(x, y); }
+// A house with a ridge at y = 3 and another roof from x = 10 on. One slope is bare up to there.
+static int bare_end(double x, double y) {
+    if (in_box(x, y) && y < 3 && x > 5 + 0.7 * y) return NOTHING;
+    if (x > 10 && x < 13 && y > 0 && y < 6) return 3;
+    return in_box(x, y) && y > 3 ? 2 : box(x, y);
+}
+// A higher house beside it, and nothing seen from the ground in the corner between them.
+static int shadow(double x, double y) {
+    if (x > 10 && x < 14 && y > 0 && y < 11) return 2;
+    return x > 0 && x < 10 && y > 6 && y < 8 ? NOTHING : box(x, y);
+}
 static const v7_ro_disc_t TOWER = {10.0, 6.0, 1.8};
 static int tower_corner(double x, double y) { return hypot(x - TOWER.x, y - TOWER.y) < TOWER.r ? 3 : box(x, y); }
 
@@ -145,6 +162,21 @@ static void test_unseen(void) {
     CHECK(area() < 20.0);                     // the larger part only
 }
 
+// Are all corners below this y?
+static bool stays_below(double y) {
+    for (size_t i = 0; i < n_out; i++) if (out[2 * i + 1] > y) return false;
+    return n_out > 0;
+}
+
+static void test_bare_places_beside(void) {
+    sample(bare_end);                         // on to the end of the house, not past its other sides
+    CHECK(draw(1.5707963, NULL, 0) == 0);
+    CHECK(n_out == 4 && has_corner(10, 0, 0.8) && has_corner(10, 3, 0.8));
+    sample(shadow);                           // a straight edge is an edge, whatever is beyond
+    CHECK(draw(1.5707963, NULL, 0) == 0);
+    CHECK(n_out == 4 && stays_below(6.2));
+}
+
 static void test_stray_point(void) {
     sample(box);
     CHECK(draw(0.0, NULL, 0) == 0);
@@ -171,6 +203,7 @@ static void test_too_little(void) {
 int main(void) {
     test_shapes();
     test_unseen();
+    test_bare_places_beside();
     test_stray_point();
     test_too_little();
     free(out);

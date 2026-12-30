@@ -27,6 +27,7 @@ MARGIN_M = 8.0
 PATCH_M = 0.7            # a roof that reflects badly loses points patch by patch
 PATCH_KEEP = ((0.03, 0.40), (0.25, 0.35), (0.90, 0.25))   # (share of points kept, share of patches)
 GROUND, BUILDING, HIGH_VEGETATION = 2, 6, 5
+ONE_SIDE = tuple((sid, 14.0) for sid, _ in STRIPS)   # every strip from the same side: walls cast a shadow
 
 
 def scan(house, seed=1):
@@ -37,7 +38,7 @@ def scan(house, seed=1):
     top = max([f.outer[:, 2].max() for f in faces] + [t.top for t in house.things]) + 5
     gn = np.array([-house.slope[0], -house.slope[1], 1.0])
     out = []
-    for sid, mean in STRIPS:
+    for sid, mean in ONE_SIDE if house.one_side else STRIPS:
         across = (PULSES_PER_M2 * LINE_ASPECT) ** -0.5
         # Start wide enough that oblique rays still cover the margins.
         pad = top * np.tan(np.radians(abs(mean) + SPREAD_DEG)) + 1

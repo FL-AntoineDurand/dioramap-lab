@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Roofs go on over places where the laser saw nothing** (`v7-roof-outlines` v2): small wings that lost most of
+  their points kept only the part with points, or no roof at all. A roof now ends where the laser saw something
+  else, not where its points stop. The shadow of a wall does not count as such a place. On new synthetic houses with
+  bare places walls go from 84 to 92 and roofs from 94.7 to 96.5, other houses stay about the same.
 - **Roof models compute about four times faster**, with the same result to the byte: 32 buildings of the LoD2 contest take
   42 s instead of 173, and a block in Caen 1.2 s instead of 3.4 (4 cores, downloads not counted). Closing a very
   large building takes a minute instead of five.
