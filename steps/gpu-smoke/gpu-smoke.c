@@ -24,7 +24,7 @@
 
 #ifdef DIORAMAP_CUDA
 // Defined in gpu-smoke.cu
-extern int gpu_smoke_cuda_identity(const void* in, size_t n, void* out);
+extern const char* gpu_smoke_cuda_identity(const void* in, size_t n, void* out);
 #endif
 
 static int exec_fn(step_context_t* ctx) {
@@ -38,9 +38,10 @@ static int exec_fn(step_context_t* ctx) {
         return -1;
     }
 #ifdef DIORAMAP_CUDA
-    if (gpu_smoke_cuda_identity(in, n, out) != 0) {
+    const char* err = gpu_smoke_cuda_identity(in, n, out);
+    if (err) {
         free(out);
-        return -1;
+        return step_fail(ctx, V3_ERR_INTERNAL, "the GPU did not run the test step: %s", err);
     }
 #else
     memcpy(out, in, n);

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "v3/runner.h"
@@ -1722,6 +1723,156 @@ static void test_streaming_caches_like_normal_writes(void) {
 }
 
 // ----------------------------------------------------------------------------
+// GPU steps. The runner only looks at compute_location, so plain C code marked
+// STEP_CL_GPU tests its part of the work without a card.
+// ----------------------------------------------------------------------------
+
+static atomic_int g_on_gpu, g_gpu_max, g_gpu_runs, g_cpu_done, g_cpu_seen;
+
+static void sleep_ms(long ms) {
+    nanosleep(&(struct timespec){.tv_nsec = ms * 1000000L}, NULL);
+}
+
+static int gpu_exec(step_context_t* ctx, const char* out) {
+    const int now = atomic_fetch_add(&g_on_gpu, 1) + 1;
+    int max = atomic_load(&g_gpu_max);
+    while (now > max && !atomic_compare_exchange_weak(&g_gpu_max, &max, now)) {
+    }
+    atomic_fetch_add(&g_gpu_runs, 1);
+    sleep_ms(5);
+    atomic_fetch_sub(&g_on_gpu, 1);
+    size_t n;
+    const void* in = step_read(ctx, PIPELINE_INPUT_ARTIFACT, &n);
+    return in ? step_write_output(ctx, out, in, n) : -1;
+}
+static int gpu_a_exec(step_context_t* ctx) { return gpu_exec(ctx, "gpu-a-out"); }
+static int gpu_b_exec(step_context_t* ctx) { return gpu_exec(ctx, "gpu-b-out"); }
+
+// Runs gpu-a again, as a nested step on the thread of a CPU step.
+static int gpu_nest_exec(step_context_t* ctx) {
+    size_t n;
+    const void* in = step_read(ctx, PIPELINE_INPUT_ARTIFACT, &n);
+    if (!in) return -1;
+    pipeline_t* p = pipeline_new("nested-gpu");
+    pipeline_add_step(p, "gpu-a", NULL);
+    const nested_artifact_t given = {.name = PIPELINE_INPUT_ARTIFACT, .hash = hash_bytes(in, n)};
+    const char* want = "gpu-a-out";
+    hash_t got;
+    const int rc = step_run_nested(ctx, p, NESTED_PRIVATE, &given, 1, &want, 1, &got);
+    pipeline_free(p);
+    return rc == 0 ? step_write_output(ctx, "gpu-nest-out", &got, sizeof(got)) : -1;
+}
+
+// Holds the card until a CPU step has run, for 2 s at most.
+static int gpu_wait_exec(step_context_t* ctx) {
+    for (int i = 0; i < 400 && !atomic_load(&g_cpu_done); i++) sleep_ms(5);
+    atomic_store(&g_cpu_seen, atomic_load(&g_cpu_done));
+    return step_write_output(ctx, "gpu-wait-out", "x", 1);
+}
+static int cpu_flag_exec(step_context_t* ctx) {
+    atomic_store(&g_cpu_done, 1);
+    return step_write_output(ctx, "cpu-flag-out", "y", 1);
+}
+
+static const step_read_t gpu_reads[] = {{.name = PIPELINE_INPUT_ARTIFACT}};
+#define GPU_TEST_STEP(var, step_name, out, where, fn)                                              \
+    static const step_write_t var##_writes[] = {                                                   \
+        {.name = out, .kind = 1, .visibility = STEP_VIS_DEBUG}};                                   \
+    static const step_def_t var = {.name = step_name, .version = 1, .reads = gpu_reads,            \
+                                   .n_reads = 1, .writes = var##_writes, .n_writes = 1,            \
+                                   .compute_location = where, .exec = fn}
+GPU_TEST_STEP(GPU_A_DEF, "gpu-a", "gpu-a-out", STEP_CL_GPU, gpu_a_exec);
+GPU_TEST_STEP(GPU_A_ON_CPU_DEF, "gpu-a", "gpu-a-out", STEP_CL_CPU, gpu_a_exec);
+GPU_TEST_STEP(GPU_B_DEF, "gpu-b", "gpu-b-out", STEP_CL_GPU, gpu_b_exec);
+GPU_TEST_STEP(GPU_NEST_DEF, "gpu-nest", "gpu-nest-out", STEP_CL_CPU, gpu_nest_exec);
+GPU_TEST_STEP(GPU_WAIT_DEF, "gpu-wait", "gpu-wait-out", STEP_CL_GPU, gpu_wait_exec);
+GPU_TEST_STEP(CPU_FLAG_DEF, "cpu-flag", "cpu-flag-out", STEP_CL_CPU, cpu_flag_exec);
+
+typedef struct gpu_run {
+    runner_t* r;
+    int32_t input;
+    int rc;
+} gpu_run_t;
+
+static void* gpu_run_main(void* arg) {
+    gpu_run_t* g = arg;
+    pipeline_t* p = pipeline_new("gpu-steps");
+    pipeline_add_step(p, "gpu-a", NULL);
+    pipeline_add_step(p, "gpu-b", NULL);
+    pipeline_add_step(p, "gpu-nest", NULL);
+    const char* subs[] = {"gpu-a-out", "gpu-b-out", "gpu-nest-out"};
+    g->rc = runner_run(g->r, p, &g->input, sizeof(g->input), subs, 3, NULL);
+    pipeline_free(p);
+    return NULL;
+}
+
+static void test_gpu_steps(void) {
+    char root[256];
+    make_tmpdir(root, sizeof(root));
+    store_t* store = store_open(&(store_config_t){.root_dir = root});
+    intent_map_t* im = open_test_im(root);
+
+    // Several runs at once, with a nested one in each: never two on the card.
+    step_registry_reset();
+    CHECK(step_register(&GPU_A_DEF) == 0 && step_register(&GPU_B_DEF) == 0 &&
+          step_register(&GPU_NEST_DEF) == 0);
+    runner_t* r = runner_new(&(runner_config_t){.store = store, .intent_map = im});
+    enum { RUNS = 4 };
+    pthread_t th[RUNS];
+    gpu_run_t runs[RUNS];
+    for (int i = 0; i < RUNS; i++) {
+        runs[i] = (gpu_run_t){.r = r, .input = 100 + i, .rc = -1};
+        CHECK(pthread_create(&th[i], NULL, gpu_run_main, &runs[i]) == 0);
+    }
+    for (int i = 0; i < RUNS; i++) {
+        pthread_join(th[i], NULL);
+        CHECK(runs[i].rc == 0);
+    }
+    CHECK(atomic_load(&g_gpu_max) == 1);
+    CHECK(atomic_load(&g_gpu_runs) == 3 * RUNS);
+    runner_free(r);
+
+    // A busy card does not hold up the CPU steps, even with one CPU thread.
+    step_registry_reset();
+    CHECK(step_register(&GPU_WAIT_DEF) == 0 && step_register(&CPU_FLAG_DEF) == 0);
+    r = runner_new(&(runner_config_t){.store = store, .intent_map = im, .thread_count = 1});
+    pipeline_t* p = pipeline_new("gpu-and-cpu");
+    pipeline_add_step(p, "gpu-wait", NULL);
+    pipeline_add_step(p, "cpu-flag", NULL);
+    int32_t in = 1;
+    CHECK(runner_run(r, p, &in, sizeof(in), (const char*[]){"gpu-wait-out", "cpu-flag-out"}, 2,
+                     NULL) == 0);
+    CHECK(atomic_load(&g_cpu_seen) == 1);
+    pipeline_free(p);
+    runner_free(r);
+
+    // The same step built for the CPU, then for the GPU, on one cache.
+    const step_def_t* builds[] = {&GPU_A_ON_CPU_DEF, &GPU_A_DEF, &GPU_A_ON_CPU_DEF, &GPU_A_DEF};
+    const int ran[] = {1, 1, 0, 0};
+    in = 7;
+    for (int i = 0; i < 4; i++) {
+        step_registry_reset();
+        CHECK(step_register(builds[i]) == 0);
+        r = runner_new(&(runner_config_t){.store = store, .intent_map = im});
+        p = pipeline_new("one-step");
+        pipeline_add_step(p, "gpu-a", NULL);
+        atomic_store(&g_gpu_runs, 0);
+        CHECK(runner_run(r, p, &in, sizeof(in), (const char*[]){"gpu-a-out"}, 1, NULL) == 0);
+        CHECK(atomic_load(&g_gpu_runs) == ran[i]);
+        const nested_artifact_t none = {.name = PIPELINE_INPUT_ARTIFACT};
+        static hash_t ids[4];
+        ids[i] = step_nested_identity(p, &none, 1);
+        if (i > 0) CHECK((memcmp(&ids[i], &ids[0], sizeof(hash_t)) == 0) == (i == 2));
+        pipeline_free(p);
+        runner_free(r);
+    }
+
+    intent_map_close(im);
+    store_close(store);
+    rm_rf(root);
+}
+
+// ----------------------------------------------------------------------------
 
 int main(void) {
     test_basic_run();
@@ -1751,6 +1902,8 @@ int main(void) {
     // B9 streaming primitive coverage.
     test_streaming_writes_concatenate();
     test_streaming_caches_like_normal_writes();
+
+    test_gpu_steps();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;

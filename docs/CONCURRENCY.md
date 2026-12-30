@@ -549,6 +549,20 @@ Also not the runner's direct concern, but:
 The workers run our `step_task_fn` with **no pool lock held**. This is
 what makes it safe to `pool_submit` from inside `step_task_fn`.
 
+### 6.1 GPU steps
+
+A step with `compute_location = STEP_CL_GPU` goes to `runner->gpu_pool`, a pool of
+one thread, so runs that wait for the card do not use up the CPU threads.
+
+`runner->gpu` is a mutex held while a GPU step computes. It is the one exception to
+invariant 1. The pool alone is not enough: a nested run (`step_run_nested`)
+executes its steps on the thread of the step that started it. Rules:
+
+- Take it holding no other lock. It is the outermost one.
+- It is only taken when the step really computes, not for a cache hit.
+- A thread that has it does not take it again: `step_read` may redo a lost input
+  inside a GPU step.
+
 ---
 
 ## 7. Log subsystem: producer / drain
