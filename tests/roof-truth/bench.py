@@ -23,6 +23,7 @@ import render
 import watertight
 from graph import read_buildings
 from houses import House, catalogue, flat, gable, random_bare, random_clutter, random_houses, random_patchy, random_rows, random_wings
+from rooftop import with_trees
 from scan import scan, write_case
 from score import score
 from straight import jags
@@ -224,6 +225,8 @@ def main():
     ap.add_argument("--bare", action="store_true", help="with --random: N plain houses and N with wings, with bare places along ridges, hips and valleys")
     ap.add_argument("--clutter", action="store_true", help="with --random: N plain houses and N with wings, with trees, hedges, low boxes and ledges at their walls")
     ap.add_argument("--one-side", action="store_true", help="scan every house from one side only, so that walls cast a shadow; without baseline")
+    ap.add_argument("--trees", action="store_true", help="trees hang over the edges of every roof; without baseline")
+    ap.add_argument("--pulses", type=float, metavar="N", help="laser pulses per m2 in each of the three strips, 7 when not given; without baseline")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -235,13 +238,19 @@ def main():
         ap.error("--bin and --out are required")
     if (args.patchy or args.wings or args.rows or args.bare or args.clutter) and not args.random:
         ap.error("--patchy, --wings, --rows, --bare and --clutter go with --random")
-    if (args.random or args.one_side) and args.save_baseline:
+    other_scan = args.one_side or args.trees or args.pulses is not None
+    if args.pulses is not None and args.pulses <= 0:
+        ap.error("--pulses must be more than 0")
+    if (args.random or other_scan) and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
     make = (random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows
             else random_bare if args.bare else random_clutter if args.clutter else random_houses)
     houses = make(args.random, args.seed) if args.random else catalogue()
-    for house in houses.values():
+    for i, house in enumerate(houses.values()):
         house.one_side = args.one_side
+        house.pulses = args.pulses or house.pulses
+        if args.trees:
+            with_trees(house, args.seed * 1000 + i)
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)
     if unknown:
@@ -250,7 +259,7 @@ def main():
     with ProcessPoolExecutor(args.jobs) as pool:
         done = [d for row in pool.map(run_house, [(houses[n], args) for n in names]) for d in row]
     results = {n: s for n, s, _ in done}
-    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() and not args.one_side else {}
+    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() and not other_scan else {}
     worse = report(results, baseline)
     Path(args.out, "scores.json").write_text(json.dumps(results, indent=1))
     rows = [r for *_, r in done if r]
