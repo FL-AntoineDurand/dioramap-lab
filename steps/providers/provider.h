@@ -105,7 +105,7 @@ typedef struct provider_tile_index {
 typedef struct provider_tiles {
     int (*find)(step_context_t* ctx, const provider_t* p, const struct provider_tiles* src,
                 const provider_location_t* loc, char*** items, size_t* n);
-    const char* label;                    // "IGN LiDAR HD", names the survey in error reports
+    const char* label; // "IGN LiDAR HD", names the survey in error reports
     // Query service (WFS driver), or the address of a tile with {x} and {y}, the
     // kilometres of its south-west corner (driver_laz_grid).
     const char* url;
