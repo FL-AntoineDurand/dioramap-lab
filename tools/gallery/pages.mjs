@@ -59,7 +59,8 @@ function index(all) {
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings are [textured models](../plan/PLAN-BUILDING-MODELS.md) (\`buildings: true\` in the viewer, off by default). Trees,
 ground, and the buildings without a good model, such as the largest ones, are laser points coloured by the aerial
-photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. The area around the scene is the photo laid over a coarse terrain.\n`,
+photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. The area around the scene is the
+photo laid over a coarse terrain.\n`,
     grid(cells),
     `## Data
 

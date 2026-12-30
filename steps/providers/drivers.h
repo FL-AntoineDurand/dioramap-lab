@@ -34,6 +34,16 @@ int driver_cog_photos(step_context_t* ctx, const provider_t* p, const provider_i
                       const double bbox[4], int size_px, const char* layer, uint8_t** out,
                       size_t* out_len);
 
+// ArcGIS image services (`surveys`, the preferred one first). What a service leaves
+// black, it has no picture of: the next one fills it in. `layer` as above.
+int driver_arcgis_image(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                        const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                        size_t* out_len);
+
+// Copy the pixels whose bands are all 0 from another picture. Returns how many still
+// are after that. At most 8 bands.
+size_t fill_empty_pixels(uint8_t* pixels, const uint8_t* other, int bands, size_t n);
+
 // For countries without infrared photographs: a picture made from the colour
 // one, whose vegetation index says how green a place is. Leaves come out above
 // 0.1, as in a real one, when `leaf_green` suits the photographs: measure it
@@ -127,6 +137,20 @@ int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const pr
 // surveys as above. The files are plain LAZ, downloaded whole.
 int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                           const provider_location_t* loc, char*** items, size_t* n);
+
+// Folders of an S3 bucket whose files are named after their place
+// (provider_tile_index_t.name): the bucket itself lists the names.
+int driver_s3_tiles(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                    const provider_location_t* loc, char*** out_items, size_t* out_n);
+
+// Does a file name start like `pattern`? Gives the south-west corner it names, in metres.
+bool tile_name_corner(const char* pattern, const char* name, double* x, double* y);
+// The start that all the names of the tiles at west side `x` have in common.
+bool tile_name_prefix(const char* pattern, double x, char* out, size_t out_len);
+// The tiles under `bbox` in one page of a bucket's listing, as elements of
+// copc-tile-urls. `last`: where the next page starts, "" at the end. Exposed for unit tests.
+int s3_page_select(const char* xml, const provider_tile_index_t* ix, double tile_m,
+                   const double bbox[4], char*** items, size_t* n, char* last, size_t last_len);
 
 // Surveys published as Entwine Point Tiles (ept.h). `url` lists them as GeoJSON,
 // with the outline, the name and the address of each. Takes the newest that

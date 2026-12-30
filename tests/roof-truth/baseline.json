@@ -67,9 +67,9 @@
  },
  "mansard": {
   "roof": 100.0,
-  "wall": 99.9,
+  "wall": 99.7,
   "crossing_m": 0.0,
-  "jags": 0
+  "jags": 2
  },
  "butterfly": {
   "roof": 99.8,
@@ -150,14 +150,14 @@
   "jags": 0
  },
  "patchy-roof": {
-  "roof": 100.0,
-  "wall": 98.3,
+  "roof": 99.1,
+  "wall": 97.3,
   "crossing_m": 0.0,
   "jags": 2
  },
  "eave-dormer": {
   "roof": 100.0,
-  "wall": 99.9,
+  "wall": 100.0,
   "crossing_m": 0.0,
   "jags": 1
  },
@@ -168,10 +168,10 @@
   "jags": 1
  },
  "hip-wings": {
-  "roof": 99.3,
-  "wall": 97.9,
-  "crossing_m": 0.3,
-  "jags": 8
+  "roof": 99.0,
+  "wall": 98.9,
+  "crossing_m": 0.0,
+  "jags": 11
  },
  "round-tower": {
   "roof": 100.0,
@@ -217,7 +217,7 @@
  },
  "church-apse": {
   "roof": 100.0,
-  "wall": 95.4,
+  "wall": 95.5,
   "crossing_m": 0.0,
   "jags": 0
  },
@@ -264,9 +264,9 @@
   "jags": 0
  },
  "bare-hip": {
-  "roof": 99.5,
+  "roof": 99.8,
   "wall": 100.0,
   "crossing_m": 0.0,
-  "jags": 1
+  "jags": 0
  }
 }

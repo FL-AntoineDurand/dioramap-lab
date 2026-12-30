@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Roof outlines follow the laser beams** (`v7-roof-outlines` v4): what was seen under a roof counts where its beam came
+  down, so a roof scanned from one side no longer runs into the shadow of its walls. Trees over a roof no longer cut
+  into it, and all points of a roof stay inside its outline. On 231 new synthetic houses of ten hard kinds walls go from 92.2 to
+  95.5 and roofs from 97.7 to 98.1; with trees over the edges walls go from 90 to 95, at 3 points per m2 from 77 to 83.
 - **LoD2 benchmark files closer to the LiDAR**: planes of the pipeline were read at a wrong height and never used, two
   roofs could share a cell so that a gable lost a side, and the strip along the eaves could take a roof from
   elsewhere. Buildings above 140,000 points now run in tiles, and a plain roof replaces found roofs that are far
@@ -11,12 +15,19 @@
   under it. It is at least 1.8 m above the ground, and no narrow strip in front of a wall. On 160 new synthetic
   houses with such things beside them false roofs go from 106 to 8, and roofs from 98.1 to 99.4. Other houses stay the
   same. New: `bench.py --clutter`, and the plane type `other` in the roof graph.
+- **One bad roof edge no longer moves all walls** (`v7-wall-detect` v8): where the laser hit no wall, a quarter of the
+  eaves has to agree on how deep they are. On 60 synthetic hip houses with bare places walls go from 92.5 to 95.6.
 - **No building without walls** (`v7-close-shape` v11): a steep roof near the ground was run on into the ground, and the
   floor of the whole building was lowered to pass under it. The viewer then left out its walls.
 - **Small slopes get a plane of their own** (`v7-grow-refit-merge` v15): a flat patch of points counts as a roof when
   its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
   On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer
   hedges and trees become roofs.
+- **Canada: Ontario** (`ca-on-15` to `ca-on-18`): 1 km laser tiles of the national archive, photos of the province (16 to
+  20 cm, with near infrared), terrain from the laser points. There are no building outlines or parcels, so
+  `viewer-buildings` makes its models from laser points marked as buildings, where the survey has them. Not in the location picker yet.
+- New shared drivers: tiles found by their name in a public S3 bucket, and photos in four bands from an ArcGIS image service.
+- The border of the United States follows the Rainy River more closely near Fort Frances.
 - **New Zealand** (`nz-linz`), almost all of it: the laser surveys of the regional councils, photos of 5 to 40 cm with near
   infrared, the national 1 m terrain, LINZ building outlines and parcels; roofs too. Not in the location picker yet: the official
   background map needs a key.

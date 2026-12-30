@@ -40,7 +40,7 @@ typedef struct provider_location provider_location_t;
 // One survey published as sheets of the agency's own grid, each a large file that
 // can be read in pieces (cog.h).
 typedef struct provider_survey {
-    const char* url;  // folder of the sheets, with the slash at its end
+    const char* url;  // folder of the sheets, with the slash at its end, or service
     int scale;        // of the grid, for agencies that cut it at several scales
     double bounds[4]; // of all the sheets, scene CRS
 } provider_survey_t;
@@ -72,8 +72,8 @@ typedef struct provider_image {
     double tile_m;
     double cell_m;
     int first_year;
-    // Surveys, the preferred one first (driver_cog_photos). `layer` lists the
-    // bands of the files to use, "4,1,2".
+    // Surveys, the preferred one first (driver_cog_photos, driver_arcgis_image).
+    // `layer` lists the bands to use, "4,1,2".
     const provider_survey_t* surveys;
     size_t n_surveys;
     provider_sheet_fn sheet;
@@ -137,6 +137,12 @@ typedef struct provider_tile_index {
     const char* edition; // "AHN6"
     const char* url;     // GeoJSON or shapefile, tile outlines in the scene CRS
     double bounds[4];    // of all its tiles, scene CRS; all 0 when not known
+    // For a survey without an index, whose files are named after their place
+    // (driver_s3_tiles): how the names start, after the folder `url`. {x4} stands
+    // for the first four of the six digits of the tile's west side in metres, {y5}
+    // for the first five of the seven of its south side, # for any digit.
+    const char* name;
+    int name_epsg; // CRS of the places in the names; 0: the one of the scene
 } provider_tile_index_t;
 
 // COPC tiles covering a bbox. The driver returns `n` JSON objects (malloc'ed
@@ -156,7 +162,7 @@ typedef struct provider_tiles {
     const provider_tile_index_t* indexes; // newest first (static index driver)
     size_t n_indexes;
     const char* file_property; // property holding the tile URL
-    double tile_m;             // side of a tile (driver_laz_grid)
+    double tile_m;             // side of a tile (driver_laz_grid, driver_s3_tiles)
 } provider_tiles_t;
 
 // ---------------------------------------------------------------------------
@@ -274,6 +280,10 @@ extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
 extern const provider_t provider_nz_linz;
+extern const provider_t provider_ca_on_15; // UTM zone
+extern const provider_t provider_ca_on_16;
+extern const provider_t provider_ca_on_17;
+extern const provider_t provider_ca_on_18;
 extern const provider_t provider_us_3dep_10; // UTM zone
 extern const provider_t provider_us_3dep_11;
 extern const provider_t provider_us_3dep_12;

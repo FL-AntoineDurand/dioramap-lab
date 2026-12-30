@@ -105,11 +105,21 @@ static void test_places(void) {
     expect_place(39.0, -96.0001, "us-3dep-14", "Kansas, just west of a zone border");
     expect_place(39.0, -96.0, "us-3dep-15", "Kansas, on the zone border");
     expect_place(42.3314, -83.0458, "us-3dep-17", "Detroit");
-    expect_place(42.3000, -83.0300, NULL, "Windsor, across the river from Detroit");
+    expect_place(42.3000, -83.0300, "ca-on-17", "Windsor, across the river from Detroit");
     expect_place(32.7157, -117.1611, "us-3dep-11", "San Diego");
     expect_place(32.5149, -117.0382, NULL, "Tijuana");
     expect_place(49.2827, -123.1207, NULL, "Vancouver");
-    expect_place(43.6532, -79.3832, NULL, "Toronto");
+    expect_place(43.6532, -79.3832, "ca-on-17", "Toronto");
+    expect_place(45.4236, -75.7009, "ca-on-18", "Ottawa");
+    expect_place(45.4765, -75.7013, NULL, "Gatineau, across the river");
+    expect_place(43.0962, -79.0377, "us-3dep-17", "Niagara Falls, New York");
+    expect_place(43.0896, -79.0849, "ca-on-17", "Niagara Falls, Ontario");
+    expect_place(48.6110, -93.4000, "ca-on-15", "Fort Frances");
+    expect_place(48.6000, -93.4100, "us-3dep-15", "International Falls");
+    expect_place(46.5110, -84.3350, "ca-on-16", "Sault Ste. Marie, Ontario");
+    expect_place(44.1628, -77.6500, "ca-on-17", "surveys of zone 17 go beyond it");
+    expect_place(45.5019, -73.5674, NULL, "Montreal");
+    expect_place(49.8951, -97.1384, NULL, "Winnipeg");
     expect_place(-36.8485, 174.7633, "nz-linz", "Auckland");
     expect_place(-41.2865, 174.7762, "nz-linz", "Wellington");
     expect_place(-34.4270, 172.6810, "nz-linz", "Cape Reinga");
@@ -160,7 +170,7 @@ static void test_enable(void) {
                         "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
                         "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                         "Belgium (Brussels), "
-                        "Belgium (Flanders), Switzerland, United States, New Zealand") == 0,
+                        "Belgium (Flanders), Switzerland, United States, New Zealand, Canada") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
@@ -945,6 +955,74 @@ static void test_nz_grid(void) {
     check(!p->ortho_rgb.sheet(&s, 1757209, 5920483, url, 10, b), "address too long");
 }
 
+static void test_tile_names(void) {
+    double x = 0, y = 0;
+    char start[64];
+    check(tile_name_corner("1km17{x4}{y5}", "1km175440493302022LHURON.copc.laz", &x, &y) &&
+              x == 544000 && y == 4933000,
+          "hundreds of metres");
+    check(tile_name_corner("{x3}{y4}", "3675031.copc.laz", &x, &y) && x == 367000 && y == 5031000,
+          "kilometres");
+    check(tile_name_corner("ON_2019####_E{x4}_N{y5}", "ON_20190809_E5790_N48700_CLASS", &x, &y) &&
+              x == 579000 && y == 4870000,
+          "any date");
+    check(!tile_name_corner("ON_2019####_E{x4}_N{y5}", "ON_201908x9_E5790_N48700", &x, &y),
+          "not a date");
+    check(!tile_name_corner("1km17{x4}{y5}", "1km185440493302022L", &x, &y), "another zone");
+    check(!tile_name_corner("1km17{x4}{y5}", "1km175440493", &x, &y), "name cut short");
+    check(!tile_name_corner("1km17{x4}", "1km1754404933", &x, &y), "half a place");
+    check(!tile_name_corner("{x9}{y4}", "3675031", &x, &y), "bad pattern");
+
+    check(tile_name_prefix("1km17{x4}{y5}", 544000, start, sizeof(start)) &&
+              strcmp(start, "1km175440") == 0,
+          "a column of tiles");
+    check(tile_name_prefix("{x4}_{y5}", 63000, start, sizeof(start)) && strcmp(start, "0630_") == 0,
+          "zero in front");
+    check(tile_name_prefix("ON_2019####_E{x4}_N{y5}", 579000, start, sizeof(start)) &&
+              strcmp(start, "ON_2019") == 0,
+          "up to the date");
+    check(!tile_name_prefix("1km17{x4}{y5}", 544000, start, 9), "no room");
+    check(!tile_name_prefix("{x4}", -1000, start, sizeof(start)), "west of the grid");
+
+#define S3_FILE(key) "<Contents><Key>" key "</Key><ETag>&quot;e1&quot;</ETag></Contents>"
+    const provider_tile_index_t ix = {
+        .edition = "A", .url = "https://b.example/pc/A/", .name = "{x3}{y4}"};
+    const double box[4] = {367200, 5031800, 367400, 5032100};
+    char** items = NULL;
+    size_t n = 0;
+    char last[64];
+    check(s3_page_select("<ListBucketResult><IsTruncated>true</IsTruncated>" S3_FILE(
+                             "pc/A/3675031.copc.laz") S3_FILE("pc/A/3675032.copc.laz")
+                             S3_FILE("pc/A/3675033.copc.laz") S3_FILE("pc/A/3675031.txt")
+                                 S3_FILE("pc/B/3675031.copc.laz") "</ListBucketResult>",
+                         &ix, 1000, box, &items, &n, last, sizeof(last)) == 0 &&
+              n == 2,
+          "two of the tiles");
+    check(strstr(items[0], "\"https://b.example/pc/A/3675031.copc.laz\"") && strstr(items[0], "e1"),
+          "address and version of a tile");
+    check(strcmp(last, "pc/B/3675031.copc.laz") == 0, "where to go on");
+    for (size_t i = 0; i < n; i++)
+        free(items[i]);
+    free(items);
+    check(s3_page_select("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+                         &ix, 1000, box, &items, &n, last, sizeof(last)) == 0 &&
+              n == 0 && !last[0],
+          "an empty folder");
+    check(s3_page_select("<html>busy</html>", &ix, 1000, box, &items, &n, last, sizeof(last)) == -1,
+          "not a listing");
+    check(s3_page_select("<ListBucketResult><Contents><Key>pc/A/36", &ix, 1000, box, &items, &n,
+                         last, sizeof(last)) == -1,
+          "a listing cut short");
+}
+
+static void test_fill_empty(void) {
+    uint8_t a[12] = {0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0};
+    const uint8_t b[12] = {1, 2, 3, 4, 9, 9, 9, 9, 0, 0, 0, 0};
+    check(fill_empty_pixels(a, a, 4, 3) == 2, "two pixels without a picture");
+    check(fill_empty_pixels(a, b, 4, 3) == 1, "one is in neither picture");
+    check(a[0] == 1 && a[3] == 4 && a[4] == 5 && a[5] == 0 && a[8] == 0, "the others are kept");
+}
+
 static void test_ept(void) {
     check(ept_survey_year("CO_DRCOG_2_2020") == 2020, "year at the end");
     check(ept_survey_year("CA_SanFrancisco_1_B23") == 2023, "block of a year");
@@ -1084,6 +1162,8 @@ int main(void) {
     test_cog();
     test_opentopo_table();
     test_nz_grid();
+    test_tile_names();
+    test_fill_empty();
     test_shapefile_cut();
     test_stac_sheets();
     test_greenness();

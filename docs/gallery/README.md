@@ -2,11 +2,12 @@
 
 # Gallery
 
-51 places, each built from open data with `viewer-buildings` and drawn by the viewer as it comes, without
+56 places, each built from open data with `viewer-buildings` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings are [textured models](../plan/PLAN-BUILDING-MODELS.md) (`buildings: true` in the viewer, off by default). Trees,
 ground, and the buildings without a good model, such as the largest ones, are laser points coloured by the aerial
-photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. The area around the scene is the photo laid over a coarse terrain.
+photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. The area around the scene is the
+photo laid over a coarse terrain.
 
 <table>
 <tr>
@@ -24,6 +25,9 @@ photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. T
 <tr>
 <td width="50%" valign="top"><a href="united-states.md"><img src="img/us-capitol.jpg" alt="United States: Washington, the Capitol"></a><br><sub><b><a href="united-states.md">United States</a></b> (4 places)<br>Washington, the Capitol</sub></td>
 <td width="50%" valign="top"><a href="new-zealand.md"><img src="img/nz-sky-tower.jpg" alt="New Zealand: Auckland, the Sky Tower"></a><br><sub><b><a href="new-zealand.md">New Zealand</a></b> (4 places)<br>Auckland, the Sky Tower</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="canada.md"><img src="img/ca-ottawa.jpg" alt="Canada: Ottawa, Parliament Hill"></a><br><sub><b><a href="canada.md">Canada</a></b> (5 places)<br>Ottawa, Parliament Hill</sub></td>
 </tr>
 </table>
 
@@ -45,6 +49,7 @@ photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. T
 | [Estonia](estonia.md) |  | airborne laser scanning, 2020 to 2023 | about 27 in towns, 3 elsewhere | `ee-maa` |
 | [United States](united-states.md) |  | USGS 3DEP, survey by survey | 1 or more, often much more in cities | `us` |
 | [New Zealand](new-zealand.md) |  | surveys of the regional councils since 2010, the newest at the place | 2 to 50, mostly 7 to 25 | `nz-linz` |
+| [Canada](canada.md) | Ontario | national archive of regional surveys since 2016, the newest at the place | 7 to 50, mostly 13 to 25 | `ca-on-15, ca-on-16, ca-on-17, ca-on-18` |
 
 Known limits of each: [provider notes](../plan/PLAN-PROVIDERS.md#12-after-the-netherlands-the-archive-germany-and-what-blocks-others). Licences: [DATA-LICENSE.md](../../DATA-LICENSE.md).
 
