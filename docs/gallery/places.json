@@ -11,11 +11,11 @@
         "layers": "BD ORTHO photos, RGE ALTI terrain, cadastre buildings and parcels",
         "note": "LiDAR HD tiles are downloaded whole (about 100 MB each), so the first scene of a place takes minutes.",
         "places": [
-          { "id": "fr-mont-saint-michel", "title": "Mont Saint-Michel", "lat": 48.6360, "lon": -1.5110, "radius": 125, "camera": { "from": 165, "tilt": 18, "distance": 1.95, "at": [-18, 0, 28], "hour": 11 } },
+          { "id": "fr-mont-saint-michel", "buildings": false, "title": "Mont Saint-Michel", "lat": 48.6360, "lon": -1.5110, "radius": 125, "camera": { "from": 165, "tilt": 18, "distance": 1.95, "at": [-18, 0, 28], "hour": 11 } },
           { "id": "fr-chambord", "title": "Château de Chambord", "lat": 47.6161, "lon": 1.5170, "radius": 150, "camera": { "from": 150 } },
           { "id": "fr-carcassonne", "title": "Cité de Carcassonne", "lat": 43.2065, "lon": 2.3640, "radius": 170, "camera": {} },
           { "id": "fr-pont-du-gard", "title": "Pont du Gard", "lat": 43.9475, "lon": 4.5350, "radius": 150, "camera": { "from": 228, "tilt": 20, "distance": 1.4, "hour": 15.2 } },
-          { "id": "fr-rocamadour", "title": "Rocamadour, a village on a cliff", "lat": 44.7995, "lon": 1.6175, "radius": 130, "camera": { "from": 165, "distance": 1.9 } },
+          { "id": "fr-rocamadour", "buildings": false, "title": "Rocamadour, a village on a cliff", "lat": 44.7995, "lon": 1.6175, "radius": 130, "camera": { "from": 165, "distance": 1.9 } },
           { "id": "fr-etretat", "title": "The cliffs of Étretat", "lat": 49.7069, "lon": 0.1935, "radius": 170, "camera": { "from": 45, "tilt": 25, "hour": 9 } },
           { "id": "fr-chenonceau", "title": "Château de Chenonceau, over the river Cher", "lat": 47.3249, "lon": 1.0703, "radius": 120, "camera": { "from": 135, "tilt": 26 } }
         ]
@@ -65,7 +65,7 @@
         "layers": "photos of summer 2015, terrain from the laser points, UrbIS buildings and parcels",
         "places": [
           { "id": "be-brussels", "title": "Grand-Place", "lat": 50.8467, "lon": 4.3525, "radius": 100, "camera": { "from": 150, "distance": 2.1, "at": [0, 0, 20] } },
-          { "id": "be-atomium", "title": "The Atomium", "lat": 50.8949, "lon": 4.3415, "radius": 100, "camera": { "from": 135, "tilt": 16, "distance": 2.2, "at": [0, 0, 42] } }
+          { "id": "be-atomium", "buildings": false, "title": "The Atomium", "lat": 50.8949, "lon": 4.3415, "radius": 100, "camera": { "from": 135, "tilt": 16, "distance": 2.2, "at": [0, 0, 42] } }
         ]
       }
     ]

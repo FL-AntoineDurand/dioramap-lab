@@ -55,9 +55,11 @@ function index(all) {
     });
   });
   return [HEAD, '# Gallery\n',
-    `${n} places, each built from open data with \`viewer-full\` and drawn by the viewer as it comes, without
+    `${n} places, each built from open data with \`viewer-buildings\` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
-Buildings, trees and ground are laser points coloured by the aerial photo. The area around the scene is the
+Buildings are [textured models](../plan/PLAN-BUILDING-MODELS.md) (\`buildings: true\` in the viewer, off by default). Trees,
+ground, and the buildings without a good model, such as the largest ones, are laser points coloured by the aerial
+photo; Mont Saint-Michel, Rocamadour and the Atomium are shown as points only. The area around the scene is the
 photo laid over a coarse terrain.\n`,
     grid(cells),
     `## Data
