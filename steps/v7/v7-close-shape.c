@@ -259,7 +259,7 @@ static int emit_rings(rg_writer_t* w, const v7_cs_outputs_t* o, uint32_t section
     return rg_writer_section_end(w);
 }
 
-static int close_building(const uint8_t* bytes, size_t len, const double c[3],
+static int close_building(step_context_t* ctx, const uint8_t* bytes, size_t len, const double c[3],
                           const double* points, const int* planes_of, size_t n_points,
                           const v7_rp_part_t* parts, size_t n_parts, blob_t* out) {
     static const uint32_t REPLACED[] = {
@@ -281,7 +281,8 @@ static int close_building(const uint8_t* bytes, size_t len, const double c[3],
     }
     if (rg_reader_open(&r, bytes, len) != 0) goto done;
     if (parse_upstream(&r, c, &up) != 0) goto done;
-    if (v7_cs_compute_round(up.planes, up.n_planes, up.polygons, up.n_polygons, points, planes_of, n_points, parts, n_parts, &o) != 0)
+    if (v7_cs_compute_round(up.planes, up.n_planes, up.polygons, up.n_polygons, points, planes_of, n_points, parts, n_parts,
+                            step_runner_pool(ctx), &o) != 0)
         goto done;
     if (rg_writer_passthrough_n(&w, &r, REPLACED, sizeof(REPLACED) / sizeof(REPLACED[0])) != 0) goto done;
     if (emit_planes(&w, &r, &o, c) != 0) goto done;
@@ -344,7 +345,7 @@ static int v7_close_shape_exec(step_context_t* ctx) {
             for (int a = 0; a < 3; a++) local[3 * n_local + (size_t)a] = positions[3 * (size_t)gidx[k] + (size_t)a] - c[a];
             planes_of[n_local++] = owner ? owner[k] : -1;
         }
-        rc = close_building(bytes, len, c, local, planes_of, n_local, parts, n_parts, &out);
+        rc = close_building(ctx, bytes, len, c, local, planes_of, n_local, parts, n_parts, &out);
         free(local);
         free(parts);
         free(planes_of);

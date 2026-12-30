@@ -12,10 +12,9 @@ Consolidates the processing layer of `lidar-algos-bench-v2` (algorithm developme
 ## 1. Aims
 
 1. **Performance.** Move compute off JavaScript/V8. Current hot paths (kd-tree/PCA normal estimation, Sobel, shadow-cast, rasterization, deshadow) are the bottleneck on both bench iteration speed and viewer request latency.
-2. **IP protection.** The algorithms are the product. Shipping readable JavaScript to customer-accessible prod servers leaks the moat. A stripped, statically linked C binary raises the reverse-engineering cost substantially.
-3. **Unify the two projects.** Today the bench and the viewer duplicate primitives (kd-tree, PCA, lambert93, ortho helpers), evolve them independently, and drift. The algorithms are the same asset; they should live in one place.
-4. **Keep the dev UX.** Algorithm development in bench V2 is fast and visual. The target architecture must preserve sub-second edit-to-visualisation loops and rich artifact inspection.
-5. **Be CUDA-ready without committing to CUDA.** The design must accommodate GPU offload later without a redesign.
+2. **Unify the two projects.** Today the bench and the viewer duplicate primitives (kd-tree, PCA, lambert93, ortho helpers), evolve them independently, and drift. The algorithms are the same asset; they should live in one place.
+3. **Keep the dev UX.** Algorithm development in bench V2 is fast and visual. The target architecture must preserve sub-second edit-to-visualisation loops and rich artifact inspection.
+4. **Be CUDA-ready without committing to CUDA.** The design must accommodate GPU offload later without a redesign.
 
 ## 2. Constraints
 
@@ -23,7 +22,7 @@ Consolidates the processing layer of `lidar-algos-bench-v2` (algorithm developme
 - **No dual JS/C capability.** An algorithm is in exactly one language at any moment. When ported, the JS version is deleted on the same PR. No long-term bridge; no graduation back-and-forth.
 - **Static prod binary.** Prod servers run exactly one process. No Node runtime on the customer box. All outbound I/O (control plane, IGN tile fetch) happens from C.
 - **Batch mode is first-class.** The binary must be usable without the WebSocket server — reading a run specification from args or stdin, writing artifacts to a directory. WS is one delivery channel among several, not the framework.
-- **Lab UI and Viewer SDK stay JavaScript.** They run in browsers; they're not IP (no compute in either); they're the right tool for their job.
+- **Lab UI and Viewer SDK stay JavaScript.** They run in browsers, with no compute in either; they're the right tool for their job.
 
 ## 3. Decisions (summary)
 
@@ -46,8 +45,7 @@ Consolidates the processing layer of `lidar-algos-bench-v2` (algorithm developme
 
 Decisions NOT to do (explicit):
 
-- **Not** N-API / Node native addons. Node ecosystem lock-in; `.node` files ship to prod alongside JS source — weaker IP protection than a stripped ELF.
-- **Not** WASM. Easier to reverse than a stripped binary. Defeats the IP goal.
+- **Not** N-API / Node native addons. Node ecosystem lock-in, and a Node runtime stays necessary in production.
 - **Not** shared memory files (`/dev/shm`). Once everything is in one process, no IPC boundary exists. The binary layout that shm was carrying survives as the in-process artifact representation.
 - **Not** a dedicated RPC protocol (gRPC, Cap'n Proto) between server and clients. WS binary frames carry the same layout; adding an RPC framework is overhead.
 
@@ -83,7 +81,6 @@ These nouns are load-bearing. Their definitions are the contract.
 | HTTP(S) | HyperText Transfer Protocol (Secure) |
 | IGN | Institut National de l'Information Géographique (French geographic authority) |
 | IoU | Intersection over Union (metric) |
-| IP | Intellectual Property |
 | JSON(L) | JavaScript Object Notation (Lines) |
 | JWT | JSON Web Token |
 | KDE | Kernel Density Estimation |
@@ -1281,7 +1278,7 @@ Goal: real pipelines and steps landed in v3, producing real artifacts from real 
 
 **Status: ✅ complete (B1–B10).** Canonical milestone list lives in [`PLAN-VIEWER-PORT.md`](plan/PLAN-VIEWER-PORT.md) §11 — do not duplicate it here. One-line summary: B1 (fetcher foundations) → B2 (coords + PROJ) → B3 (array artifacts + COPC) → **B3.5 hash-model refactor** ([`HASH-MODEL.md`](HASH-MODEL.md), commit `f359b50`) → B4 (compute-normals) → B5 (registration chain) → B6 (classification) → B7 (ground + parcels) → B8 (shadow + deshadow) → B9 (streaming retrofit) → B10 (surround fetchers + subscription gating).
 
-Phase B definition-of-done achieved: `viewer-full.json` runs end-to-end against IGN producing the full artifact catalog. All IP-critical algorithms are native C in v3.
+Phase B definition-of-done achieved: `viewer-full.json` runs end-to-end against IGN producing the full artifact catalog. All algorithms are native C in v3.
 
 ### 12.3 Phase C: New frontends
 

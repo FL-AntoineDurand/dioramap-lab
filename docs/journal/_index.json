@@ -1,10 +1,10 @@
 {
-  "generated": "2026-12-30T13:10:44.948Z",
-  "total": 222,
+  "generated": "2026-12-30T13:25:36.823Z",
+  "total": 223,
   "categoryCounts": {
     "development": 83,
     "design": 17,
-    "benchmark": 15,
+    "benchmark": 16,
     "bugfix": 27,
     "experiment": 10,
     "finding": 25,
@@ -12,30 +12,32 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 183,
+    "concluded": 184,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
-    "close-shape": 13,
+    "close-shape": 14,
     "ridges": 1,
     "walls": 9,
     "synthetic": 23,
-    "v7": 64,
+    "v7": 65,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
     "real-data": 6,
-    "performance": 5,
+    "performance": 6,
     "profiling": 2,
     "shadow": 2,
     "normals": 6,
     "kd-tree": 3,
     "simd": 1,
+    "threads": 1,
+    "lod2-contest": 3,
     "lod2": 5,
     "cityjson": 3,
     "benchmark": 15,
@@ -44,7 +46,6 @@
     "grow-refit-merge": 5,
     "tile-signals": 4,
     "hemisphere-segment": 3,
-    "lod2-contest": 2,
     "outlines": 5,
     "bare-places": 1,
     "shadows": 1,
@@ -682,6 +683,27 @@
         "2026-12-29-old-dense-blocks-finish"
       ],
       "path": "2026/12/2026-12-30-faster-steps-on-the-processor.md"
+    },
+    {
+      "id": "2026-12-30-idle-cores-close-the-shape",
+      "date": "2026-12-30",
+      "title": "Idle cores help close the shape, and fewer steps across gaps nobody saw",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "performance",
+        "close-shape",
+        "threads",
+        "lod2-contest",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-roof-steps-that-ask-once",
+        "2026-12-30-several-cores-in-one-step",
+        "2026-12-30-bare-ridges"
+      ],
+      "path": "2026/12/2026-12-30-idle-cores-close-the-shape.md"
     },
     {
       "id": "2026-12-30-lod2-benchmark-four-areas",

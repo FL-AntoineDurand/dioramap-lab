@@ -97,6 +97,19 @@ static v7_cs_outputs_t out;
 static void run(void) {
     v7_cs_outputs_free(&out);
     CHECK(v7_cs_compute(planes, n_in, polygons, n_in, laser, laser_planes, n_laser, &out) == 0);
+
+    // Threads that help do not change the result.
+    thread_pool_t* pool = pool_create(3, 4);
+    v7_cs_outputs_t shared;
+    CHECK(v7_cs_compute_round(planes, n_in, polygons, n_in, laser, laser_planes, n_laser, NULL, 0, pool, &shared) == 0);
+    CHECK(shared.n_points == out.n_points && shared.n_indices == out.n_indices && shared.n_faces == out.n_faces);
+    if (shared.n_points == out.n_points && shared.n_indices == out.n_indices && out.n_points) {
+        CHECK(memcmp(shared.points, out.points, 3 * out.n_points * sizeof(double)) == 0);
+        CHECK(memcmp(shared.indices, out.indices, out.n_indices * sizeof(uint32_t)) == 0);
+    }
+    v7_cs_outputs_free(&shared);
+    pool_shutdown(pool);
+    pool_destroy(pool);
 }
 
 // Number of edges not walked as often one way as the other. 0 for a closed shape.
@@ -523,7 +536,7 @@ static v7_rp_part_t round_part(double x, double y, double floor, uint32_t sides,
 
 static void run_round(const v7_rp_part_t* p, size_t n) {
     v7_cs_outputs_free(&out);
-    CHECK(v7_cs_compute_round(planes, n_in, polygons, n_in, NULL, NULL, 0, p, n, &out) == 0);
+    CHECK(v7_cs_compute_round(planes, n_in, polygons, n_in, NULL, NULL, 0, p, n, NULL, &out) == 0);
     CHECK(out.n_faces > 0);
     CHECK(open_edges() == 0);
 }

@@ -25,6 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "v3/thread_pool.h"
 #include "v7-round-parts-impl.h"
 
 #ifdef __cplusplus
@@ -97,7 +98,8 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
                   const v7_cs_polygon_t* polygons, size_t n_polygons,
                   const double* points, const int* planes_of, size_t n_points, v7_cs_outputs_t* out);
 
-// The same with the round parts of the building.
+// The same with the round parts of the building. The idle threads of `pool`
+// take part, with the same result; it may be NULL.
 /*@
   requires \valid(out);
   requires n_parts == 0 || \valid_read(parts + (0 .. n_parts - 1));
@@ -107,7 +109,8 @@ int v7_cs_compute(const v7_cs_plane_t* planes, size_t n_planes,
 int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
                         const v7_cs_polygon_t* polygons, size_t n_polygons,
                         const double* points, const int* planes_of, size_t n_points,
-                        const v7_rp_part_t* parts, size_t n_parts, v7_cs_outputs_t* out);
+                        const v7_rp_part_t* parts, size_t n_parts,
+                        thread_pool_t* pool, v7_cs_outputs_t* out);
 
 #ifdef __cplusplus
 }
