@@ -153,6 +153,10 @@
   photos, terrain model and building outlines, but no parcels, which the state publishes as a picture only.
   The picker's `'de'` includes it. A first scene downloads much: the laser file of the
   square kilometre (0.1 to 0.9 GB) and the building outlines of the district (up to 170 MB, kept for the next ones).
+- **Gallery by country** ([docs/gallery](docs/gallery/README.md)): real places in every covered country, with pictures taken from
+  the viewer. One list of places makes the pages and the pictures (`tools/gallery`), so a new country is one entry. The README is
+  rewritten around what the engine does today, `docs/README.md` lists the documents, and the location picker has a page of
+  its own.
 - **Rhineland-Palatinate is the sixth German state** (`de-rp`): its survey tells ground from the rest, with 10 to 30
   points per m²; 20 cm photos, terrain model and building outlines, but no parcels. The picker's `'de'` includes it.
 - New shared driver for photos published as large JPEG 2000 files: it reads the pieces of 3 MB that

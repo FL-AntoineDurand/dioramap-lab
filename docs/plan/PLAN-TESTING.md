@@ -189,8 +189,8 @@ Test runs the scenario, captures logs, compares.
 
 ## See also
 
-- [docs/quality/README.md](docs/quality/README.md) — shipped 2026-05-03.  PLAN-TESTING covers *what* to test (units, goldens, smokes); the validation matrix covers *how to exercise the same tests under every form of runtime instrumentation we have access to* (release / ASan+UBSan / TSan+UBSan / coverage / fuzz / valgrind), plus the bundle-build-ship-run procedure for variants we can't run on the dev box.
-- [docs/quality/README.md](../docs/quality/README.md) — quick reference for running the matrix manually.
+- [docs/quality/README.md](../quality/README.md) — shipped 2026-05-03.  PLAN-TESTING covers *what* to test (units, goldens, smokes); the validation matrix covers *how to exercise the same tests under every form of runtime instrumentation we have access to* (release / ASan+UBSan / TSan+UBSan / coverage / fuzz / valgrind), plus the bundle-build-ship-run procedure for variants we can't run on the dev box.
+- [docs/quality/README.md](../quality/README.md) — quick reference for running the matrix manually.
 
 ## Risk / unknowns
 

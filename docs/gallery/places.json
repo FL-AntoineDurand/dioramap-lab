@@ -1,0 +1,208 @@
+[
+  {
+    "id": "france",
+    "name": "France",
+    "regions": [
+      {
+        "name": "France",
+        "provider": "fr-ign",
+        "survey": "IGN LiDAR HD",
+        "density": "10 or more",
+        "layers": "BD ORTHO photos, RGE ALTI terrain, cadastre buildings and parcels",
+        "note": "LiDAR HD tiles are downloaded whole (about 100 MB each), so the first scene of a place takes minutes.",
+        "places": [
+          { "id": "fr-chambord", "title": "Château de Chambord", "lat": 47.6161, "lon": 1.5170, "radius": 150, "camera": { "from": 150 } },
+          { "id": "fr-mont-saint-michel", "title": "Mont Saint-Michel", "lat": 48.6360, "lon": -1.5114, "radius": 170, "camera": { "from": 165, "tilt": 25, "at": [0, 0, 20] } },
+          { "id": "fr-carcassonne", "title": "Cité de Carcassonne", "lat": 43.2065, "lon": 2.3640, "radius": 170, "camera": {} },
+          { "id": "fr-pont-du-gard", "title": "Pont du Gard", "lat": 43.9475, "lon": 4.5350, "radius": 150, "camera": { "from": 228, "tilt": 20, "distance": 1.4, "hour": 15.2 } },
+          { "id": "fr-rocamadour", "title": "Rocamadour, a village on a cliff", "lat": 44.7995, "lon": 1.6175, "radius": 130, "camera": { "from": 165, "distance": 1.9 } },
+          { "id": "fr-chenonceau", "title": "Château de Chenonceau, over the river Cher", "lat": 47.3249, "lon": 1.0703, "radius": 120, "camera": { "from": 135, "tilt": 26 } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "netherlands",
+    "name": "The Netherlands",
+    "regions": [
+      {
+        "name": "The Netherlands",
+        "provider": "nl-ahn",
+        "survey": "AHN6, AHN5 or AHN4, the newest at the place",
+        "density": "19 to 36",
+        "layers": "Beeldmateriaal photos, AHN terrain, BAG buildings, cadastral parcels",
+        "places": [
+          { "id": "nl-delft", "title": "Delft, the market square and the New Church", "lat": 52.0116, "lon": 4.3593, "radius": 100, "camera": { "distance": 2.2, "at": [0, 0, 20] } },
+          { "id": "nl-muiderslot", "title": "Muiderslot, a castle with a moat", "lat": 52.3343, "lon": 5.0714, "radius": 100, "camera": {} },
+          { "id": "nl-amsterdam", "title": "Amsterdam, the Westerkerk", "lat": 52.3745, "lon": 4.8840, "radius": 100, "camera": { "from": 170, "distance": 2.1, "at": [0, 0, 18] } },
+          { "id": "nl-rotterdam", "title": "Rotterdam, the cube houses", "lat": 51.9202, "lon": 4.4905, "radius": 130, "camera": { "from": 285, "hour": 16.5, "distance": 1.6 } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "belgium",
+    "name": "Belgium",
+    "regions": [
+      {
+        "name": "Flanders",
+        "provider": "be-vlg",
+        "survey": "DHMV II, 2013 to 2015",
+        "density": "19 to 65",
+        "layers": "photos of summer 2015, terrain from the laser points, GRB buildings and parcels",
+        "places": [
+          { "id": "be-bruges", "title": "Bruges, the market and the belfry", "lat": 51.2085, "lon": 3.2245, "radius": 100, "camera": { "distance": 2.1, "at": [0, 0, 20] } },
+          { "id": "be-ghent", "title": "Ghent, the Gravensteen castle", "lat": 51.0573, "lon": 3.7208, "radius": 100, "camera": {} },
+          { "id": "be-antwerp", "title": "Antwerp, the cathedral", "lat": 51.2203, "lon": 4.4015, "radius": 110, "camera": { "from": 215, "hour": 15, "distance": 2.2, "at": [0, 0, 25] } }
+        ]
+      },
+      {
+        "name": "Brussels",
+        "provider": "be-bru",
+        "survey": "DHMV II, 2013 to 2015",
+        "density": "19 to 65",
+        "layers": "photos of summer 2015, terrain from the laser points, UrbIS buildings and parcels",
+        "places": [
+          { "id": "be-brussels", "title": "Grand-Place", "lat": 50.8467, "lon": 4.3525, "radius": 100, "camera": { "from": 150, "distance": 2.1, "at": [0, 0, 20] } },
+          { "id": "be-atomium", "title": "The Atomium", "lat": 50.8949, "lon": 4.3415, "radius": 100, "camera": { "from": 135, "tilt": 16, "distance": 2.2, "at": [0, 0, 42] } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "germany",
+    "name": "Germany",
+    "intro": "Germany has no national source: each state publishes its own data, so each is covered on its own.",
+    "regions": [
+      {
+        "name": "Bavaria",
+        "provider": "de-by",
+        "survey": "airborne laser scanning of the state",
+        "density": "about 20",
+        "layers": "state photos and terrain, building outlines, no parcels",
+        "places": [
+          { "id": "de-munich", "title": "Munich, the Frauenkirche", "lat": 48.1386, "lon": 11.5736, "radius": 110, "camera": { "distance": 2.2, "at": [0, 0, 25] } },
+          { "id": "de-neuschwanstein", "title": "Neuschwanstein castle", "lat": 47.5576, "lon": 10.7498, "radius": 130, "camera": { "from": 140, "tilt": 28, "distance": 1.9, "at": [0, 0, 60] } },
+          { "id": "de-regensburg", "title": "Regensburg, the cathedral", "lat": 49.0195, "lon": 12.0982, "radius": 110, "camera": { "from": 210, "hour": 15, "distance": 2.2, "at": [0, 0, 25] } },
+          { "id": "de-nuremberg", "title": "Nuremberg, the castle", "lat": 49.4578, "lon": 11.0760, "radius": 130, "camera": { "distance": 1.9 } }
+        ]
+      },
+      {
+        "name": "Rhineland-Palatinate", "provider": "de-rp", "survey": "airborne laser scanning of the state", "density": "10 to 30",
+        "layers": "state photos, terrain and building outlines, no parcels",
+        "places": [
+          { "id": "de-speyer", "title": "Speyer, the cathedral", "lat": 49.3172, "lon": 8.4424, "radius": 120, "camera": { "distance": 2.0, "at": [0, 0, 20] } },
+          { "id": "de-koblenz", "title": "Koblenz, the Deutsches Eck", "lat": 50.3642, "lon": 7.6055, "radius": 140, "camera": { "from": 60, "hour": 9 } }
+        ]
+      },
+      {
+        "name": "Berlin",
+        "provider": "de-be",
+        "survey": "airborne laser scanning, 2025",
+        "density": "about 22",
+        "layers": "photos of 2025, terrain, ALKIS buildings and parcels",
+        "places": [
+          { "id": "de-berlin-cathedral", "title": "Berlin Cathedral", "lat": 52.5191, "lon": 13.4010, "radius": 130, "camera": { "from": 215, "hour": 15, "distance": 1.9, "at": [0, 0, 20] } },
+          { "id": "de-berlin-charlottenburg", "title": "Charlottenburg Palace", "lat": 52.5209, "lon": 13.2957, "radius": 150, "camera": { "from": 165 } },
+          { "id": "de-berlin-gate", "title": "The Brandenburg Gate", "lat": 52.5163, "lon": 13.3777, "radius": 100, "camera": { "from": 235, "hour": 15.5, "tilt": 25 } }
+        ]
+      },
+      {
+        "name": "Brandenburg",
+        "provider": "de-bb",
+        "survey": "airborne laser scanning of the state, about 40% of it published",
+        "density": "31 in Potsdam",
+        "layers": "state photos and terrain, ALKIS buildings and parcels",
+        "places": [
+          { "id": "de-potsdam-sanssouci", "title": "Potsdam, Sanssouci", "lat": 52.4042, "lon": 13.0385, "radius": 120, "camera": { "from": 170 } },
+          { "id": "de-potsdam-market", "title": "Potsdam, the old market", "lat": 52.3965, "lon": 13.0610, "radius": 120, "camera": { "from": 165, "distance": 1.9, "at": [0, 0, 15] } }
+        ]
+      },
+      {
+        "name": "Saxony",
+        "provider": "de-sn",
+        "survey": "airborne laser scanning, 2015 to 2023",
+        "density": "4 to 24",
+        "layers": "state photos, terrain from the laser points, ALKIS buildings and parcels",
+        "places": [
+          { "id": "de-dresden-frauenkirche", "title": "Dresden, the Frauenkirche", "lat": 51.0519, "lon": 13.7415, "radius": 100, "camera": { "distance": 2.2, "at": [0, 0, 25] } },
+          { "id": "de-dresden-zwinger", "title": "Dresden, the Zwinger", "lat": 51.0530, "lon": 13.7338, "radius": 130, "camera": {} },
+          { "id": "de-moritzburg", "title": "Moritzburg castle", "lat": 51.1675, "lon": 13.6793, "radius": 130, "camera": {} },
+          { "id": "de-koenigstein", "title": "Königstein fortress", "lat": 50.9189, "lon": 14.0567, "radius": 200, "camera": { "distance": 1.6 } }
+        ]
+      },
+      {
+        "name": "Saarland",
+        "provider": "de-sl",
+        "survey": "airborne laser scanning, 2025",
+        "density": "about 4",
+        "layers": "state photos, terrain from the laser points, ALKIS buildings and parcels",
+        "places": [
+          { "id": "de-saarbruecken", "title": "Saarbrücken, the Ludwigskirche", "lat": 49.2318, "lon": 6.9870, "radius": 100, "camera": {} },
+          { "id": "de-mettlach", "title": "Mettlach, on the Saar", "lat": 49.4963, "lon": 6.5965, "radius": 130, "camera": {} },
+          { "id": "de-voelklingen", "title": "The ironworks of Völklingen", "lat": 49.2489, "lon": 6.8460, "radius": 150, "camera": {} }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "switzerland",
+    "name": "Switzerland",
+    "regions": [
+      {
+        "name": "Switzerland and Liechtenstein",
+        "provider": "ch-swisstopo",
+        "survey": "swissSURFACE3D",
+        "density": "15 to 20, and 25 to 40 where flown since 2024",
+        "layers": "SWISSIMAGE photos at 10 cm, swissALTI3D terrain, swissTLM3D buildings, parcels",
+        "note": "There are no open infrared photos, so lawns and trees are told from the greenness of the colour photo and from the survey's own classes.",
+        "places": [
+          { "id": "ch-chillon", "title": "Chillon castle, on Lake Geneva", "lat": 46.4142, "lon": 6.9275, "radius": 110, "camera": { "from": 215, "hour": 15 } },
+          { "id": "ch-bern", "title": "Bern, the minster", "lat": 46.9472, "lon": 7.4511, "radius": 120, "camera": { "from": 150, "tilt": 30, "distance": 1.6, "at": [0, 20, 32] } },
+          { "id": "ch-lucerne", "title": "Lucerne, the Chapel Bridge", "lat": 47.0516, "lon": 8.3075, "radius": 130, "camera": { "from": 170, "tilt": 28, "distance": 1.0, "at": [0, 0, 5] } },
+          { "id": "ch-st-gallen", "title": "St. Gallen, the abbey", "lat": 47.4233, "lon": 9.3772, "radius": 120, "camera": { "distance": 1.9, "at": [0, 0, 15] } },
+          { "id": "li-vaduz", "title": "Vaduz castle, in Liechtenstein", "lat": 47.1395, "lon": 9.5243, "radius": 120, "camera": { "from": 120, "tilt": 30, "distance": 1.15, "at": [30, 35, 45], "hour": 9.5 } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "estonia",
+    "name": "Estonia",
+    "regions": [
+      {
+        "name": "Estonia",
+        "provider": "ee-maa",
+        "survey": "airborne laser scanning, 2020 to 2023",
+        "density": "about 27 in towns, 3 elsewhere",
+        "layers": "photos, terrain from the laser points, ETAK buildings, cadastral units",
+        "places": [
+          { "id": "ee-tallinn", "title": "Tallinn, the town hall square", "lat": 59.4370, "lon": 24.7453, "radius": 110, "camera": { "distance": 1.9, "at": [0, 0, 10] } },
+          { "id": "ee-tallinn-toompea", "title": "Tallinn, Toompea hill", "lat": 59.4358, "lon": 24.7394, "radius": 120, "camera": { "from": 200, "hour": 14.5, "distance": 1.9, "at": [0, 0, 10] } },
+          { "id": "ee-tartu", "title": "Tartu, the town hall square", "lat": 58.3801, "lon": 26.7223, "radius": 100, "camera": {} },
+          { "id": "ee-kuressaare", "title": "Kuressaare castle, on the island of Saaremaa", "lat": 58.2467, "lon": 22.4790, "radius": 130, "camera": {} }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "united-states",
+    "name": "United States",
+    "regions": [
+      {
+        "name": "United States",
+        "provider": "us",
+        "survey": "USGS 3DEP, survey by survey",
+        "density": "1 or more, often much more in cities",
+        "layers": "NAIP photos (0.6 m), terrain from the laser points, USA Structures buildings, no parcels",
+        "note": "Alaska and Hawaii are not covered.",
+        "places": [
+          { "id": "us-capitol", "title": "Washington, the Capitol", "lat": 38.8899, "lon": -77.0091, "radius": 150, "camera": { "from": 235, "hour": 15.5, "distance": 1.7, "at": [0, 0, 15] } },
+          { "id": "us-san-francisco", "title": "San Francisco, the Ferry Building", "lat": 37.7955, "lon": -122.3937, "radius": 130, "camera": { "from": 200, "hour": 14.5, "distance": 1.8, "at": [0, 0, 15] } },
+          { "id": "us-liberty", "title": "New York, the Statue of Liberty", "lat": 40.6892, "lon": -74.0445, "radius": 130, "camera": { "tilt": 24, "at": [0, 0, 20] } },
+          { "id": "us-flatiron", "title": "New York, the Flatiron Building", "lat": 40.7411, "lon": -73.9897, "radius": 150, "camera": { "from": 20, "hour": 9, "distance": 1.9, "at": [0, 0, 25] } }
+        ]
+      }
+    ]
+  }
+]

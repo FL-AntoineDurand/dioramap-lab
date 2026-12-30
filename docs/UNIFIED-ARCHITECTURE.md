@@ -2,6 +2,9 @@
 
 *Design doc. 2026-04.*
 
+> The original design of the engine, written before it was built and before the code was open. It explains why things
+> are as they are, and can differ from the code of today. Start with the [README](../README.md) and [docs/README.md](README.md).
+
 Consolidates the processing layer of `lidar-algos-bench-v2` (algorithm development bench) and `lidar-3d-environment-viewer` (customer-facing 3D viewer SaaS) into a single artifact. The lab UI and the viewer SDK become two consumers of the same core.
 
 ---
@@ -1379,8 +1382,8 @@ After drafting this doc, both existing projects were audited against it. Key ref
 - `lidar-algos-bench-v2/lib/pipeline/steps/index.js` — current step registry
 - `lidar-3d-environment-viewer/backend/pipeline/pipeline.js` — current viewer pipeline
 - `lidar-3d-environment-viewer/docs/COPIED-FROM-BENCH.md` — the duplication this doc eliminates
-- [`quality/README.md`](quality/README.md) + [`docs/quality/README.md`](docs/quality/README.md) — validation matrix design + how-to (cross-ref'd from §18.6)
-- [`plan/PLAN-THIRD-PARTY-RESEARCH.md`](plan/PLAN-THIRD-PARTY-RESEARCH.md) — research-track umbrella plan (gated on `-DDIORAMAP_RESEARCH=ON`, never enters the prod binary). First track: roof-recon ([`research/roof-recon-survey.md`](research/roof-recon-survey.md)).
+- [`quality/README.md`](quality/README.md) + [`docs/quality/README.md`](quality/README.md) — validation matrix design + how-to (cross-ref'd from §18.6)
+- `plan/PLAN-THIRD-PARTY-RESEARCH.md` (not published) — research-track umbrella plan (gated on `-DDIORAMAP_RESEARCH=ON`, never enters the prod binary). First track: roof-recon (`research/roof-recon-survey.md` (not published)).
 
 ---
 

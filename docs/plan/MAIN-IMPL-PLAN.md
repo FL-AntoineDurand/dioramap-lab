@@ -234,7 +234,7 @@ The following are linked only when CMake is configured with
 `-DDIORAMAP_RESEARCH=ON`. The flag defaults to OFF; dev sets it via
 `PROCESSOR_REQUIRED_FLAGS` in `dev-up.sh`, prod (`v3/Dockerfile`)
 leaves it OFF. They exist to support the third-party-evaluation
-tracks documented in [PLAN-THIRD-PARTY-RESEARCH.md](./PLAN-THIRD-PARTY-RESEARCH.md).
+tracks documented in PLAN-THIRD-PARTY-RESEARCH.md (not published).
 
 | Lib | Source | Used by | Status |
 |---|---|---|---|
@@ -294,7 +294,7 @@ Phase C ("new frontends") is detailed in UNIFIED with three workstreams:
 
 Plus a **deferred-infrastructure** bucket distinct from the frontend ports: reverse-index cascade tracking ([`HASH-MODEL.md`](../HASH-MODEL.md)), distributed session lookup, cross-process hot-tier sharing, additional CUDA ports. Not scoped — pulled from the backlog when evidence demands.
 
-A separate **research-track** workstream (gated on `-DDIORAMAP_RESEARCH=ON`, default OFF) evaluates third-party algorithms as candidate v3 step ports without ever entering the production binary or the SDK's subscribe list. Currently active: roof-reconstruction (4 candidates, see [`research/roof-recon-survey.md`](../research/roof-recon-survey.md) for the side-by-side comparison plan). Umbrella plan: [`PLAN-THIRD-PARTY-RESEARCH.md`](PLAN-THIRD-PARTY-RESEARCH.md).
+A separate **research-track** workstream (gated on `-DDIORAMAP_RESEARCH=ON`, default OFF) evaluates third-party algorithms as candidate v3 step ports without ever entering the production binary or the SDK's subscribe list. Currently active: roof-reconstruction (4 candidates, see `research/roof-recon-survey.md` (not published) for the side-by-side comparison plan). Umbrella plan: `PLAN-THIRD-PARTY-RESEARCH.md` (not published).
 
 ### 2026-05-04 cross-cutting refactor: session/session_mgr/batch_ctx encapsulation
 
@@ -304,7 +304,7 @@ The refactor (commit `d91f0ab`) made `session_t`, `session_mgr_t`, `batch_ctx_t`
 
 Same change closed two other latent bugs caught by the audit: `parse_produced_json` realloc-UAF on partial OOM, `cp_verify_key` cache-slot reuse across the unlocked HTTP-roundtrip window.
 
-Validation infrastructure shipped in commit `5bee4cb`: see [docs/quality/README.md](docs/quality/README.md) and [docs/quality/README.md](../docs/quality/README.md).  10 integration scenarios pass on prod under TSan with zero warnings (TSan won't run on the WSL2 dev box; bundle/scp/run procedure documented in of the how-to).
+Validation infrastructure shipped in commit `5bee4cb`: see [docs/quality/README.md](../quality/README.md) and [docs/quality/README.md](../quality/README.md).  10 integration scenarios pass on prod under TSan with zero warnings (TSan won't run on the WSL2 dev box; bundle/scp/run procedure documented in of the how-to).
 
 ---
 

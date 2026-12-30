@@ -188,7 +188,7 @@ Lock-free SPMC (single producer-consumer pattern is too restrictive; use MPSC ri
 - Test harness captures events; smoke pipeline golden event sequence established.
 - Runtime debug toggle works (SIGUSR1 test).
 - Drain-thread shutdown is clean (no dropped final events).
-- **Integration matrix coverage** (per [docs/quality/README.md](docs/quality/README.md)): the log subsystem is exercised end-to-end by every integration scenario (`tests/integration/scenarios/*.sh` set `DIORAMAP_LOG_LEVEL` then redirect processor stderr; assertions parse the structured `run_complete` log lines via `jq`).  TSan-clean on prod 2026-05-04 across all scenarios — validates concurrent emit + drain-thread interaction under load.  Dedicated log-correctness scenarios (e.g. forced ring-buffer drop, runtime debug toggle while events flow) would land under docs/quality/README.md if a regression appears.
+- **Integration matrix coverage** (per [docs/quality/README.md](../quality/README.md)): the log subsystem is exercised end-to-end by every integration scenario (`tests/integration/scenarios/*.sh` set `DIORAMAP_LOG_LEVEL` then redirect processor stderr; assertions parse the structured `run_complete` log lines via `jq`).  TSan-clean on prod 2026-05-04 across all scenarios — validates concurrent emit + drain-thread interaction under load.  Dedicated log-correctness scenarios (e.g. forced ring-buffer drop, runtime debug toggle while events flow) would land under docs/quality/README.md if a regression appears.
 
 ## Open questions
 

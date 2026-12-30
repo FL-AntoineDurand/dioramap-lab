@@ -4,7 +4,7 @@ Composite-visualizer modules — multi-artifact `.viz.js` files that paint
 the production scene shared between **lab-ui** and the **viewer SDK**.
 
 For the umbrella vocabulary (composite vs builtin vs step) see
-[`v3/docs/VISUALIZERS.md`](../../../../docs/VISUALIZERS.md). This
+[`docs/VISUALIZERS.md`](../../../../docs/VISUALIZERS.md). This
 directory is **only** the composite-visualizer subtype.
 
 ## Module shape
