@@ -13,11 +13,14 @@
 bool v7_pt_in_poly(double pu, double pv,
                     const double* polyU, const double* polyV, int n) {
     bool inside = false;
+    bool above_j = n > 0 && polyV[n - 1] > pv;
     for (int i = 0, j = n - 1; i < n; j = i++) {
-        if (((polyV[i] > pv) != (polyV[j] > pv)) &&
+        const bool above_i = polyV[i] > pv;
+        if (above_i != above_j &&
             (pu < (polyU[j] - polyU[i]) * (pv - polyV[i]) / (polyV[j] - polyV[i]) + polyU[i])) {
             inside = !inside;
         }
+        above_j = above_i;
     }
     return inside;
 }

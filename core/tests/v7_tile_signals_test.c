@@ -93,6 +93,13 @@ static double sum_weights(const double* w, int n) {
     return s;
 }
 
+// The weights for one number of directions.
+static void kde_weights(const double* dirBuf, int n, double inv_two_sigma_sq, double* w) {
+    double density[1][K_MAX], all[1][K_MAX];
+    spherical_kde_weights(dirBuf, &n, 1, inv_two_sigma_sq, density, all);
+    memcpy(w, all[0], (size_t)n * sizeof(double));
+}
+
 // ─── spherical_kde_weights: basic invariants ────────────────────────
 
 static void test_kde_weights_sum_to_one(void) {
@@ -105,7 +112,7 @@ static void test_kde_weights_sum_to_one(void) {
     double dirBuf[15];
     double w[5];
     build_dir_buf(dirBuf, offsets, 5);
-    spherical_kde_weights(dirBuf, 5, INV_TWO_SIGMA_SQ, w);
+    kde_weights(dirBuf, 5, INV_TWO_SIGMA_SQ, w);
     CHECK_CLOSE(sum_weights(w, 5), 1.0, 1e-10);
 }
 
@@ -118,7 +125,7 @@ static void test_kde_weights_all_positive(void) {
     double dirBuf[12];
     double w[4];
     build_dir_buf(dirBuf, offsets, 4);
-    spherical_kde_weights(dirBuf, 4, INV_TWO_SIGMA_SQ, w);
+    kde_weights(dirBuf, 4, INV_TWO_SIGMA_SQ, w);
     for (int i = 0; i < 4; i++) CHECK(w[i] > 0);
 }
 
@@ -128,7 +135,7 @@ static void test_kde_n_equals_1(void) {
     double dirBuf[3];
     double w[1];
     build_dir_buf(dirBuf, offsets, 1);
-    spherical_kde_weights(dirBuf, 1, INV_TWO_SIGMA_SQ, w);
+    kde_weights(dirBuf, 1, INV_TWO_SIGMA_SQ, w);
     CHECK_CLOSE(w[0], 1.0, 1e-12);
 }
 
@@ -145,7 +152,7 @@ static void test_kde_uniform_distribution_near_equal_weights(void) {
     double dirBuf[18];
     double w[6];
     build_dir_buf(dirBuf, offsets, 6);
-    spherical_kde_weights(dirBuf, 6, INV_TWO_SIGMA_SQ, w);
+    kde_weights(dirBuf, 6, INV_TWO_SIGMA_SQ, w);
     // All weights should be 1/6 within tolerance (KDE under cube-axis
     // symmetry: each pair sees identical density).
     for (int i = 0; i < 6; i++) {
@@ -173,7 +180,7 @@ static void test_kde_clustered_lower_than_isolated(void) {
     double dirBuf[36];
     double w[12];
     build_dir_buf(dirBuf, offsets, 12);
-    spherical_kde_weights(dirBuf, 12, INV_TWO_SIGMA_SQ, w);
+    kde_weights(dirBuf, 12, INV_TWO_SIGMA_SQ, w);
 
     // Clustered indices [0..9] each should be < either isolated weight.
     for (int i = 0; i < 10; i++) {
@@ -196,7 +203,7 @@ static void test_kde_slope_invariance(void) {
     };
     double dirBuf_flat[12], w_flat[4];
     build_dir_buf(dirBuf_flat, flat, 4);
-    spherical_kde_weights(dirBuf_flat, 4, INV_TWO_SIGMA_SQ, w_flat);
+    kde_weights(dirBuf_flat, 4, INV_TWO_SIGMA_SQ, w_flat);
 
     // Same pattern rotated 45° about X: (x, y, z) → (x, (y-z)/√2, (y+z)/√2)
     double sloped[12];
@@ -211,7 +218,7 @@ static void test_kde_slope_invariance(void) {
     }
     double dirBuf_sloped[12], w_sloped[4];
     build_dir_buf(dirBuf_sloped, sloped, 4);
-    spherical_kde_weights(dirBuf_sloped, 4, INV_TWO_SIGMA_SQ, w_sloped);
+    kde_weights(dirBuf_sloped, 4, INV_TWO_SIGMA_SQ, w_sloped);
 
     for (int i = 0; i < 4; i++) {
         CHECK_CLOSE(w_flat[i], w_sloped[i], 1e-12);
@@ -227,7 +234,7 @@ static void test_kde_identical_directions_equal_weights(void) {
     double dirBuf[15];
     double w[5];
     build_dir_buf(dirBuf, offsets, 5);
-    spherical_kde_weights(dirBuf, 5, INV_TWO_SIGMA_SQ, w);
+    kde_weights(dirBuf, 5, INV_TWO_SIGMA_SQ, w);
     for (int i = 0; i < 5; i++) {
         CHECK_CLOSE(w[i], 0.2, 1e-12);
     }
@@ -329,6 +336,57 @@ static void test_pca_planar_eigenvalues_ordered(void) {
     (void)normal;
 }
 
+// ─── the short cuts give the same bits ──────────────────────────────
+
+static void random_cloud(double* pts, int n) {
+    srand(5);
+    for (int i = 0; i < 3 * n; i++) pts[i] = (double)rand() / RAND_MAX * (i % 3 == 1 ? 0.3 : 4.0);
+}
+
+static void test_kde_sets_match_plain_sums(void) {
+    // One table for several numbers of directions, against a sum for each.
+    double offsets[40 * 3], dirBuf[40 * 3], density[N_CURVS][K_MAX], w[N_CURVS][K_MAX];
+    random_cloud(offsets, 40);
+    build_dir_buf(dirBuf, offsets, 40);
+    const int n[N_CURVS] = {8, 40, 40};
+    spherical_kde_weights(dirBuf, n, N_CURVS, INV_TWO_SIGMA_SQ, density, w);
+    for (int c = 0; c < N_CURVS; c++)
+        for (int j = 0; j < n[c]; j++) {
+            double sum = 0.0;
+            for (int k = 0; k < n[c]; k++) {
+                const double dx = dirBuf[3 * j] - dirBuf[3 * k], dy = dirBuf[3 * j + 1] - dirBuf[3 * k + 1],
+                             dz = dirBuf[3 * j + 2] - dirBuf[3 * k + 2];
+                sum += exp(-(dx * dx + dy * dy + dz * dz) * INV_TWO_SIGMA_SQ);
+            }
+            CHECK(density[c][j] == sum);
+        }
+}
+
+static void test_threads_do_not_change_the_result(void) {
+    enum { N = 3000 };
+    double* pts = (double*)malloc(3 * N * sizeof(double));
+    random_cloud(pts, N);
+    kd_tree_t tree;
+    CHECK(kd_build(&tree, pts, N) == 0);
+    v7_ts_params_t p;
+    v7_ts_params_default(&p);
+    v7_ts_outputs_t alone, shared;
+    v7_ts_outputs_init(&alone);
+    v7_ts_outputs_init(&shared);
+    CHECK(v7_ts_compute(pts, N, &tree, &p, &alone) == 0);
+    p.pool = pool_create(3, 4);
+    CHECK(v7_ts_compute(pts, N, &tree, &p, &shared) == 0);
+    CHECK(memcmp(alone.tile_normals, shared.tile_normals, 3 * N * sizeof(float)) == 0);
+    CHECK(memcmp(alone.curvatures_k32, shared.curvatures_k32, N * sizeof(float)) == 0);
+    CHECK(memcmp(alone.eigen_reliability, shared.eigen_reliability, N * sizeof(float)) == 0);
+    pool_shutdown(p.pool);
+    pool_destroy(p.pool);
+    v7_ts_outputs_free(&alone);
+    v7_ts_outputs_free(&shared);
+    kd_free(&tree);
+    free(pts);
+}
+
 // ─── main ───────────────────────────────────────────────────────────
 
 int main(void) {
@@ -343,6 +401,9 @@ int main(void) {
     test_pca_recovers_upward_normal_on_flat();
     test_pca_recovers_tilted_plane_normal();
     test_pca_planar_eigenvalues_ordered();
+
+    test_kde_sets_match_plain_sums();
+    test_threads_do_not_change_the_result();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;

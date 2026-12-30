@@ -934,64 +934,113 @@ static int restore_lost(shape_t* s, const v7_pc_edge_t* edges, int n_edges, cons
 
 typedef struct box { float at[4]; } box_t;   // lowest x, y, highest x, y
 
+// From a cell over one of its edges: the cell there or -1, the line under the
+// edge, and 2 * edge, plus 1 for the cell on its right.
+typedef struct way { int cell, line, side; } way_t;
+
+typedef struct plot { box_t around; double area; } plot_t;
+
+// The state of a cell, as state_of() gives it, and the last group it was in.
+typedef struct mark { int state, group; } mark_t;
+
 // The cells with their edges looked up by cell and by vertex, and the line
 // under each edge.
 typedef struct mesh {
     const v7_pc_edge_t* edges;
     int  n_edges;
     int *first, *list;      // edges of cell i: list[first[i]..first[i+1])
+    way_t *way;             // the same, as ways out of the cell
+    plot_t *plot;           // of cell i
     int *at_first, *at;     // edges of vertex v
     int *line;
     bool *astray;           // no edge of an input outline and no wall runs here
-    double *area;           // of cell i
     size_t n_tests;         // tests in one pass of straighten(): two for each two edges at a vertex
     box_t *wedge;           // per test: around the cells it looks at where nothing differs
+    box_t *wedges;          // per vertex: around those of its tests
 } mesh_t;
 
 // A move under test: give the cells of `group` another label, or, for an
 // overhang, add them to roof `over` or take them away from it.
 typedef struct move {
     int   over;             // NOTHING when labels are moved
+    mark_t *marks;          // of every cell
     int  *group, n;
-    int  *in;               // per cell: stamp of the group it was last in
-    int   stamp;
+    int   stamp;            // of this group
     int  *verts, n_verts;   // vertices of the group
     int  *vert_in;
     int  *roof_of;          // per cell: connected roof it was in at first, as its first cell
     double *lose, *gain;    // per such roof: area it can still give away, and take
-    float box[4];           // around the cells that collect() looked at last
+    uint8_t *hangs;         // per cell, for an overhang: 1 when it can hang there, 2 when not, 0 not known yet
+    bool  worn;             // the roof of the first cell has less left to lose than the group, which has
+                            // cells of other roofs too: the answer can differ from another cell
+    box_t box;              // around the cells that collect() looked at last
 } move_t;
 
 static int line_under(const shape_t* s, int v0, int v1);
 
 static void mesh_free(mesh_t* m) {
     free(m->first); free(m->list); free(m->at_first); free(m->at); free(m->line); free(m->astray);
-    free(m->area); free(m->wedge);
+    free(m->wedge); free(m->wedges); free(m->way); free(m->plot);
 }
 
-// True when the cell edge follows the segment.
-static bool follows(const shape_t* s, const v7_pc_edge_t* e, double x0, double y0, double x1, double y1) {
+// True when the cell edge e, of length `long_e`, follows the segment of length `len`.
+static bool follows(const shape_t* s, const v7_pc_edge_t* e, double long_e, double x0, double y0, double x1, double y1, double len) {
     const double ex = s->cells.x[e->v1] - s->cells.x[e->v0], ey = s->cells.y[e->v1] - s->cells.y[e->v0];
-    const double dx = x1 - x0, dy = y1 - y0, len = hypot(dx, dy);
-    if (len < MIN_EDGE_M || fabs(ex * dy - ey * dx) > 0.17 * len * hypot(ex, ey)) return false;
+    const double dx = x1 - x0, dy = y1 - y0;
+    if (len < MIN_EDGE_M || fabs(ex * dy - ey * dx) > 0.17 * len * long_e) return false;
     const double mx = 0.5 * (s->cells.x[e->v0] + s->cells.x[e->v1]) - x0, my = 0.5 * (s->cells.y[e->v0] + s->cells.y[e->v1]) - y0;
     const double t = (mx * dx + my * dy) / len;
     return fabs(mx * dy - my * dx) < ASTRAY_M * len && t > -ASTRAY_PAST_M && t < len + ASTRAY_PAST_M;
 }
 
-static bool is_astray(const shape_t* s, const v7_pc_edge_t* e) {
-    for (int r = 0; r < s->n_roofs; r++) {
+// The edges of the input outlines, then the walls. NULL when out of memory.
+static segment_t* input_edges(const shape_t* s, int* n_out) {
+    size_t most = (size_t)s->n_walls + 1;
+    for (int r = 0; r < s->n_roofs; r++) most += (size_t)s->roofs[r].n;
+    segment_t* g = (segment_t*)safe_malloc_array(most, sizeof(*g));
+    int n = 0;
+    for (int r = 0; r < s->n_roofs && g; r++) {
         const roof_t* f = &s->roofs[r];
         for (int i = 0; i < f->n; i++) {
             const int j = (i + 1) % f->n;
-            if (follows(s, e, f->u[i], f->v[i], f->u[j], f->v[j])) return false;
+            g[n++] = (segment_t){f->u[i], f->v[i], f->u[j], f->v[j], 0.0};
         }
     }
-    for (int i = 0; i < s->n_walls; i++) {
+    for (int i = 0; i < s->n_walls && g; i++) {
         const wall_t* w = &s->walls[i];
-        if (follows(s, e, w->ax, w->ay, w->ax + w->len * w->tx, w->ay + w->len * w->ty)) return false;
+        g[n++] = (segment_t){w->ax, w->ay, w->ax + w->len * w->tx, w->ay + w->len * w->ty, 0.0};
     }
+    for (int i = 0; i < n; i++) g[i].len = hypot(g[i].x1 - g[i].x0, g[i].y1 - g[i].y0);
+    *n_out = n;
+    return g;
+}
+
+static bool is_astray(const shape_t* s, const segment_t* g, int n, const v7_pc_edge_t* e) {
+    const double len = hypot(s->cells.x[e->v1] - s->cells.x[e->v0], s->cells.y[e->v1] - s->cells.y[e->v0]);
+    for (int i = 0; i < n; i++)
+        if (follows(s, e, len, g[i].x0, g[i].y0, g[i].x1, g[i].y1, g[i].len)) return false;
     return true;
+}
+
+static const box_t NO_BOX = {{INFINITY, INFINITY, -INFINITY, -INFINITY}};
+
+// Rounded outwards by a millimetre: a float is that good up to 8 km from the origin.
+static box_t box_of(const shape_t* s, int cell) {
+    const v7_pc_cell_t* c = &s->cells.cells[cell];
+    box_t b = NO_BOX;
+    for (int q = 0; q < c->n; q++) {
+        const double x = s->cells.x[c->v[q]], y = s->cells.y[c->v[q]];
+        b.at[0] = fminf(b.at[0], (float)(x - 1e-3));
+        b.at[1] = fminf(b.at[1], (float)(y - 1e-3));
+        b.at[2] = fmaxf(b.at[2], (float)(x + 1e-3));
+        b.at[3] = fmaxf(b.at[3], (float)(y + 1e-3));
+    }
+    return b;
+}
+
+static void box_add(box_t* b, const box_t* a) {
+    for (int k = 0; k < 2; k++) b->at[k] = a->at[k] < b->at[k] ? a->at[k] : b->at[k];
+    for (int k = 2; k < 4; k++) b->at[k] = a->at[k] > b->at[k] ? a->at[k] : b->at[k];
 }
 
 static int mesh_init(const shape_t* s, const v7_pc_edge_t* edges, int n_edges, mesh_t* m) {
@@ -1002,15 +1051,20 @@ static int mesh_init(const shape_t* s, const v7_pc_edge_t* edges, int n_edges, m
     m->at = (int*)safe_malloc_array(2 * (size_t)n_edges + 1, sizeof(int));
     m->line = (int*)safe_malloc_array((size_t)n_edges + 1, sizeof(int));
     m->astray = (bool*)safe_malloc_array((size_t)n_edges + 1, sizeof(bool));
-    m->area = (double*)safe_malloc_array((size_t)s->cells.n_cells + 1, sizeof(double));
-    if (!m->at_first || !m->at || !m->line || !m->astray || !m->area) return -1;
-    for (int i = 0; i < s->cells.n_cells; i++) m->area[i] = v7_pc_cell_area(&s->cells, i);
+    m->way = (way_t*)safe_malloc_array(2 * (size_t)n_edges + 1, sizeof(way_t));
+    m->plot = (plot_t*)safe_malloc_array((size_t)s->cells.n_cells + 1, sizeof(plot_t));
+    if (!m->at_first || !m->at || !m->line || !m->astray || !m->way || !m->plot) return -1;
+    for (int i = 0; i < s->cells.n_cells; i++) m->plot[i] = (plot_t){box_of(s, i), v7_pc_cell_area(&s->cells, i)};
+    int n_input = 0;
+    segment_t* input = input_edges(s, &n_input);
+    if (!input) return -1;
     for (int k = 0; k < n_edges; k++) {
         m->line[k] = line_under(s, edges[k].v0, edges[k].v1);
-        m->astray[k] = is_astray(s, &edges[k]);
+        m->astray[k] = is_astray(s, input, n_input, &edges[k]);
         m->at_first[edges[k].v0 + 2]++;
         m->at_first[edges[k].v1 + 2]++;
     }
+    free(input);
     for (int v = 2; v <= nv + 1; v++) m->at_first[v] += m->at_first[v - 1];
     for (int k = 0; k < n_edges; k++) {
         m->at[m->at_first[edges[k].v0 + 1]++] = k;
@@ -1020,6 +1074,12 @@ static int mesh_init(const shape_t* s, const v7_pc_edge_t* edges, int n_edges, m
         const size_t d = (size_t)(m->at_first[v + 1] - m->at_first[v]);
         m->n_tests += d * (d + 1);
     }
+    for (int i = 0; i < s->cells.n_cells; i++)
+        for (int k = m->first[i]; k < m->first[i + 1]; k++) {
+            const v7_pc_edge_t* e = &edges[m->list[k]];
+            const int side = e->left != i;
+            m->way[k] = (way_t){side ? e->left : e->right, m->line[m->list[k]], 2 * m->list[k] + side};
+        }
     return 0;
 }
 
@@ -1074,7 +1134,7 @@ static double move_cost(const shape_t* s, const mesh_t* m, const move_t* g) {
         const int i = g->group[k];
         if (g->over != NOTHING) {
             const double seen = s->eave[(size_t)i * (size_t)s->n_roofs + (size_t)g->over];
-            cost += state_of(s, g->over, i) ? m->area[i] - seen : seen;
+            cost += state_of(s, g->over, i) ? m->plot[i].area - seen : seen;
             continue;
         }
         cost += label_cost(s, m->edges, NULL, 0, i, s->label[i]);
@@ -1087,61 +1147,12 @@ static double move_cost(const shape_t* s, const mesh_t* m, const move_t* g) {
             if (s->label[i] != beside && m->astray[m->list[q]] &&
                 fmax(fabs(rise(s, s->label[i], beside, e->v0)), fabs(rise(s, s->label[i], beside, e->v1))) > STEP_MIN_M)
                 wall += ASTRAY_COST * edge_len(s, e);
-            cost += next >= 0 && g->in[next] == g->stamp ? 0.5 * wall : wall;
+            cost += next >= 0 && g->marks[next].group == g->stamp ? 0.5 * wall : wall;
         }
     }
     return cost;
 }
 
-static void box_start(float box[4]) { box[0] = box[1] = INFINITY; box[2] = box[3] = -INFINITY; }
-
-// Rounded outwards by a millimetre: a float is that good up to 8 km from the origin.
-static void box_add(const shape_t* s, float box[4], int cell) {
-    const v7_pc_cell_t* c = &s->cells.cells[cell];
-    for (int q = 0; q < c->n; q++) {
-        const double x = s->cells.x[c->v[q]], y = s->cells.y[c->v[q]];
-        if (x - 1e-3 < box[0]) box[0] = (float)(x - 1e-3);
-        if (y - 1e-3 < box[1]) box[1] = (float)(y - 1e-3);
-        if (x + 1e-3 > box[2]) box[2] = (float)(x + 1e-3);
-        if (y + 1e-3 > box[3]) box[3] = (float)(y + 1e-3);
-    }
-}
-
-// Collect the cells around `start` that are in the same state, without crossing
-// the lines l0 and l1. False when that is a large piece or touches the border.
-static bool collect(const shape_t* s, const mesh_t* m, move_t* g, int start, int l0, int l1) {
-    const int state = state_of(s, g->over, start);
-    double area = m->area[start];
-    g->stamp++;
-    g->n = g->n_verts = 0;
-    g->group[g->n++] = start;
-    g->in[start] = g->stamp;
-    box_start(g->box);
-    box_add(s, g->box, start);
-    for (int k = 0; k < g->n && area <= JOG_MAX_M2; k++)
-        for (int q = m->first[g->group[k]]; q < m->first[g->group[k] + 1]; q++) {
-            const v7_pc_edge_t* e = &m->edges[m->list[q]];
-            const int next = e->left == g->group[k] ? e->right : e->left;
-            if (next < 0) return false;
-            const int line = m->line[m->list[q]];
-            if (g->in[next] == g->stamp || (line >= 0 && (line == l0 || line == l1)) ||
-                state_of(s, g->over, next) != state) continue;
-            g->in[next] = g->stamp;
-            g->group[g->n++] = next;
-            box_add(s, g->box, next);
-            area += m->area[next];
-        }
-    if (area > JOG_MAX_M2) return false;
-    for (int k = 0; k < g->n; k++) {
-        const v7_pc_cell_t* c = &s->cells.cells[g->group[k]];
-        for (int q = 0; q < c->n; q++) {
-            if (g->vert_in[c->v[q]] == g->stamp) continue;
-            g->vert_in[c->v[q]] = g->stamp;
-            g->verts[g->n_verts++] = c->v[q];
-        }
-    }
-    return true;
-}
 
 // Whether roof r can hang over a cell: above the closed shape, and not through
 // the overhang of another roof.
@@ -1154,36 +1165,89 @@ static bool can_hang(const shape_t* s, int cell, int r) {
     return true;
 }
 
+// The same for the roof whose overhang is moved, looked up only once per cell.
+static bool may_hang(const shape_t* s, const move_t* g, int cell) {
+    if (!g->hangs[cell]) g->hangs[cell] = can_hang(s, cell, g->over) ? 1 : 2;
+    return g->hangs[cell] == 1;
+}
+
+// Where a test was done before: the test, and when.
+typedef struct done { size_t test; int64_t when; } done_t;
+
+// Collect the cells around `start` that are in the same state, without crossing
+// the lines l0 and l1. False when that is a large piece or touches the border,
+// and as soon as it is clear that it cannot move.
+// With one line only, the answer is the same from every edge where that line
+// stops the search: those get `mark` in `sides`.
+static bool collect(const shape_t* s, const mesh_t* m, move_t* g, int start, int l0, int l1, done_t mark, done_t* sides) {
+    mark_t* marks = g->marks;
+    const int same = marks[start].state, stamp = ++g->stamp;
+    const bool joins = g->over >= 0 && !same, leaves = g->over == NOTHING && same != NOTHING;
+    const double most = leaves ? fmin(JOG_MAX_M2, g->lose[g->roof_of[start]]) : JOG_MAX_M2;
+    double area = m->plot[start].area;
+    g->worn = false;
+    g->n = g->n_verts = 0;
+    g->group[g->n++] = start;
+    marks[start].group = stamp;
+    g->box = m->plot[start].around;
+    if (area > most || (joins && !may_hang(s, g, start))) return false;
+    bool mixed = false;
+    for (int k = 0; k < g->n; k++)
+        for (int q = m->first[g->group[k]]; q < m->first[g->group[k] + 1]; q++) {
+            const way_t w = m->way[q];
+            if (w.cell < 0) return false;
+            if (w.line >= 0 && (w.line == l0 || w.line == l1)) {
+                if (l0 == l1) sides[w.side] = mark;
+                continue;
+            }
+            if (marks[w.cell].group == stamp || marks[w.cell].state != same) continue;
+            marks[w.cell].group = stamp;
+            g->group[g->n++] = w.cell;
+            box_add(&g->box, &m->plot[w.cell].around);
+            area += m->plot[w.cell].area;
+            mixed = mixed || (leaves && g->roof_of[w.cell] != g->roof_of[start]);
+            if (area > most) { g->worn = mixed && area <= JOG_MAX_M2; return false; }
+            if (joins && !may_hang(s, g, w.cell)) return false;
+        }
+    for (int k = 0; k < g->n; k++) {
+        const v7_pc_cell_t* c = &s->cells.cells[g->group[k]];
+        for (int q = 0; q < c->n; q++) {
+            if (g->vert_in[c->v[q]] == stamp) continue;
+            g->vert_in[c->v[q]] = stamp;
+            g->verts[g->n_verts++] = c->v[q];
+        }
+    }
+    return true;
+}
+
 static void set_state(shape_t* s, const move_t* g, int state) {
     for (int k = 0; k < g->n; k++) {
+        g->marks[g->group[k]].state = state;
         if (g->over == NOTHING) s->label[g->group[k]] = state;
         else s->over[(size_t)g->group[k] * (size_t)s->n_roofs + (size_t)g->over] = (uint8_t)state;
     }
 }
 
 // Move the group to the state that costs least. True when it moved.
-static bool try_move(shape_t* s, const mesh_t* m, const move_t* g) {
+static bool try_move(shape_t* s, const mesh_t* m, move_t* g) {
     const int was = state_of(s, g->over, g->group[0]);
     int best = was, tried[8], n_tried = 0;
     double least = move_cost(s, m, g) - 1e-6;
     if (g->over != NOTHING) {
-        for (int k = 0; k < g->n && !was; k++)
-            if (!can_hang(s, g->group[k], g->over)) return false;
         set_state(s, g, !was);
         if (move_cost(s, m, g) < least) return true;
         set_state(s, g, was);
         return false;
     }
-    // A small roof has many corners for its size: it must not wear away or swell.
+    // A small roof has many corners for its size: it must not wear away (see collect()) or swell.
     double area = 0.0;
-    for (int k = 0; k < g->n; k++) area += m->area[g->group[k]];
-    if (was != NOTHING && g->lose[g->roof_of[g->group[0]]] < area) return false;
+    for (int k = 0; k < g->n; k++) area += m->plot[g->group[k]].area;
     int to = 0;
     for (int k = 0; k < g->n; k++)
         for (int q = m->first[g->group[k]]; q < m->first[g->group[k] + 1]; q++) {
             const v7_pc_edge_t* e = &m->edges[m->list[q]];
             const int next = e->left == g->group[k] ? e->right : e->left;
-            const int l = g->in[next] == g->stamp ? was : s->label[next];
+            const int l = g->marks[next].group == g->stamp ? was : s->label[next];
             bool known = l == was || n_tried == 8;
             for (int t = 0; t < n_tried && !known; t++) known = tried[t] == l;
             if (known) continue;
@@ -1209,6 +1273,7 @@ static bool try_move(shape_t* s, const mesh_t* m, const move_t* g) {
 typedef struct news {
     int64_t* at;            // per square, or never
     int64_t  last;          // of all squares
+    box_t    all;           // around everything that ever changed
     double   lo[2], size;
     int      n[2];
 } news_t;
@@ -1229,6 +1294,7 @@ static bool news_init(const shape_t* s, news_t* w) {
     for (int k = 0; k < 2; k++) w->n[k] = (int)((hi[k] - w->lo[k]) / w->size) + 1;
     const size_t n = (size_t)w->n[0] * (size_t)w->n[1];
     w->last = NEWS_NEVER;
+    w->all = NO_BOX;
     w->at = (int64_t*)safe_malloc_array(n, sizeof(int64_t));
     for (size_t i = 0; i < n && w->at; i++) w->at[i] = NEWS_NEVER;
     return w->at != NULL;
@@ -1239,18 +1305,18 @@ static int news_square(const news_t* w, int k, double at) {
     return i < 0 ? 0 : i >= w->n[k] ? w->n[k] - 1 : i;
 }
 
-static void news_tell(const shape_t* s, news_t* w, int cell, int64_t now) {
-    float box[4];
-    box_start(box);
-    box_add(s, box, cell);
+static void news_tell(news_t* w, const box_t* where, int64_t now) {
+    const float* box = where->at;
     const int x1 = news_square(w, 0, box[2]), y1 = news_square(w, 1, box[3]);
     for (int y = news_square(w, 1, box[1]); y <= y1; y++)
         for (int x = news_square(w, 0, box[0]); x <= x1; x++) w->at[(size_t)y * (size_t)w->n[0] + (size_t)x] = now;
     w->last = now;
+    box_add(&w->all, where);
 }
 
-static bool news_since(const news_t* w, const float box[4], int64_t since) {
-    if (w->last < since) return false;
+static bool news_since(const news_t* w, const box_t* where, int64_t since) {
+    const float *box = where->at, *all = w->all.at;
+    if (w->last < since || box[0] > all[2] || box[2] < all[0] || box[1] > all[3] || box[3] < all[1]) return false;
     const int x1 = news_square(w, 0, box[2]), y1 = news_square(w, 1, box[3]);
     for (int y = news_square(w, 1, box[1]); y <= y1; y++)
         for (int x = news_square(w, 0, box[0]); x <= x1; x++)
@@ -1258,31 +1324,72 @@ static bool news_since(const news_t* w, const float box[4], int64_t since) {
     return false;
 }
 
+// Tests of straighten() that go through the same cells, and so have the same
+// answer. At a vertex, that is two tests from one cell with the same two lines.
+typedef struct twins { struct { size_t test; int cell, lo, hi; } *seen; int n; } twins_t;
+
+static bool find_twin(twins_t* t, size_t test, int cell, int l0, int l1, size_t* twin) {
+    const int lo = l0 < l1 ? l0 : l1, hi = l0 < l1 ? l1 : l0;
+    for (int i = 0; i < t->n; i++)
+        if (t->seen[i].cell == cell && t->seen[i].lo == lo && t->seen[i].hi == hi) { *twin = t->seen[i].test; return true; }
+    t->seen[t->n].test = test;
+    t->seen[t->n].cell = cell;
+    t->seen[t->n].lo = lo;
+    t->seen[t->n++].hi = hi;
+    return false;
+}
+
+static size_t most_tests_at_a_vertex(const shape_t* s, const mesh_t* m) {
+    size_t most = 0;
+    for (int v = 0; v < s->cells.n_verts; v++) {
+        const size_t n = (size_t)(m->at_first[v + 1] - m->at_first[v]);
+        if (n * (n + 1) > most) most = n * (n + 1);
+    }
+    return most;
+}
+
 // Fill m->wedge. Around a vertex far from a roof, the overhang tests of all
 // roofs go through the same cells: those between two lines, whatever is there.
 static int find_wedges(const shape_t* s, mesh_t* m) {
     int rc = -1;
     move_t g = {.over = ANYTHING};
+    twins_t twins = {0};
+    g.marks = (mark_t*)safe_calloc_array((size_t)s->cells.n_cells, sizeof(mark_t));
     g.group = (int*)safe_malloc_array((size_t)s->cells.n_cells, sizeof(int));
-    g.in = (int*)safe_calloc_array((size_t)s->cells.n_cells, sizeof(int));
     g.verts = (int*)safe_malloc_array((size_t)s->cells.n_verts, sizeof(int));
     g.vert_in = (int*)safe_calloc_array((size_t)s->cells.n_verts, sizeof(int));
+    done_t* sides = (done_t*)safe_calloc_array(2 * (size_t)m->n_edges + 1, sizeof(done_t));
+    twins.seen = safe_malloc_array(most_tests_at_a_vertex(s, m) + 1, sizeof(*twins.seen));
     m->wedge = (box_t*)safe_malloc_array(m->n_tests + 1, sizeof(box_t));
-    if (!g.group || !g.in || !g.verts || !g.vert_in || !m->wedge) goto done;
-    size_t test = 0;
-    for (int v = 0; v < s->cells.n_verts; v++)
+    m->wedges = (box_t*)safe_malloc_array((size_t)s->cells.n_verts + 1, sizeof(box_t));
+    if (!g.marks || !g.group || !g.verts || !g.vert_in || !sides || !twins.seen || !m->wedge || !m->wedges) goto done;
+    size_t test = 0, twin;
+    for (int v = 0; v < s->cells.n_verts; v++) {
+        twins.n = 0;
+        m->wedges[v] = NO_BOX;
         for (int k = m->at_first[v]; k < m->at_first[v + 1]; k++)
             for (int q = k; q < m->at_first[v + 1]; q++, test += 2)
                 for (int side = 0; side < 2; side++) {
                     const v7_pc_edge_t* e = &m->edges[m->at[k]];
-                    const int cell = side ? e->right : e->left;
-                    if (cell < 0) continue;
-                    collect(s, m, &g, cell, m->line[m->at[k]], m->line[m->at[q]]);
-                    memcpy(m->wedge[test + side].at, g.box, sizeof(g.box));
+                    const int cell = side ? e->right : e->left, l0 = m->line[m->at[k]], l1 = m->line[m->at[q]];
+                    const size_t at = test + (size_t)side;
+                    m->wedge[at] = NO_BOX;
+                    if (cell < 0 || (q > k && l0 == l1)) continue;
+                    const done_t* same = &sides[2 * m->at[k] + side];
+                    if (k == q && same->when) {
+                        m->wedge[at] = m->wedge[same->test];
+                    } else if (k != q && find_twin(&twins, at, cell, l0, l1, &twin)) {
+                        m->wedge[at] = m->wedge[twin];
+                    } else {
+                        collect(s, m, &g, cell, l0, l1, (done_t){at, 1}, sides);
+                        m->wedge[at] = g.box;
+                    }
+                    box_add(&m->wedges[v], &m->wedge[at]);
                 }
+    }
     rc = 0;
 done:
-    free(g.group); free(g.in); free(g.verts); free(g.vert_in);
+    free(g.marks); free(g.group); free(g.verts); free(g.vert_in); free(sides); free(twins.seen);
     return rc;
 }
 
@@ -1295,18 +1402,33 @@ static int straighten(shape_t* s, const mesh_t* m, int over) {
     int rc = -1;
     const size_t n = (size_t)s->cells.n_cells, nv = (size_t)s->cells.n_verts;
     move_t g = {.over = over};
-    box_t* box = NULL;      // per test, in the order of the tests
+    box_t *box = NULL;      // per test, in the order of the tests
+    box_t *boxes = NULL;    // per vertex: around those of its tests
+    bool *fresh = NULL;     // per vertex: its tests have no boxes of their own yet, only the wedges
     news_t news = {0};
+    twins_t twins = {0};
+    done_t* sides = (done_t*)safe_malloc_array(2 * (size_t)m->n_edges + 1, sizeof(done_t));
+    twins.seen = safe_malloc_array(most_tests_at_a_vertex(s, m) + 1, sizeof(*twins.seen));
+    g.marks = (mark_t*)safe_calloc_array(n, sizeof(mark_t));
+    if (!sides || !twins.seen || !g.marks) goto done;
+    for (int k = 0; k < 2 * m->n_edges; k++) sides[k].when = -1;
+    for (size_t i = 0; i < n; i++) g.marks[i].state = state_of(s, over, (int)i);
+    g.hangs = (uint8_t*)safe_calloc_array(n, 1);
     g.group = (int*)safe_malloc_array(n, sizeof(int));
-    g.in = (int*)safe_calloc_array(n, sizeof(int));
     g.verts = (int*)safe_malloc_array(nv, sizeof(int));
     g.vert_in = (int*)safe_calloc_array(nv, sizeof(int));
     g.roof_of = (int*)safe_malloc_array(n, sizeof(int));
     g.lose = (double*)safe_calloc_array(n, sizeof(double));
     g.gain = (double*)safe_calloc_array(n, sizeof(double));
-    if (!g.group || !g.in || !g.verts || !g.vert_in || !g.roof_of || !g.lose || !g.gain) goto done;
+    if (!g.hangs || !g.group || !g.verts || !g.vert_in || !g.roof_of || !g.lose || !g.gain) goto done;
     box = (box_t*)safe_malloc_array(m->n_tests + 1, sizeof(box_t));
-    if (!box || !news_init(s, &news)) goto done;
+    boxes = (box_t*)safe_malloc_array(nv + 1, sizeof(box_t));
+    fresh = (bool*)safe_malloc_array(nv + 1, sizeof(bool));
+    if (!box || !boxes || !fresh || !news_init(s, &news)) goto done;
+    for (size_t v = 0; v < nv; v++) {
+        fresh[v] = over != NOTHING;
+        boxes[v] = over != NOTHING ? m->wedges[v] : NO_BOX;
+    }
     for (size_t i = 0; i < n; i++) g.roof_of[i] = (int)i;
     for (int k = 0; k < m->n_edges; k++) {
         const v7_pc_edge_t* e = &m->edges[k];
@@ -1314,20 +1436,25 @@ static int straighten(shape_t* s, const mesh_t* m, int over) {
             g.roof_of[find_root(g.roof_of, e->left)] = find_root(g.roof_of, e->right);
     }
     for (size_t i = 0; i < n; i++) g.roof_of[i] = find_root(g.roof_of, (int)i);
-    for (size_t i = 0; i < n; i++) g.lose[g.roof_of[i]] += WEAR_MAX * m->area[i];
+    for (size_t i = 0; i < n; i++) g.lose[g.roof_of[i]] += WEAR_MAX * m->plot[i].area;
     for (size_t i = 0; i < n; i++) g.gain[i] = g.lose[i];
     if (over != NOTHING) {
-        memcpy(box, m->wedge, m->n_tests * sizeof(box_t));
         // Elsewhere no corner and no votes speak for an overhang, so that a test changes nothing.
         for (size_t i = 0; i < n; i++)
-            if (state_of(s, over, (int)i) || s->eave[i * (size_t)s->n_roofs + (size_t)over] > 0.0) news_tell(s, &news, (int)i, 0);
+            if (g.marks[i].state || s->eave[i * (size_t)s->n_roofs + (size_t)over] > 0.0) news_tell(&news, &m->plot[i].around, 0);
     }
     for (int pass = 0, moved = 1; moved && pass < 20; pass++) {
         moved = 0;
-        size_t test = 0;
+        size_t test = 0, twin;
+        const int64_t start = (int64_t)pass * (int64_t)nv;
         for (int v = 0; v < s->cells.n_verts; v++) {
-            const int64_t now = (int64_t)pass * (int64_t)nv + v, last = now - (int64_t)nv;
+            const int64_t now = start + v, last = now - (int64_t)nv;
             const int a = m->at_first[v], b = m->at_first[v + 1];
+            const size_t n_here = (size_t)(b - a) * (size_t)(b - a + 1);
+            if ((pass > 0 || over != NOTHING) && !news_since(&news, &boxes[v], last)) { test += n_here; continue; }
+            if (fresh[v]) memcpy(box + test, m->wedge + test, n_here * sizeof(box_t));
+            fresh[v] = false;
+            twins.n = 0;
             for (int k = a; k < b; k++)
                 for (int q = k; q < b; q++, test += 2) {
                     const int l0 = m->line[m->at[k]], l1 = m->line[m->at[q]];
@@ -1335,21 +1462,40 @@ static int straighten(shape_t* s, const mesh_t* m, int over) {
                     for (int side = 0; side < 2; side++) {
                         const v7_pc_edge_t* e = &m->edges[m->at[k]];
                         const int cell = side ? e->right : e->left;
-                        if (cell < 0 || (over != NOTHING && state_of(s, over, cell) == 2)) continue;
-                        if ((pass > 0 || over != NOTHING) && !news_since(&news, box[test + side].at, last)) continue;
-                        const bool small = collect(s, m, &g, cell, l0, l1);
-                        memcpy(box[test + side].at, g.box, sizeof(g.box));
-                        if (!small || !try_move(s, m, &g)) continue;
+                        const size_t at = test + (size_t)side;
+                        if (cell < 0 || (over != NOTHING && g.marks[cell].state == 2)) continue;
+                        if ((pass > 0 || over != NOTHING) && !news_since(&news, &box[at], last)) continue;
+                        // The same cells were tested in this pass, and nothing has changed there since.
+                        const done_t* same = &sides[2 * m->at[k] + side];
+                        if (k == q && same->when >= start && !news_since(&news, &box[same->test], same->when)) {
+                            box[at] = box[same->test];
+                            box_add(&boxes[v], &box[at]);
+                            continue;
+                        }
+                        if (k != q && find_twin(&twins, at, cell, l0, l1, &twin) && !news_since(&news, &box[twin], now)) {
+                            box[at] = box[twin];
+                            box_add(&boxes[v], &box[at]);
+                            continue;
+                        }
+                        const bool small = collect(s, m, &g, cell, l0, l1, (done_t){at, now}, sides);
+                        box[at] = g.box;
+                        box_add(&boxes[v], &box[at]);
+                        if (!small || !try_move(s, m, &g)) {
+                            // From another cell, that can be another roof.
+                            for (int i = 0; i < g.n && g.worn && l0 == l1; i++)
+                                for (int w = m->first[g.group[i]]; w < m->first[g.group[i] + 1]; w++) sides[m->way[w].side].when = -1;
+                            continue;
+                        }
                         moved++;
-                        for (int i = 0; i < g.n; i++) news_tell(s, &news, g.group[i], now);
+                        for (int i = 0; i < g.n; i++) news_tell(&news, &m->plot[g.group[i]].around, now);
                     }
                 }
         }
     }
     rc = 0;
 done:
-    free(g.group); free(g.in); free(g.verts); free(g.vert_in); free(g.roof_of); free(g.lose); free(g.gain);
-    free(box); free(news.at);
+    free(g.marks); free(g.group); free(g.verts); free(g.vert_in); free(g.roof_of); free(g.lose); free(g.gain);
+    free(g.hangs); free(box); free(boxes); free(fresh); free(news.at); free(sides); free(twins.seen);
     return rc;
 }
 

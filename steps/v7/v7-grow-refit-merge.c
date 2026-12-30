@@ -434,6 +434,7 @@ static int v7_grow_refit_merge_exec(step_context_t* ctx) {
             for (uint32_t i = 0; i < n_pts; i++) ground[i] = gidx[i] < total_points && classes[gidx[i]] == 2;
         }
         params.ground = ground;
+        params.pool = step_runner_pool(ctx);
 
         v7_grm_outputs_t out;
         v7_grm_outputs_init(&out);

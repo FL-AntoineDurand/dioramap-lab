@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Roof models compute about four times faster**, with the same result to the byte: 32 buildings of the LoD2 contest take
+  42 s instead of 173, and a block in Caen 1.2 s instead of 3.4 (4 cores, downloads not counted). Closing a very
+  large building takes a minute instead of five. Existing caches stay valid.
 - **Roof outlines are drawn as whole sides** (new step `v7-roof-outlines`): corners are where two sides
   meet, and are no longer searched for one by one. It takes the place of `v7-boundary-signals`,
   `-corners`, `-polygons-2`, `-regularize` and `-classify` in the bundled pipelines; a pipeline of your

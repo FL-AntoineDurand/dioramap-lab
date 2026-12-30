@@ -115,6 +115,7 @@ static void push_empty_all(blob_t* b_l1, blob_t* b_l2, blob_t* b_l3,
 static int v7_tile_signals_exec(step_context_t* ctx) {
     v7_ts_params_t params;
     if (parse_params(step_get_params(ctx), &params) != 0) return -1;
+    params.pool = step_runner_pool(ctx);
 
     size_t pos_bytes = 0;
     const double* positions = (const double*)step_read(ctx, "lidar-positions", &pos_bytes);
