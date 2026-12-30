@@ -198,11 +198,11 @@ The output is a **roof graph** (planes, ridges, corners, outline polygons;
 <p align="center"><img src="docs/assets/building-model.jpg" width="620"
    alt="Closed model of a real building in the lab UI: roofs in blue, walls in orange, chimneys as purple boxes, laser points around it"></p>
 <p align="center"><sub>The bundled building in the lab: roofs (blue), walls (orange), rooftop objects (purple) and the
-laser points of each roof plane. The notches in the front roofs are an open problem: the scan has a bare place there.</sub></p>
+laser points of each roof plane. The small roofs at the front are not right yet: the scan has a bare place there.</sub></p>
 
 **How good is it?** No survey gives the exact shape of real buildings, so changes are judged on synthetic houses, flown
-over by a simulated laser scanner ([tests/roof-truth](tests/roof-truth/README.md)). On the 39 standard houses roofs score 99.7
-and walls 99.4 out of 100; on random houses that no change was tuned on, 99.7 and 98.6. With 7.5 points per m² instead of 21
+over by a simulated laser scanner ([tests/roof-truth](tests/roof-truth/README.md)). On the 40 standard cases roofs score 99.7
+and walls 99.5 out of 100; on random houses that no change was tuned on, 99.7 and 98.4. With 7.5 points per m² instead of 21
 that falls to 97 and 90, and at 3 points per m² to 79 and 52. Real buildings are harder: old, dense blocks
 with courtyards are the weakest.
 

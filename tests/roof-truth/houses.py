@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from shapely import affinity
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 BIG = 1e3
@@ -84,11 +84,12 @@ class Face:
 
 
 class House:
-    def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None):
-        """`weak`: plan region where the roof reflects badly and loses most of its points."""
+    def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None, bare=None):
+        """`weak`: plan region where the roof reflects badly and loses most of its points.
+        `bare`: plan region where the laser saw nothing at all."""
         self.things = []        # what stands on or hangs over the roof (rooftop.py): scanned, not part of the shape
         self.blur = None        # (strip offset, spread of single points) in plan, metres: a scan less exact than usual
-        self.name, self.blocks, self.slope, self.weak = name, blocks, slope, weak
+        self.name, self.blocks, self.slope, self.weak, self.bare = name, blocks, slope, weak, bare
         self.faces = self._roofs() + self._walls()
         self.outline = unary_union([b.eaves for b in blocks])
         # Round parts, as centre x, centre y and radius of the eave.
@@ -401,6 +402,8 @@ def catalogue():
         House("courtyard", courtyard(22, 7, 3.2, 5.6)),
         House("lean-to", [gable(8, 12, 4.6, 7.4), shed(3, 8, 2.4, 3.8, at=(5.5, 0))]),
         House("bent-row", bent_row([9, 7, 8], 45, 8, 3.2, 6.6, deg=10)),
+        House("bare-hip", [hip(8, 13, 4.2, 7.4, deg=25)],
+              bare=unary_union([Point(-0.2, 5.6).buffer(1.6), Point(-1.7, 3.6).buffer(1.3), Point(1.2, -3.6).buffer(1.5)])),
         dormer_row("patchy-roof", [7.5, 7.5, 8.0], 7.6, 3.6, 0.92, (2.4, 1.2, 0.1), deg=35, patchy=True),
         dormer_row("eave-dormer", [8.5, 7.0, 7.5], 8.0, 3.3, 0.95, (1.8, 1.1, -0.2), deg=65),
         House("garage", [hip(10, 11, 3.0, 6.2), flat(4, 6, 2.6, at=(7.0, -1.5), overhang=0.1)]),
@@ -464,6 +467,31 @@ def random_wings(count, seed):
                               0.0 if kind == "flat" else pick(0, 0.3)))
         name = f"wings-{seed}-{k:02d}"
         out[name] = with_wings(name, (gable, hip)[k % 2], w, l, eave, ridge, deg, over, wings)
+    return out
+
+
+def random_bare(count, seed):
+    """Random gables, hips and houses with wings, with bare places along the lines where roofs meet."""
+    rng = np.random.default_rng(seed + 5000)
+    out = {}
+    for house in [*random_houses(count, seed).values(), *random_wings(count, seed + 1).values()]:
+        roofs = [Polygon(f.outer[:, :2]).buffer(0.01) for f in house.faces if f.kind == "roof"
+                 and not any(np.hypot(*(f.outer[:, :2].mean(0) - (x, y))) < r for x, y, r in house.rounds)]
+        spots = []
+        for i, one in enumerate(roofs):
+            for other in roofs[:i]:
+                strip = one.intersection(other)
+                if strip.is_empty or strip.length < 3:
+                    continue
+                c = np.array(strip.minimum_rotated_rectangle.exterior.coords)
+                long = np.hypot(*(c[1] - c[0])) > np.hypot(*(c[2] - c[1]))
+                a, b = ((c[0] + c[3]) / 2, (c[1] + c[2]) / 2) if long else ((c[0] + c[1]) / 2, (c[2] + c[3]) / 2)
+                for _ in range(max(1, round(np.hypot(*(b - a)) / 4))):
+                    at = a + (b - a) * rng.uniform(0, 1) + rng.normal(0, 0.6, 2)
+                    spots.append(Point(at).buffer(rng.uniform(0.8, 1.9)))
+        if spots:
+            house.name, house.bare = f"bare-{house.name}", unary_union(spots)
+            out[house.name] = house
     return out
 
 
