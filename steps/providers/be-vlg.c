@@ -11,8 +11,9 @@
 #define URBIS "https://geoservices-vector.irisnet.be/geoserver/urbisvector/wfs"
 
 static const provider_tile_index_t k_indexes[] = {
-    {"DHMV II", "https://open-lidar-data.s3.amazonaws.com/data/BE/EODaS/"
-                "LiDAR_DHMV_II-2013-2015/shp/files_bbox_LiDAR_DHMV_II-2013-2015.shp"},
+    {.edition = "DHMV II",
+     .url = "https://open-lidar-data.s3.amazonaws.com/data/BE/EODaS/"
+            "LiDAR_DHMV_II-2013-2015/shp/files_bbox_LiDAR_DHMV_II-2013-2015.shp"},
 };
 
 static const provider_credit_t k_brussels_credits[] = {

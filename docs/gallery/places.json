@@ -204,5 +204,25 @@
         ]
       }
     ]
+  },
+  {
+    "id": "new-zealand",
+    "name": "New Zealand",
+    "regions": [
+      {
+        "name": "New Zealand",
+        "provider": "nz-linz",
+        "survey": "surveys of the regional councils since 2010, the newest at the place",
+        "density": "2 to 50, mostly 7 to 25",
+        "layers": "LINZ photos (5 to 40 cm), LINZ 1 m terrain, LINZ building outlines and parcels",
+        "note": "Some mountain areas have no laser survey yet.",
+        "places": [
+          { "id": "nz-sky-tower", "title": "Auckland, the Sky Tower", "lat": -36.8485, "lon": 174.7622, "radius": 170, "camera": { "from": 25, "hour": 10, "month": 1, "distance": 2.2, "at": [0, 0, 90], "tilt": 24 } },
+          { "id": "nz-beehive", "title": "Wellington, Parliament and the Beehive", "lat": -41.2784, "lon": 174.7768, "radius": 130, "camera": { "from": 45, "hour": 10, "month": 1, "distance": 1.6 } },
+          { "id": "nz-dunedin-station", "title": "Dunedin, the railway station", "lat": -45.8753, "lon": 170.5088, "radius": 100, "camera": { "from": 330, "hour": 13.5, "month": 1 } },
+          { "id": "nz-rotorua", "title": "Rotorua, the old Bath House", "lat": -38.1359, "lon": 176.2589, "radius": 110, "camera": { "from": 60, "hour": 10, "month": 1 } }
+        ]
+      }
+    ]
   }
 ]

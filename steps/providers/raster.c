@@ -150,8 +150,7 @@ float* geotiff_decode_f32(const uint8_t* bytes, size_t len, int width, int heigh
 size_t raster_normalise_no_data(float* z, size_t n) {
     size_t valid = 0;
     for (size_t i = 0; i < n; i++) {
-        // Dead Sea shore -430 m, Everest 8849 m. The comparison is false for NaN.
-        if (z[i] > -1000.0f && z[i] < 9000.0f)
+        if (raster_is_height(z[i]))
             valid++;
         else
             z[i] = PROVIDER_NO_DATA_M;

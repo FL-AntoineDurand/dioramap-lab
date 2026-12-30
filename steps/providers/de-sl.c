@@ -9,8 +9,9 @@
 
 // The state publishes one point per half metre, picked from the full survey.
 static const provider_tile_index_t k_indexes[] = {
-    {"Saarland ALS 2025", "https://open-lidar-data.s3.amazonaws.com/data/DE/LVGL/ALS_2025/"
-                          "shp/files_bbox_ALS_2025.shp"},
+    {.edition = "Saarland ALS 2025",
+     .url = "https://open-lidar-data.s3.amazonaws.com/data/DE/LVGL/ALS_2025/"
+            "shp/files_bbox_ALS_2025.shp"},
 };
 
 // The agency adds computed points on a grid: 30 where the ground is hidden,
