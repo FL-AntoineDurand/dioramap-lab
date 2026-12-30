@@ -780,6 +780,10 @@ intent_map_t* step_runner_intent_map(step_context_t* ctx) {
     return ctx ? ctx->runner->intent_map : NULL;
 }
 
+thread_pool_t* step_runner_pool(step_context_t* ctx) {
+    return ctx && ctx->runner ? ctx->runner->pool : NULL;
+}
+
 // ---------------------------------------------------------------------------
 // Array-artifact helpers (T13 / §5.3 of UNIFIED-ARCHITECTURE.md).
 //

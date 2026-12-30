@@ -11,6 +11,8 @@
 extern "C" {
 #endif
 
+struct thread_pool; // v3/thread_pool.h
+
 // Thin C wrapper over copc-lib + laz-perf. See PLAN-VIEWER-PORT §8.
 //
 // Given a COPC-LAZ tile in memory (the whole file, or a sparse container made
@@ -48,10 +50,11 @@ void laz_pointbuf_free(laz_pointbuf_t* pb);
 // Appends to `out` — repeat calls across multiple tiles accumulate.
 // max_depth bounds the octree descent (deeper = more points; typical 8).
 // Points of class drop_class are left out (LAZ_DROP_NONE keeps them all).
+// Idle threads of `pool` help to decompress; it may be NULL.
 // Returns 0 on success, -1 on parse / decompress error.
 int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len, const double bbox_l93[4],
                                double disc_cx, double disc_cy, double disc_r, int max_depth,
-                               int drop_class, laz_pointbuf_t* out);
+                               int drop_class, laz_pointbuf_t* out, struct thread_pool* pool);
 
 // How each point was acquired, for the roof modelling steps. Zero-initialise.
 typedef struct laz_attrbuf {
@@ -69,7 +72,7 @@ void laz_attrbuf_free(laz_attrbuf_t* ab);
 // same tile, bbox, disc and drop_class. Appends to `out`.
 int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len, const double bbox[4],
                                      double disc_cx, double disc_cy, double disc_r,
-                                     int drop_class, laz_attrbuf_t* out);
+                                     int drop_class, laz_attrbuf_t* out, struct thread_pool* pool);
 
 // Read exactly `len` bytes at `offset` of a remote file into `dst`. Returns 0
 // on success. Called from several threads at once.

@@ -109,7 +109,8 @@ static int exec_fn(step_context_t* ctx) {
     }
     const int rc = cast_shadow_grid(max_z, &ceiling, cols, rows,
                                     params.sun_dx, params.sun_dy, params.sun_dz,
-                                    params.cell_size_m, params.epsilon_m, out);
+                                    params.cell_size_m, params.epsilon_m, out,
+                                    step_runner_pool(ctx));
     shadow_ceiling_free(&ceiling);
     if (rc != 0) {
         free(buf);

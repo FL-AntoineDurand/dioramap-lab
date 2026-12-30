@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "v3/thread_pool.h"
+
 // Where nothing can stand in the way of a ray: the highest cell of the grid, and
 // the highest one around each block of 16 x 16 cells. The kernel uses it to skip
 // lookups that cannot find anything, and changes no result.
@@ -103,47 +105,36 @@ static inline int32_t shadow_cell(float x, float cell, uint32_t n) {
     return v >= 0.0f && v < (float)n ? (int32_t)v : -1;
 }
 
-// Marches every ray, a group of lanes at a time. The sums are done step by step, so
-// that each result is what a ray marched on its own would give.
-// Returns 0, or -1 when out of memory.
-static inline int cast_shadow_paths(
-    const float* maxZ, const shadow_ceiling_t* ceiling, uint32_t cols, uint32_t rows, float cell,
-    float step_x, float step_y, float step_z, int max_steps, float eps, float* restrict out) {
-    // Even the lowest ray is above the whole grid after this many steps.
-    size_t steps = 0;
-    for (float z = ceiling->bottom + eps; z < ceiling->top && steps < (size_t)max_steps; steps++)
-        z += step_z;
-    const size_t groups = (cols + SHADOW_LANES - 1) / SHADOW_LANES;
-    int32_t* shift = malloc((groups * steps + 1) * sizeof(int32_t));
-    int32_t* col = malloc((groups * steps * SHADOW_LANES + 1) * sizeof(int32_t));
-    int32_t* row = malloc((steps + 1) * sizeof(int32_t));
-    if (!shift || !col || !row) {
-        free(shift);
-        free(col);
-        free(row);
-        return -1;
-    }
-    for (size_t g = 0; g < groups; g++) {
-        float x[SHADOW_LANES];
-        for (int i = 0; i < SHADOW_LANES; i++)
-            x[i] = ((float)(int)(g * SHADOW_LANES + (size_t)i) + 0.5f) * cell;
+enum { SHADOW_PART_ROWS = 32 };
+
+typedef struct shadow_work {
+    const float* maxZ;
+    const shadow_ceiling_t* ceiling;
+    uint32_t cols, rows;
+    size_t groups, steps;
+    const int32_t *shift, *col; // paths of the columns, see above
+    int32_t* row;               // for each starting row and step, the row
+    float cell, step_y, step_z, eps;
+    float* out;
+} shadow_work_t;
+
+// Marches the rays of SHADOW_PART_ROWS rows, a group of lanes at a time. The sums are
+// done step by step, so that each result is what a ray marched on its own would give.
+static inline void cast_shadow_rows(void* arg, size_t part) {
+    const shadow_work_t* w = (const shadow_work_t*)arg;
+    const float* maxZ = w->maxZ;
+    const shadow_ceiling_t* ceiling = w->ceiling;
+    const uint32_t cols = w->cols;
+    const size_t steps = w->steps, groups = w->groups;
+    const float step_z = w->step_z;
+    const uint32_t first = (uint32_t)part * SHADOW_PART_ROWS;
+    const uint32_t last = w->rows - first < SHADOW_PART_ROWS ? w->rows : first + SHADOW_PART_ROWS;
+    for (uint32_t r = first; r < last; r++) {
+        int32_t* row = &w->row[(size_t)r * steps];
+        float y = ((float)(int)r + 0.5f) * w->cell;
         for (size_t s = 0; s < steps; s++) {
-            int32_t* c = &col[(g * steps + s) * SHADOW_LANES];
-            int beside = 1, inside = 0;
-            for (int i = 0; i < SHADOW_LANES; i++) {
-                x[i] += step_x;
-                c[i] = shadow_cell(x[i], cell, cols);
-                beside &= c[i] == c[0] + i;
-                inside |= c[i] >= 0;
-            }
-            shift[g * steps + s] = !inside ? SHADOW_OUT : beside && c[0] >= 0 ? c[0] : SHADOW_SPLIT;
-        }
-    }
-    for (uint32_t r = 0; r < rows; r++) {
-        float y = ((float)(int)r + 0.5f) * cell;
-        for (size_t s = 0; s < steps; s++) {
-            y += step_y;
-            row[s] = shadow_cell(y, cell, rows);
+            y += w->step_y;
+            row[s] = shadow_cell(y, w->cell, w->rows);
         }
         for (size_t g = 0; g < groups; g++) {
             const size_t c0 = g * SHADOW_LANES;
@@ -154,10 +145,10 @@ static inline int cast_shadow_paths(
             shadow_ints_t hit[SHADOW_VECS] = {{0}};
             for (int i = 0; i < SHADOW_LANES; i++) {
                 const float z0 = i < lanes ? maxZ[(size_t)r * cols + c0 + (size_t)i] : NAN;
-                start[i] = isnan(z0) ? INFINITY : z0 + eps;
+                start[i] = isnan(z0) ? INFINITY : z0 + w->eps;
             }
             memcpy(z, start, sizeof(z));
-            const int32_t* sh = &shift[g * steps];
+            const int32_t* sh = &w->shift[g * steps];
             for (size_t s = 0; s < steps && shadow_any_below(z, ceiling->top);) {
                 const size_t end = s + SHADOW_BLOCK / 2 < steps ? s + SHADOW_BLOCK / 2 : steps;
                 // Nothing around the group reaches its lowest ray: no lookup needed yet.
@@ -192,7 +183,7 @@ static inline int cast_shadow_paths(
                         for (int v = 0; v < SHADOW_VECS; v++)
                             hit[v] |= d[v] > z[v];
                     } else {
-                        const int32_t* cc = &col[(g * steps + s) * SHADOW_LANES];
+                        const int32_t* cc = &w->col[(g * steps + s) * SHADOW_LANES];
                         for (int i = 0; i < SHADOW_LANES; i++) {
                             const int v = i / SHADOW_WIDTH, l = i % SHADOW_WIDTH;
                             if (cc[i] < 0)
@@ -210,10 +201,51 @@ static inline int cast_shadow_paths(
                                              (~hit[v] & (shadow_ints_t)z[v]));
             }
             for (int i = 0; i < lanes; i++)
-                out[(size_t)r * cols + c0 + (size_t)i] =
+                w->out[(size_t)r * cols + c0 + (size_t)i] =
                     hit[i / SHADOW_WIDTH][i % SHADOW_WIDTH] ? 1.0f : 0.0f;
         }
     }
+}
+
+// Returns 0, or -1 when out of memory.
+static inline int cast_shadow_paths(
+    const float* maxZ, const shadow_ceiling_t* ceiling, uint32_t cols, uint32_t rows, float cell,
+    float step_x, float step_y, float step_z, int max_steps, float eps, float* out,
+    thread_pool_t* pool) {
+    // Even the lowest ray is above the whole grid after this many steps.
+    size_t steps = 0;
+    for (float z = ceiling->bottom + eps; z < ceiling->top && steps < (size_t)max_steps; steps++)
+        z += step_z;
+    const size_t groups = (cols + SHADOW_LANES - 1) / SHADOW_LANES;
+    int32_t* shift = malloc((groups * steps + 1) * sizeof(int32_t));
+    int32_t* col = malloc((groups * steps * SHADOW_LANES + 1) * sizeof(int32_t));
+    int32_t* row = malloc((rows * steps + 1) * sizeof(int32_t));
+    if (!shift || !col || !row) {
+        free(shift);
+        free(col);
+        free(row);
+        return -1;
+    }
+    for (size_t g = 0; g < groups; g++) {
+        float x[SHADOW_LANES];
+        for (int i = 0; i < SHADOW_LANES; i++)
+            x[i] = ((float)(int)(g * SHADOW_LANES + (size_t)i) + 0.5f) * cell;
+        for (size_t s = 0; s < steps; s++) {
+            int32_t* c = &col[(g * steps + s) * SHADOW_LANES];
+            int beside = 1, inside = 0;
+            for (int i = 0; i < SHADOW_LANES; i++) {
+                x[i] += step_x;
+                c[i] = shadow_cell(x[i], cell, cols);
+                beside &= c[i] == c[0] + i;
+                inside |= c[i] >= 0;
+            }
+            shift[g * steps + s] = !inside ? SHADOW_OUT : beside && c[0] >= 0 ? c[0] : SHADOW_SPLIT;
+        }
+    }
+    const shadow_work_t w = {maxZ, ceiling, cols, rows, groups, steps, shift, col,
+                             row, cell, step_y, step_z, eps, out};
+    const size_t parts = (rows + SHADOW_PART_ROWS - 1) / SHADOW_PART_ROWS;
+    pool_parallel_for(pool, parts, cast_shadow_rows, (void*)&w);
     free(shift);
     free(col);
     free(row);
@@ -222,7 +254,7 @@ static inline int cast_shadow_paths(
 
 // Casts the whole grid with the given sun direction (in L93 axes, x=east, y=north,
 // z=up). `ceiling` is that of `maxZ`. `out` holds one float per cell: 1 in shadow, 0
-// lit. Returns 0, or -1 when out of memory.
+// lit. Idle threads of `pool` help, if there is one. Returns 0, or -1 when out of memory.
 //
 // The rules below match cast-shadows-from-dsm.c and findBestSunTime in
 // the JS bench:
@@ -232,7 +264,8 @@ static inline int cast_shadow_paths(
 static inline int cast_shadow_grid(const float* maxZ, const shadow_ceiling_t* ceiling,
                                    uint32_t cols, uint32_t rows,
                                    double sun_dx, double sun_dy, double sun_dz,
-                                   double cell_size_m, double epsilon_m, float* out) {
+                                   double cell_size_m, double epsilon_m, float* out,
+                                   thread_pool_t* pool) {
     size_t cells = (size_t)cols * rows;
     if (sun_dz <= 0) {
         for (size_t i = 0; i < cells; i++) out[i] = 1.0f;
@@ -250,7 +283,7 @@ static inline int cast_shadow_grid(const float* maxZ, const shadow_ceiling_t* ce
     float step_z = (float)((sun_dz / horiz) * cell_size_m);
     int max_steps = (int)ceil(sqrt((double)cols * cols + (double)rows * rows));
     return cast_shadow_paths(maxZ, ceiling, cols, rows, cell, step_x, step_y, step_z, max_steps, eps,
-                             out);
+                             out, pool);
 }
 
 #endif // V3_STEPS_SHADOW_CAST_KERNEL_H
