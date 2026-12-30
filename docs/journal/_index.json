@@ -1,33 +1,37 @@
 {
-  "generated": "2026-12-30T10:05:04.353Z",
-  "total": 219,
+  "generated": "2026-12-30T12:32:24.659Z",
+  "total": 220,
   "categoryCounts": {
-    "design": 17,
-    "benchmark": 13,
-    "bugfix": 27,
     "development": 82,
+    "design": 17,
+    "benchmark": 14,
+    "bugfix": 27,
     "experiment": 10,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 180,
+    "concluded": 181,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
+    "close-shape": 13,
+    "ridges": 1,
+    "walls": 9,
+    "synthetic": 21,
+    "v7": 62,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
     "real-data": 5,
-    "v7": 61,
-    "performance": 4,
-    "profiling": 1,
+    "performance": 5,
+    "profiling": 2,
     "shadow": 2,
     "normals": 6,
     "kd-tree": 3,
@@ -37,16 +41,22 @@
     "benchmark": 14,
     "export": 2,
     "large-buildings": 1,
+    "grow-refit-merge": 5,
+    "tile-signals": 4,
+    "hemisphere-segment": 3,
+    "lod2-contest": 2,
     "regularize": 4,
     "determinism": 1,
     "random": 1,
-    "synthetic": 21,
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "walls": 9,
     "wings": 1,
     "closed-shape": 1,
+    "outlines": 4,
+    "corners": 3,
+    "rows": 1,
+    "speed": 1,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
@@ -56,17 +66,13 @@
     "scoring": 4,
     "tower": 2,
     "hip": 2,
-    "close-shape": 12,
     "votes": 2,
-    "outlines": 4,
     "dense-blocks": 1,
     "belgium": 1,
     "outline": 1,
-    "corners": 3,
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
-    "grow-refit-merge": 4,
     "planes": 1,
     "rooftop-objects": 1,
     "chimneys": 1,
@@ -75,7 +81,6 @@
     "dome": 1,
     "overhang": 4,
     "jags": 1,
-    "lod2-contest": 1,
     "watertight": 3,
     "ablation": 2,
     "classify": 2,
@@ -86,7 +91,6 @@
     "ground": 2,
     "wall": 2,
     "eave": 2,
-    "hemisphere-segment": 2,
     "boundary-polygons": 6,
     "mansard": 1,
     "bugfix": 9,
@@ -269,7 +273,6 @@
     "scan-line": 1,
     "knn": 1,
     "linearity": 1,
-    "tile-signals": 3,
     "kde": 6,
     "anisotropy": 1,
     "scan-lines": 1,
@@ -526,10 +529,7 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1,
-    "rows": 1,
-    "speed": 1,
-    "ridges": 1
+    "feasibility": 1
   },
   "milestones": [
     {
@@ -639,28 +639,6 @@
       "path": "2026/12/2026-12-30-bare-ridges.md"
     },
     {
-      "id": "2026-12-30-whole-sides",
-      "date": "2026-12-30",
-      "title": "Roof outlines as whole sides — one step in place of five",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "outlines",
-        "corners",
-        "walls",
-        "rows",
-        "speed",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-walls-that-cut-corners",
-        "2026-12-29-roof-sides-without-a-plane",
-        "2026-12-29-old-dense-blocks-finish"
-      ],
-      "path": "2026/12/2026-12-30-whole-sides.md"
-    },
-    {
       "id": "2026-12-30-building-models-in-the-viewer",
       "date": "2026-12-30",
       "title": "Building models in the viewer — a building is its laser points, cut on a fixed grid",
@@ -725,6 +703,31 @@
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
     },
     {
+      "id": "2026-12-30-roof-steps-that-ask-once",
+      "date": "2026-12-30",
+      "title": "Roof steps that ask each question once — four times faster, same models",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "performance",
+        "profiling",
+        "close-shape",
+        "grow-refit-merge",
+        "tile-signals",
+        "hemisphere-segment",
+        "lod2-contest",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-very-large-buildings",
+        "2026-12-30-faster-steps-on-the-processor",
+        "2026-12-30-several-cores-in-one-step",
+        "2026-12-30-whole-sides"
+      ],
+      "path": "2026/12/2026-12-30-roof-steps-that-ask-once.md"
+    },
+    {
       "id": "2026-12-30-same-building-same-model",
       "date": "2026-12-30",
       "title": "Same building, same model — the outline clean-up shared its random numbers with the whole process",
@@ -783,6 +786,28 @@
         "2026-12-29-laser-points-choose-the-roof"
       ],
       "path": "2026/12/2026-12-30-walls-that-cut-corners.md"
+    },
+    {
+      "id": "2026-12-30-whole-sides",
+      "date": "2026-12-30",
+      "title": "Roof outlines as whole sides — one step in place of five",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "outlines",
+        "corners",
+        "walls",
+        "rows",
+        "speed",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-walls-that-cut-corners",
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-29-old-dense-blocks-finish"
+      ],
+      "path": "2026/12/2026-12-30-whole-sides.md"
     },
     {
       "id": "2026-12-29-berlin-buildings-marked-as-trees",

@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "kd_tree.h"
+#include "v3/thread_pool.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -76,6 +77,7 @@ typedef struct v7_grm_params {
                                   //   patch. Borrowed; NULL = no point is ground.
     // Frame.
     int32_t up_axis;              // 1 = y-up bench, 2 = z-up LAZ
+    thread_pool_t* pool;          // its idle threads take part, with the same result; may be NULL
 } v7_grm_params_t;
 
 void v7_grm_params_default(v7_grm_params_t* p);

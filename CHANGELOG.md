@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- **Gallery by country** ([docs/gallery](docs/gallery/README.md)): real places in every covered country, with pictures taken from
-  the viewer. One list of places makes the pages and the pictures (`tools/gallery`), so a new country is one entry. The README is
-  rewritten around what the engine does today, `docs/README.md` lists the documents, and the location picker has a page of
-  its own.
+- **Roof models compute about four times faster**, with the same result to the byte: 32 buildings of the LoD2 contest take
+  42 s instead of 173, and a block in Caen 1.2 s instead of 3.4 (4 cores, downloads not counted). Closing a very
+  large building takes a minute instead of five.
 - **Roofs end at the ridge, also where the laser saw nothing** (`v7-close-shape` v10): a slope beside a bare
   place could run past the ridge or hip, over the other slope, and corners nearby went missing. Each roof
   now keeps to the side of the ridge its laser points are on, and the edge of a bare place gets no wall when another
@@ -154,6 +153,10 @@
   photos, terrain model and building outlines, but no parcels, which the state publishes as a picture only.
   The picker's `'de'` includes it. A first scene downloads much: the laser file of the
   square kilometre (0.1 to 0.9 GB) and the building outlines of the district (up to 170 MB, kept for the next ones).
+- **Gallery by country** ([docs/gallery](docs/gallery/README.md)): real places in every covered country, with pictures taken from
+  the viewer. One list of places makes the pages and the pictures (`tools/gallery`), so a new country is one entry. The README is
+  rewritten around what the engine does today, `docs/README.md` lists the documents, and the location picker has a page of
+  its own.
 - **Rhineland-Palatinate is the sixth German state** (`de-rp`): its survey tells ground from the rest, with 10 to 30
   points per m²; 20 cm photos, terrain model and building outlines, but no parcels. The picker's `'de'` includes it.
 - New shared driver for photos published as large JPEG 2000 files: it reads the pieces of 3 MB that

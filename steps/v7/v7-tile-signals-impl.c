@@ -7,6 +7,8 @@
 
 #include <assert.h>
 #include <math.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,11 +19,9 @@
 #define V7_PI 3.14159265358979323846
 #endif
 
-static const int K_STAGES[5] = {32, 48, 64, 96, 128};
-static const int N_STAGES = 5;
-static const int K_MAX = 128;
-static const int CURVATURE_KS[3] = {8, 16, 32};
-static const int N_CURVS = 3;
+enum { N_STAGES = 5, K_MAX = 128, N_CURVS = 3, PART_POINTS = 256 };
+static const int K_STAGES[N_STAGES] = {32, 48, 64, 96, 128};
+static const int CURVATURE_KS[N_CURVS] = {8, 16, 32};
 
 void v7_ts_params_default(v7_ts_params_t* p) {
     p->eigen_k = 16;
@@ -29,6 +29,7 @@ void v7_ts_params_default(v7_ts_params_t* p) {
     p->angular_bandwidth = V7_PI / 8.0;
     p->linearity_threshold = 0.5;
     p->weight_k = 8;
+    p->pool = NULL;
     p->up_axis = 1; // y-up (v2 convention) — keeps bench harness byte-identical
 }
 
@@ -112,28 +113,38 @@ static double compute_spatial_linearity(const kd_neighbor_t* neighbors, int n,
     return (evs[0] - evs[1]) / (evs[0] + 1e-15);
 }
 
-// Spherical-KDE weights normalised to sum to 1.
-static void spherical_kde_weights(const double* dirBuf, int n,
-                                   double inv_two_sigma_sq,
-                                   double* weights /* len n */) {
-    double w_sum = 0.0;
-    for (int j = 0; j < n; j++) {
-        double jx = dirBuf[j * 3 + 0];
-        double jy = dirBuf[j * 3 + 1];
-        double jz = dirBuf[j * 3 + 2];
-        double density = 0.0;
-        for (int k = 0; k < n; k++) {
-            double dx = jx - dirBuf[k * 3 + 0];
-            double dy = jy - dirBuf[k * 3 + 1];
-            double dz = jz - dirBuf[k * 3 + 2];
-            double chord_sq = dx * dx + dy * dy + dz * dz;
-            density += exp(-chord_sq * inv_two_sigma_sq);
+// Spherical-KDE weights normalised to sum to 1, for the first n[c] directions
+// and each c < n_sets. A density is a sum over the directions in order, so the
+// one for a short list is on the way to the one for a longer list, and both
+// directions of a pair share one exp().
+static void spherical_kde_weights(const double* dirBuf, const int* n, int n_sets, double inv_two_sigma_sq,
+                                  double (*density)[K_MAX], double (*weights)[K_MAX]) {
+    int most = 0;
+    for (int c = 0; c < n_sets; c++) most = n[c] > most ? n[c] : most;
+    double sum[K_MAX];      // per direction: over the directions up to k
+    for (int k = 0; k < most; k++) {
+        const double kx = dirBuf[k * 3 + 0], ky = dirBuf[k * 3 + 1], kz = dirBuf[k * 3 + 2];
+        double own = 0.0;
+        for (int j = 0; j < k; j++) {
+            const double dx = dirBuf[j * 3 + 0] - kx, dy = dirBuf[j * 3 + 1] - ky, dz = dirBuf[j * 3 + 2] - kz;
+            const double chord_sq = dx * dx + dy * dy + dz * dz;
+            const double near = exp(-chord_sq * inv_two_sigma_sq);
+            sum[j] += near;
+            own += near;
         }
-        weights[j] = 1.0 / density;
-        w_sum += weights[j];
+        sum[k] = own + 1.0;     // the direction itself
+        for (int c = 0; c < n_sets; c++)
+            if (n[c] == k + 1) memcpy(density[c], sum, (size_t)n[c] * sizeof(double));
     }
-    double inv = 1.0 / w_sum;
-    for (int j = 0; j < n; j++) weights[j] *= inv;
+    for (int c = 0; c < n_sets; c++) {
+        double w_sum = 0.0;
+        for (int j = 0; j < n[c]; j++) {
+            weights[c][j] = 1.0 / density[c][j];
+            w_sum += weights[c][j];
+        }
+        const double inv = 1.0 / w_sum;
+        for (int j = 0; j < n[c]; j++) weights[c][j] *= inv;
+    }
 }
 
 // Weighted PCA. Writes eigenvalues (descending) to `evs` and the smallest
@@ -182,23 +193,22 @@ static void fill_dir_buf(double* dirBuf, const kd_neighbor_t* neighbors, int n,
     }
 }
 
-int v7_ts_compute(const double* positions, size_t n_pts,
-                  const kd_tree_t* tree,
-                  const v7_ts_params_t* params,
-                  v7_ts_outputs_t* out) {
-    if (alloc_outputs(out, n_pts) < 0) {
-        v7_ts_outputs_free(out);
-        return -1;
-    }
-    if (n_pts == 0) return 0;
-    if (!tree || tree->n_points != n_pts || tree->positions != positions) {
-        // The tree must be built over exactly these `positions`. The
-        // caller-provided contract caught a copy-paste bug during the
-        // 5.1c refactor — keep it.
-        v7_ts_outputs_free(out);
-        return -1;
-    }
+typedef struct work {
+    const double*         positions;
+    const kd_tree_t*      tree;
+    const v7_ts_params_t* params;
+    v7_ts_outputs_t*      out;
+    atomic_bool           failed;
+} work_t;
 
+// The signals of PART_POINTS points.
+static void compute_part(void* arg, size_t part) {
+    work_t* work = (work_t*)arg;
+    const kd_tree_t* tree = work->tree;
+    const v7_ts_params_t* params = work->params;
+    v7_ts_outputs_t* out = work->out;
+    const double* positions = work->positions;
+    const size_t last = (part + 1) * PART_POINTS < out->n_pts ? (part + 1) * PART_POINTS : out->n_pts;
     const int K       = params->eigen_k;
     const double max_radius_sq = params->max_radius * params->max_radius;
     const double sigma         = params->angular_bandwidth;
@@ -209,18 +219,11 @@ int v7_ts_compute(const double* positions, size_t n_pts,
 
     const double* pts_d = positions;
 
-    kd_neighbor_t* neighbors = (kd_neighbor_t*)malloc((size_t)K_MAX * sizeof(kd_neighbor_t));
-    double* dirBuf  = (double*)malloc((size_t)K_MAX * 3 * sizeof(double));
-    double* weights = (double*)malloc((size_t)K_MAX * sizeof(double));
-    if (!neighbors || !dirBuf || !weights) {
-        free(neighbors); free(dirBuf); free(weights);
-        v7_ts_outputs_free(out);
-        return -1;
-    }
+    kd_neighbor_t neighbors[K_MAX];
+    double dirBuf[K_MAX * 3], density[N_CURVS][K_MAX], all_weights[N_CURVS][K_MAX];
+    float* curv_arrs[N_CURVS] = {out->curvatures_k8, out->curvatures_k16, out->curvatures_k32};
 
-    float* curv_arrs[3] = {out->curvatures_k8, out->curvatures_k16, out->curvatures_k32};
-
-    for (size_t i = 0; i < n_pts; i++) {
+    for (size_t i = part * PART_POINTS; i < last; i++) {
         const double qi[3] = {pts_d[i * 3 + 0], pts_d[i * 3 + 1], pts_d[i * 3 + 2]};
 
         int n_total = 0;
@@ -228,9 +231,8 @@ int v7_ts_compute(const double* positions, size_t n_pts,
             // kd_knn failure is a real error — don't fabricate signals from an
             // empty neighbour set (the old code zeroed n_total and silently
             // produced garbage eigen/curv/normal/weight for this point).
-            free(neighbors); free(dirBuf); free(weights);
-            v7_ts_outputs_free(out);
-            return -1;
+            atomic_store(&work->failed, true);
+            return;
         }
         // A successful k-NN on a non-empty tree always yields ≥1 neighbour,
         // so n_total >= 1 below is an invariant (see the weight fallback).
@@ -306,12 +308,16 @@ int v7_ts_compute(const double* positions, size_t n_pts,
         // Multi-K curvature loop. Slices ≥ K reuse the (possibly expanded)
         // neighbour set; smaller slices stay at their own K and so don't
         // benefit from expansion.
+        int n_of[N_CURVS];
         for (int c = 0; c < N_CURVS; c++) {
-            int ck = CURVATURE_KS[c];
-            int n = (expanded && ck >= K) ? n_total : ((ck < n_total) ? ck : n_total);
+            const int ck = CURVATURE_KS[c];
+            n_of[c] = (expanded && ck >= K) ? n_total : ((ck < n_total) ? ck : n_total);
+        }
+        spherical_kde_weights(dirBuf, n_of, N_CURVS, inv_two_sigma_sq, density, all_weights);
+        for (int c = 0; c < N_CURVS; c++) {
+            const int ck = CURVATURE_KS[c], n = n_of[c];
+            const double* weights = all_weights[c];
             if (n < 3) { curv_arrs[c][i] = 1.0f; continue; }
-
-            spherical_kde_weights(dirBuf, n, inv_two_sigma_sq, weights);
 
             double evs[3], normal[3];
             int pca_rc = weighted_pca(neighbors, n, pts_d, weights, evs, normal);
@@ -394,9 +400,30 @@ int v7_ts_compute(const double* positions, size_t n_pts,
             }
         }
     }
+}
 
-    free(weights);
-    free(dirBuf);
-    free(neighbors);
+int v7_ts_compute(const double* positions, size_t n_pts,
+                  const kd_tree_t* tree,
+                  const v7_ts_params_t* params,
+                  v7_ts_outputs_t* out) {
+    if (alloc_outputs(out, n_pts) < 0) {
+        v7_ts_outputs_free(out);
+        return -1;
+    }
+    if (n_pts == 0) return 0;
+    if (!tree || tree->n_points != n_pts || tree->positions != positions) {
+        // The tree must be built over exactly these `positions`. The
+        // caller-provided contract caught a copy-paste bug during the
+        // 5.1c refactor — keep it.
+        v7_ts_outputs_free(out);
+        return -1;
+    }
+
+    work_t work = {.positions = positions, .tree = tree, .params = params, .out = out};
+    pool_parallel_for(params->pool, (n_pts + PART_POINTS - 1) / PART_POINTS, compute_part, &work);
+    if (atomic_load(&work.failed)) {
+        v7_ts_outputs_free(out);
+        return -1;
+    }
     return 0;
 }

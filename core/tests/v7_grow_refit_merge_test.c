@@ -732,6 +732,16 @@ static void run_lost_side(bool find, bool side_is_ground, v7_grm_outputs_t* out)
     p.density = 1.0 / 0.16; p.max_iterations = 40;
     p.find_lost_sides = find; p.ground = ground;
     CHECK(v7_grm_compute(pts, weights, NULL, LOST_N, pool, LOST_N, &tree, &seed, 1, &p, out) == 0);
+    // Several threads give the same result.
+    v7_grm_outputs_t shared; v7_grm_outputs_init(&shared);
+    p.pool = pool_create(3, 4);
+    CHECK(v7_grm_compute(pts, weights, NULL, LOST_N, pool, LOST_N, &tree, &seed, 1, &p, &shared) == 0);
+    CHECK(shared.n_planes == out->n_planes);
+    CHECK(memcmp(shared.owner, out->owner, LOST_N * sizeof(int16_t)) == 0);
+    CHECK(memcmp(shared.residual, out->residual, LOST_N * sizeof(float)) == 0);
+    v7_grm_outputs_free(&shared);
+    pool_shutdown(p.pool);
+    pool_destroy(p.pool);
     kd_free(&tree);
 }
 

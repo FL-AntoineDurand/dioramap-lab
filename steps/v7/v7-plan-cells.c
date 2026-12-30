@@ -71,7 +71,15 @@ void v7_pc_free(v7_pc_cells_t* p) {
     memset(p, 0, sizeof(*p));
 }
 
-typedef struct cut { int v0, v1, mid; } cut_t;
+typedef struct cut { int v0, v1, mid, next; } cut_t;   // v0 < v1; next: another cut from v0, or -1
+
+// The new vertex on the edge a-b, or -1.
+static int find_cut(const cut_t* cuts, const int* first, int a, int b) {
+    const int lo = a < b ? a : b, hi = a < b ? b : a;
+    for (int k = first[lo]; k >= 0; k = cuts[k].next)
+        if (cuts[k].v1 == hi) return cuts[k].mid;
+    return -1;
+}
 
 // Put vertex v after position `at` of the cell.
 static int cell_insert(v7_pc_cell_t* c, int at, int v) {
@@ -88,10 +96,12 @@ static int cut_cells(v7_pc_cells_t* p, v7_pc_line_t line, const bool* only) {
     size_t n_cuts = 0, cap_cuts = 0;
     cut_t* cuts = NULL;     // one new vertex per cut edge
     double* side = (double*)safe_malloc_array((size_t)n_verts, sizeof(double));
-    if (!side) return -1;
+    int* first = (int*)safe_malloc_array((size_t)n_verts, sizeof(int));     // per vertex: its last cut
+    if (!side || !first) goto done;
     for (int v = 0; v < n_verts; v++) {
         const double s = line.a * p->x[v] + line.b * p->y[v] - line.c;
         side[v] = fabs(s) < ON_LINE_M ? 0.0 : s;
+        first[v] = -1;
     }
     for (int ci = 0; ci < n_cells; ci++) {
         if (only && !only[ci]) continue;
@@ -107,9 +117,7 @@ static int cut_cells(v7_pc_cells_t* p, v7_pc_line_t line, const bool* only) {
             if (side[a] <= 0) ok = ok && cell_push(&part[1], a) == 0;
             if (side[a] * side[b] >= 0) continue;
             const int lo = a < b ? a : b, hi = a < b ? b : a;
-            int mid = -1;
-            for (size_t k = 0; k < n_cuts && mid < 0; k++)
-                if (cuts[k].v0 == lo && cuts[k].v1 == hi) mid = cuts[k].mid;
+            int mid = find_cut(cuts, first, lo, hi);
             if (mid < 0) {
                 const double t = side[lo] / (side[lo] - side[hi]);
                 mid = add_vertex(p, p->x[lo] + t * (p->x[hi] - p->x[lo]), p->y[lo] + t * (p->y[hi] - p->y[lo]));
@@ -119,7 +127,10 @@ static int cut_cells(v7_pc_cells_t* p, v7_pc_line_t line, const bool* only) {
                     if (nc) { cuts = nc; cap_cuts = cap; }
                 }
                 ok = ok && mid >= 0 && n_cuts < cap_cuts;
-                if (ok) cuts[n_cuts++] = (cut_t){lo, hi, mid};
+                if (ok) {
+                    cuts[n_cuts] = (cut_t){lo, hi, mid, first[lo]};
+                    first[lo] = (int)n_cuts++;
+                }
             }
             ok = ok && cell_push(&part[0], mid) == 0 && cell_push(&part[1], mid) == 0;
         }
@@ -131,16 +142,14 @@ static int cut_cells(v7_pc_cells_t* p, v7_pc_line_t line, const bool* only) {
         v7_pc_cell_t* c = &p->cells[ci];
         for (int i = 0; i < c->n && !only[ci]; i++) {
             const int a = c->v[i], b = c->v[(i + 1) % c->n];
-            for (size_t k = 0; k < n_cuts; k++) {
-                if (cuts[k].v0 != (a < b ? a : b) || cuts[k].v1 != (a < b ? b : a)) continue;
-                if (cell_insert(c, i++, cuts[k].mid) != 0) goto done;
-                break;
-            }
+            const int mid = a < n_verts && b < n_verts ? find_cut(cuts, first, a, b) : -1;
+            if (mid >= 0 && cell_insert(c, i++, mid) != 0) goto done;
         }
     }
     rc = 0;
 done:
     free(cuts);
+    free(first);
     free(side);
     return rc;
 }
@@ -163,6 +172,13 @@ int v7_pc_cut_along(v7_pc_cells_t* p, double x0, double y0, double x1, double y1
     if (!only) return -1;
     for (int ci = 0; ci < p->n_cells; ci++) {
         const v7_pc_cell_t* c = &p->cells[ci];
+        double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+        for (int i = 0; i < c->n; i++) {
+            const double x = p->x[c->v[i]], y = p->y[c->v[i]];
+            lo[0] = x < lo[0] ? x : lo[0]; hi[0] = x > hi[0] ? x : hi[0];
+            lo[1] = y < lo[1] ? y : lo[1]; hi[1] = y > hi[1] ? y : hi[1];
+        }
+        if (lo[0] > fmax(x0, x1) || hi[0] < fmin(x0, x1) || lo[1] > fmax(y0, y1) || hi[1] < fmin(y0, y1)) continue;
         double from = 0.0, to = len;      // the part of the segment inside the cell
         for (int i = 0; i < c->n && to - from >= PASS_M; i++) {
             const int a = c->v[i], b = c->v[(i + 1) % c->n];
