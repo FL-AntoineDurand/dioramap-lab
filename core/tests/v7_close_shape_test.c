@@ -262,6 +262,38 @@ static void test_points_choose_the_roof(void) {
     n_laser = 0;
 }
 
+// The outline cuts a corner off, and a wall was guessed along the cut. It goes
+// when the laser saw the roof in the corner, and stays when it did not.
+static void test_wall_that_cuts_a_corner(void) {
+    static double seen[3 * 4000];
+    static int of[4000];
+    for (int full = 0; full < 2; full++) {
+        n_laser = 0;
+        for (double x = -1.9; x < 12; x += 0.3)
+            for (double y = -1.9; y < 10; y += 0.3) {
+                const bool on = x > 0 && x < 10 && y > 0 && y < 8 && (full || y < x + 5);
+                seen[3 * n_laser] = x;
+                seen[3 * n_laser + 1] = y;
+                seen[3 * n_laser + 2] = on ? 5 : 0;
+                of[n_laser++] = on ? 10 : -1;
+            }
+        laser = seen;
+        laser_planes = of;
+        reset();
+        const double xy[] = {0, 0, 10, 0, 10, 8, 3, 8, 0, 5};
+        roof(0, 0, 5, xy, 5);
+        wall(0, 0, 5, 0, 5, 5, 0);
+        wall(0, 5, 5, 3, 8, 5, 0);
+        wall(3, 8, 5, 10, 8, 5, 0);
+        run();
+        CHECK(open_edges() == 0);
+        CHECK_CLOSE(volume(), (full ? 80.0 : 75.5) * 5, 0.5);
+    }
+    laser = NULL;
+    laser_planes = NULL;
+    n_laser = 0;
+}
+
 // Walls that cost more than the roof on them never take the roof away: a small
 // tall block alone, on a larger roof, and beside one of the same height.
 static void test_tall_and_small(void) {
@@ -540,6 +572,7 @@ int main(void) {
     test_gap_and_overlap();
     test_unseen_gap();
     test_points_choose_the_roof();
+    test_wall_that_cuts_a_corner();
     test_tall_and_small();
     test_jogs();
     test_overhang_corner();

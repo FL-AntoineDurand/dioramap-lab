@@ -108,8 +108,8 @@
   "jags": 0
  },
  "dormers": {
-  "roof": 96.7,
-  "wall": 91.3,
+  "roof": 97.0,
+  "wall": 90.9,
   "crossing_m": 0.0,
   "jags": 4
  },
@@ -168,10 +168,10 @@
   "jags": 6
  },
  "hip-wings": {
-  "roof": 99.5,
-  "wall": 89.9,
+  "roof": 99.6,
+  "wall": 97.0,
   "crossing_m": 0.0,
-  "jags": 10
+  "jags": 9
  },
  "round-tower": {
   "roof": 100.0,
