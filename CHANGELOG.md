@@ -39,7 +39,8 @@
   runs the roof pipeline on every footprint of the four areas and writes closed LoD2 buildings
   that fill the footprint exactly. It also makes areas of synthetic houses with their exact
   answer, to try the benchmark's own scorer. Every file is checked after it is written (official
-  schema, closed and flat shapes, footprints), and CI does this on synthetic houses.
+  schema, closed and flat shapes, footprints), and CI does this on synthetic houses. Chimneys and
+  dormers are left out, as the benchmark defines LoD2, and very large halls are run in tiles.
 - **Roofs with bare patches in the scan** (`v7-close-shape` v2): an empty spot between two roof
   outlines is filled when the laser saw nothing below it, instead of being walled off. Real
   gaps, where the ground was seen, stay open. The roof shape check has two houses for this, and

@@ -11,8 +11,8 @@ python3 tools/lod2-benchmark/lod2_benchmark.py --data lod2-benchmark --bin build
 ```
 
 This downloads the areas (380 MB) if needed and runs all four. `periurban1`, 316 buildings, takes
-5 minutes on 4 cores and is the one to try a pipeline change on (`--area periurban1`). The others
-have not been run in full: expect some hours. Results are kept per building, so an interrupted run
+5 minutes on 4 cores and is the one to try a pipeline change on (`--area periurban1`). All
+four take about 5 hours. Results are kept per building, so an interrupted run
 goes on where it stopped. Add `--redo` after a change to the pipeline. `--limit 25` tries a few
 buildings per area.
 
@@ -29,15 +29,20 @@ and no less. `solid.py` takes the roofs the pipeline found and
 1. cuts the footprint into cells along their outlines, one line where two outlines almost agree;
 2. gives each cell the roof plane that fits its LiDAR best, with a small cost on borders so
    that roofs stay whole;
-3. reads roofs, walls and floor off the cells. Neighbours share their corners, so every
+3. gives raised parts up to 10 m² (chimneys, dormers, stair housings) the roof they stand on, because the benchmark defines LoD2 as
+   "the main roof slopes, but not superstructures as dormers and chimneys"
+   ([paper](https://doi.org/10.5194/isprs-archives-XLVIII-1-W6-2025-83-2025)). `--details`
+   keeps them;
+4. reads roofs, walls and floor off the cells. Neighbours share their corners, so every
    building is closed.
 
-Only the LiDAR inside the footprint is used, plus the ground around it.
+Only the LiDAR inside the footprint is used, plus the ground around it. Buildings with more than
+300,000 points are run in tiles, and the parts of one roof are put back on one plane.
 
 `source` in the report, and in the attributes of each building, says how it was made:
 
 - `pipeline`: roofs found by the pipeline;
-- `flat`: it found none, and the building gets level roofs at the height of its LiDAR;
+- `lidar`: it found none, and the building gets plain roofs fitted to its LiDAR;
 - `guess`: no building points at all, mostly sheds that IGN classes as vegetation. One level
   roof, at the height of the other points or 2.5 m above ground.
 
