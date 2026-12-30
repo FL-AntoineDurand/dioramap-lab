@@ -29,6 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libjpeg-dev \
         libtiff-dev \
         zlib1g-dev \
+        libopenjp2-7-dev \
         libjansson-dev \
         libsqlite3-dev \
         libssl-dev \
@@ -64,6 +65,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libproj25 \
         libjpeg-turbo8 \
         libtiff6 \
+        libopenjp2-7 \
         libjansson4 \
         libsqlite3-0 \
         libssl3t64 \

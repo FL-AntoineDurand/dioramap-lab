@@ -21,6 +21,12 @@ int driver_stac_image(step_context_t* ctx, const provider_t* p, const provider_i
                       const double bbox[4], int size_px, const char* layer, uint8_t** out,
                       size_t* out_len);
 
+// Large JPEG 2000 files, one per square tile of a regular grid. Only the parts
+// that show the scene are read. `layer` lists the three bands to use, "4,1,2".
+int driver_jp2_tiles(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                     const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                     size_t* out_len);
+
 // WMS 1.3.0 GetMap, image/x-bil;bits=32 (raw float32). Values are passed
 // through untouched unless the source asks for hole filling.
 int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
@@ -34,7 +40,8 @@ int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_
 int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      int size_px, float* z, float** out);
 
-// Text files "x y z" in zip archives, one per square tile of a regular grid.
+// Text files "x y z" in zip archives, or float32 GeoTIFF files, one per square
+// tile of a regular grid.
 // Resampled here (bilinear). A tile the agency does not publish is a hole.
 int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      const double bbox[4], int size_px, const char* layer, float** out);
