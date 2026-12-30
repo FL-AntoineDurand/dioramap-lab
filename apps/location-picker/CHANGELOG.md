@@ -15,6 +15,10 @@ embedder-visible breaking changes.
   numbers, not place names.
 - **Belgium** (`'be'`): photos of Flanders and Brussels, street map and address search
   of Flanders only, from `geo.api.vlaanderen.be` (add it to a strict CSP).
+- **Saxony**: `'de'` now stands for Berlin and Saxony (`'de-be'`, `'de-sn'`). Map, photos and
+  search come from `geodienste.sachsen.de` (add it to a strict CSP). The search is the land
+  register: it needs a street and a house number, and answers in one to four seconds.
+- A search service that takes more than 8 s is left out of the results.
 - With several countries, results that contain the longest word of the search
   come first.
 

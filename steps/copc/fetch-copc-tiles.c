@@ -14,7 +14,6 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <jansson.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,49 +23,15 @@
 #include "v3/artifact.h"
 #include "v3/cached_compute.h"
 #include "v3/fetch.h"
-#include "v3/lazperf.h"
 #include "v3/store.h"
 
+#include "copc-range.h"
 #include "copc-steps.h"
 #include "upstream.h"
 
 // ---------------------------------------------------------------------------
 // Reading part of a tile
 // ---------------------------------------------------------------------------
-
-enum { RANGE_THREADS = 4, HEAD_LEN = 64 * 1024 };
-
-typedef struct range_reader {
-    fetch_client_t* client;
-    const char* url;
-    fetch_response_t head; // the first bytes, read to learn the file size
-    pthread_key_t session; // one connection per reading thread
-} range_reader_t;
-
-static void free_session(void* s) {
-    fetch_range_session_free(s);
-}
-
-static int read_range(void* vctx, uint64_t offset, size_t len, uint8_t* dst) {
-    range_reader_t* r = vctx;
-    if (offset + len <= r->head.body_len) {
-        memcpy(dst, r->head.body + offset, len);
-        return 0;
-    }
-    fetch_range_session_t* s = pthread_getspecific(r->session);
-    if (!s && (s = fetch_range_session_new()) && pthread_setspecific(r->session, s) != 0) {
-        fetch_range_session_free(s);
-        s = NULL; // works without, one connection per request
-    }
-    fetch_response_t resp;
-    int rc = fetch_get_range(r->client, s, r->url, offset, len, &resp);
-    if (rc == 0 && resp.body_len == len)
-        memcpy(dst, resp.body, len);
-    else
-        rc = -1;
-    free(resp.body);
-    return rc;
-}
 
 typedef struct sparse_job {
     fetch_client_t* client;
@@ -78,19 +43,7 @@ typedef struct sparse_job {
 // compute_fn_t: runs on a cache miss.
 static int build_sparse(void* vctx, uint8_t** out, size_t* out_len) {
     sparse_job_t* job = vctx;
-    range_reader_t r = {.client = job->client, .url = job->url};
-    int rc = LAZ_SPARSE_READ_FAILED;
-    if (fetch_get_range(job->client, NULL, job->url, 0, HEAD_LEN, &r.head) == 0 &&
-        r.head.total_len > 0 && pthread_key_create(&r.session, free_session) == 0) {
-        rc = laz_build_sparse(read_range, &r, r.head.total_len, job->bbox, RANGE_THREADS, out,
-                              out_len);
-        // Key destructors run when a thread ends; this one goes on.
-        fetch_range_session_free(pthread_getspecific(r.session));
-        pthread_key_delete(r.session);
-    }
-    free(r.head.body);
-    job->bad_file = rc == LAZ_SPARSE_BAD_FILE;
-    return rc == 0 ? 0 : -1;
+    return copc_read_ranges(job->client, job->url, job->bbox, 0, out, out_len, &job->bad_file);
 }
 
 // Fetch the parts of one tile, cached on the item itself: it names the file,

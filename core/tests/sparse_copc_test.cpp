@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
     src.file = &file;
     uint8_t* sparse = nullptr;
     size_t sparse_len = 0;
-    check(laz_build_sparse(read_range, &src, file.size(), bbox, 4, &sparse, &sparse_len) == 0,
+    check(laz_build_sparse(read_range, &src, file.size(), bbox, 0, 4, &sparse, &sparse_len) == 0,
           "build");
     std::printf("file %zu bytes, sparse %zu bytes, %d reads\n", file.size(), sparse_len,
                 src.reads.load());
@@ -173,11 +173,67 @@ int main(int argc, char** argv) {
         s.file = &dirty;
         uint8_t* blob = nullptr;
         size_t blob_len = 0;
-        check(laz_build_sparse(read_range, &s, dirty.size(), bbox, 4, &blob, &blob_len) == 0,
+        check(laz_build_sparse(read_range, &s, dirty.size(), bbox, 0, 4, &blob, &blob_len) == 0,
               "garbage in record ids is tolerated");
         check(blob_len == sparse_len && std::memcmp(blob, sparse, blob_len) == 0,
               "and leaves no trace");
         std::free(blob);
+    }
+
+    // Mean ground: the levels a spacing asks for, the same from the file and
+    // from a container cut at that level.
+    {
+        const uint8_t ground[] = {2, 9};
+        constexpr int PX = 16;
+        // The root's points are 10 m apart, so 5 m is the second level.
+        for (const double spacing : {0.0, 5.0}) {
+            uint8_t* cut = nullptr;
+            size_t cut_len = 0;
+            Source own;
+            own.file = &file;
+            check(laz_build_sparse(read_range, &own, file.size(), bbox, spacing, 4, &cut,
+                                   &cut_len) == 0,
+                  "container for a spacing");
+            check(spacing == 0 || cut_len < sparse_len, "fewer levels, fewer bytes");
+            std::vector<double> sum(PX * PX), sum2(PX * PX);
+            std::vector<uint32_t> count(PX * PX), count2(PX * PX);
+            check(laz_ground_sums(whole, file.size(), bbox, spacing, ground, 2, PX, sum.data(),
+                                  count.data()) == 0 &&
+                      laz_ground_sums(cut, cut_len, bbox, spacing, ground, 2, PX, sum2.data(),
+                                      count2.data()) == 0,
+                  "ground heights");
+            check(sum == sum2 && count == count2, "same heights from the container");
+            std::vector<double> want(PX * PX);
+            std::vector<uint32_t> n(PX * PX);
+            size_t total = 0, all = 0;
+            laz_pointbuf_t box;
+            laz_pointbuf_init(&box);
+            check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, 2 * r, 8,
+                                             LAZ_DROP_NONE, &box) == 0,
+                  "points of the box");
+            for (size_t i = 0; i < box.n_points; i++) {
+                if (box.classifications[i] != 2 && box.classifications[i] != 9)
+                    continue;
+                const int col = static_cast<int>((box.xyz[i * 3] - bbox[0]) / (2 * r / PX));
+                const int row = static_cast<int>((bbox[3] - box.xyz[i * 3 + 1]) / (2 * r / PX));
+                if (col < PX && row < PX) {
+                    want[static_cast<size_t>(row * PX + col)] += box.xyz[i * 3 + 2];
+                    n[static_cast<size_t>(row * PX + col)]++;
+                    all++;
+                }
+            }
+            for (uint32_t k : count)
+                total += k;
+            if (spacing == 0) {
+                check(n == count, "every ground point is counted in its cell");
+                for (size_t i = 0; i < want.size(); i++)
+                    check(std::abs(want[i] - sum[i]) < 1e-6, "heights add up");
+            } else {
+                check(total > 0 && total < all, "coarse levels only");
+            }
+            laz_pointbuf_free(&box);
+            std::free(cut);
+        }
     }
 
     // An unreadable source, a cut container and a file that is not COPC are
@@ -189,7 +245,7 @@ int main(int argc, char** argv) {
         Source bad;
         bad.file = &file;
         bad.fail_after = k;
-        check(laz_build_sparse(read_range, &bad, file.size(), bbox, 4, &none, &none_len) ==
+        check(laz_build_sparse(read_range, &bad, file.size(), bbox, 0, 4, &none, &none_len) ==
                       LAZ_SPARSE_READ_FAILED &&
                   !none,
               "failed read is reported");
@@ -197,7 +253,7 @@ int main(int argc, char** argv) {
     const std::string junk(200000, 'x');
     Source not_copc;
     not_copc.file = &junk;
-    check(laz_build_sparse(read_range, &not_copc, junk.size(), bbox, 4, &none, &none_len) ==
+    check(laz_build_sparse(read_range, &not_copc, junk.size(), bbox, 0, 4, &none, &none_len) ==
               LAZ_SPARSE_BAD_FILE,
           "not a COPC file");
     laz_pointbuf_t c;

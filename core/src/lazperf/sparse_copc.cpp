@@ -35,6 +35,15 @@ bool SparseStreambuf::matches(const uint8_t* bytes, size_t len) {
     return len >= 24 && std::memcmp(bytes, SPARSE_COPC_MAGIC, sizeof(SPARSE_COPC_MAGIC)) == 0;
 }
 
+int depth_for_spacing(double root_spacing, double max_spacing_m) {
+    int d = 0;
+    if (!(max_spacing_m > 0) || !(root_spacing > 0))
+        return 64; // deeper than any octree
+    for (; d < 64 && root_spacing > max_spacing_m; d++)
+        root_spacing /= 2;
+    return d;
+}
+
 SparseStreambuf::SparseStreambuf(const uint8_t* bytes, size_t len) {
     if (!matches(bytes, len))
         throw std::runtime_error("not a sparse COPC container");
@@ -307,8 +316,8 @@ bool read_all(laz_read_range_fn read, void* ctx, int n_threads, const std::vecto
 } // namespace dioramap
 
 extern "C" int laz_build_sparse(laz_read_range_fn read, void* ctx, uint64_t file_size,
-                                const double bbox[4], int n_threads, uint8_t** out,
-                                size_t* out_len) {
+                                const double bbox[4], double max_spacing_m, int n_threads,
+                                uint8_t** out, size_t* out_len) {
     using namespace dioramap;
     if (!read || !bbox || !out || !out_len || file_size == 0)
         return LAZ_SPARSE_BAD_FILE;
@@ -321,11 +330,12 @@ extern "C" int laz_build_sparse(laz_read_range_fn read, void* ctx, uint64_t file
         clean_record_ids(remote, stream);
         copc::Reader reader(&stream);
         const copc::Box query(bbox[0], bbox[1], bbox[2], bbox[3]);
+        const int depth = depth_for_spacing(reader.CopcConfig().CopcInfo().spacing, max_spacing_m);
         std::vector<Range> wanted;
         // Same nodes as Reader::GetPointsWithinBox (a node within the box
         // also intersects it).
         for (const copc::Node& node : reader.GetNodesIntersectBox(query))
-            if (node.point_count > 0)
+            if (node.point_count > 0 && node.key.d <= depth)
                 wanted.push_back(
                     {node.offset, node.offset + static_cast<uint64_t>(node.byte_size)});
         if (remote.failed())

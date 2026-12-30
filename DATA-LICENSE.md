@@ -54,4 +54,13 @@ The Flemish open data licence allows any use, commercial included, if the source
 [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0) sets no conditions; the credit is
 shown anyway.
 
+**Saxony** (`geodienste.sachsen.de`, `open-lidar-data.s3.amazonaws.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning 2015-2023** (point cloud; terrain is computed from it) | GeoSN, COPC copy by Flai in Open LiDAR Data | dl-de/by-2-0 |
+| **DOP20** (orthophotos, RGB and infrared), **ALKIS** (buildings, parcels) | GeoSN | dl-de/by-2-0 |
+
+[dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0) requires the credit "Geodaten Sachsen".
+
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).

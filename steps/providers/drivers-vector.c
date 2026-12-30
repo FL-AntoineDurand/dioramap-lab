@@ -12,6 +12,7 @@
 #include "v3/fetch.h"
 
 #include "drivers.h"
+#include "gml.h"
 #include "upstream.h"
 
 static int get_geojson(step_context_t* ctx, const char* url, const char* label,
@@ -100,6 +101,48 @@ int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_
     }
     json_decref(kept);
     json_decref(doc);
+    free(resp.body);
+    return rc;
+}
+
+int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                   const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
+    char url[2048];
+    int n = snprintf(url, sizeof(url),
+                     "%s?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=%s&COUNT=%d"
+                     "&SRSNAME=urn:ogc:def:crs:EPSG::%d"
+                     "&BBOX=%.3f,%.3f,%.3f,%.3f,urn:ogc:def:crs:EPSG::%d",
+                     src->url, src->layer, max_count, p->epsg, bbox[0], bbox[1], bbox[2], bbox[3],
+                     p->epsg);
+    if (n < 0 || (size_t)n >= sizeof(url))
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                         sizeof(url));
+    fetch_client_t* client = upstream_client();
+    if (!client)
+        return step_fail(ctx, V3_ERR_INTERNAL, "HTTP client not initialised");
+    fetch_response_t resp;
+    if (fetch_get(client, url, &resp) != 0) {
+        free(resp.body);
+        return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s query (WFS %s) failed", src->label,
+                         src->layer);
+    }
+    json_t* all = gml_to_features((const char*)resp.body, resp.body_len);
+    int rc;
+    if (!all) {
+        rc = upstream_fail_bad_body(ctx, src->label, url, resp.body, resp.body_len,
+                                    "a GML FeatureCollection");
+    } else {
+        json_t* kept = json_array();
+        size_t i;
+        json_t* f;
+        json_array_foreach(all, i, f) {
+            if (!vector_is_dropped(src, f))
+                json_array_append(kept, f);
+        }
+        rc = write_collection(ctx, kept, out, out_len);
+        json_decref(kept);
+    }
+    json_decref(all);
     free(resp.body);
     return rc;
 }

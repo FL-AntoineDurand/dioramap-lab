@@ -5,6 +5,7 @@
 import { COUNTRIES } from './countries.js';
 
 const MAX_RESULTS = 6;
+const TIMEOUT_MS = 8000; // a slow service must not hold back the others
 
 // First results of each country in turn: scores of different services do not
 // compare, and a street name often exists in several countries.
@@ -28,12 +29,14 @@ export function matchesFirst(results, query) {
 }
 
 async function geocode(country, query, limit) {
-  const { url, parse } = COUNTRIES[country].geocode(query, limit);
+  const request = COUNTRIES[country].geocode(query, limit);
+  if (!request) return [];
+  const { url, parse, text } = request;
   const host = new URL(url).host;
   const fail = (why) => Object.assign(new Error(why), { url });
   let res;
   try {
-    res = await fetch(url);
+    res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
     throw fail(`${host} unreachable: ${e?.message ?? e}`);
   }
@@ -43,7 +46,7 @@ async function geocode(country, query, limit) {
     throw fail(`HTTP ${res.status} from ${host}${body ? `: ${body}` : ''}`);
   }
   try {
-    return parse(await res.json()).map((r) => ({ ...r, country }));
+    return parse(await (text ? res.text() : res.json())).map((r) => ({ ...r, country }));
   } catch (e) {
     throw fail(`${host} answered with an unexpected format: ${e?.message ?? e}`);
   }
@@ -141,7 +144,7 @@ export function createSearch(containerEl, { countries, onSelect, onError }) {
       if (countries.length > 1) {
         const tag = document.createElement('span');
         tag.className = 'dioramap-picker-search-country';
-        tag.textContent = r.country.toUpperCase();
+        tag.textContent = r.country.slice(0, 2).toUpperCase();
         item.appendChild(tag);
       }
       // Hover background is in CSS (.dioramap-picker-search-item:hover)

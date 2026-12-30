@@ -91,6 +91,12 @@
   address search are missing in Brussels, which publishes its own.
 - A provider can say that its colour and infrared photos are toned differently (`own_red`): the
   vegetation index then reads both bands from the infrared photo. Other countries are unchanged.
+- **Saxony is the second German state** (`de-sn`): the 2015-2023 survey (4 to 24 points per m²
+  where measured), 20 cm photos, ALKIS buildings and parcels. The picker's `'de'` now stands for Berlin and
+  Saxony; `'de-be'` and `'de-sn'` select one.
+- **Terrain from the point cloud**, for places without a terrain service: the engine averages the
+  ground points, and reads the tiles only as deep as that needs.
+- Buildings and parcels can come from services that only write GML.
 
 ## 0.2.0 (2026-11-25)
 

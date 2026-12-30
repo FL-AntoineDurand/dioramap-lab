@@ -79,8 +79,19 @@ enum {
 // Read from a remote COPC file only what laz_extract_* needs for `bbox`, and
 // pack it into a malloc'ed container those functions accept in place of the
 // file. Uses up to `n_threads` threads. Returns 0 or LAZ_SPARSE_*.
+//
+// max_spacing_m > 0 stops at the first octree level whose points are at most
+// that far apart. Such a container is only for laz_ground_sums with the same
+// value; 0 takes every level.
 int laz_build_sparse(laz_read_range_fn read, void* ctx, uint64_t file_size, const double bbox[4],
-                     int n_threads, uint8_t** out, size_t* out_len);
+                     double max_spacing_m, int n_threads, uint8_t** out, size_t* out_len);
+
+// Add up the heights of the points of the given classes in a grid of
+// size_px * size_px cells over `bbox`, north row first. `sum` and `count` are
+// the caller's, zeroed before the first tile. Returns 0, or -1 on a bad tile.
+int laz_ground_sums(const uint8_t* bytes, size_t len, const double bbox[4], double max_spacing_m,
+                    const uint8_t* classes, size_t n_classes, int size_px, double* sum,
+                    uint32_t* count);
 
 #ifdef __cplusplus
 }

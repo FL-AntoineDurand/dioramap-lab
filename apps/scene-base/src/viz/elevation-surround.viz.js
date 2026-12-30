@@ -545,6 +545,8 @@ export function render(ctx, decoded) {
       material.color.setHex(0xffffff);
       material.map = texture;
       material.needsUpdate = true;
+      // The scene draws on demand, and this may be the last thing to arrive.
+      ctx.viewer?.invalidate?.();
     }).catch((err) => {
       console.warn('[surround] JPEG decode failed:', err);
     });
