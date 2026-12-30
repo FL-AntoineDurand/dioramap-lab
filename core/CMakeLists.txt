@@ -383,15 +383,21 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/xyz-tiles.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-vector.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/drivers-tiles.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/copc-range.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/lidar-ground.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/gml.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-be.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/be-vlg.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-sn.c
 )
 target_include_directories(dioramap_providers
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers
     PRIVATE include
 )
 target_link_libraries(dioramap_providers PUBLIC
+    dioramap_lazperf
     dioramap_runner dioramap_fetch jansson PkgConfig::TIFF PkgConfig::ZLIB m)
 
 set(FETCHERS_SRCS
@@ -493,6 +499,7 @@ target_include_directories(dioramap_steps_ortho
     PRIVATE include
 )
 target_link_libraries(dioramap_steps_ortho PUBLIC
+    dioramap_providers
     dioramap_runner dioramap_steps_registration jansson PkgConfig::JPEG m)
 
 # B6: classification chain (tile-ndvi, normal-scatter, near-building mask,

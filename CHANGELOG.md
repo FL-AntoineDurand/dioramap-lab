@@ -42,7 +42,8 @@
   runs the roof pipeline on every footprint of the four areas and writes closed LoD2 buildings
   that fill the footprint exactly. It also makes areas of synthetic houses with their exact
   answer, to try the benchmark's own scorer. Every file is checked after it is written (official
-  schema, closed and flat shapes, footprints), and CI does this on synthetic houses.
+  schema, closed and flat shapes, footprints), and CI does this on synthetic houses. Chimneys and
+  dormers are left out, as the benchmark defines LoD2, and very large halls are run in tiles.
 - **Roofs with bare patches in the scan** (`v7-close-shape` v2): an empty spot between two roof
   outlines is filled when the laser saw nothing below it, instead of being walled off. Real
   gaps, where the ground was seen, stay open. The roof shape check has two houses for this, and
@@ -88,6 +89,18 @@
 - New shared drivers for the next countries: the tile index of the Open LiDAR Data archive (COPC
   copies of many national surveys) and terrain published as zipped text tiles. A provider can name
   the class of its noise points, which are then left out of the scene.
+- **Flanders and Brussels are covered** (`be-vlg`), from the open data of Digitaal Vlaanderen: the
+  2013-2015 survey (20 to 60 points per m²), photos of 2015, 1 m terrain, GRB buildings and
+  parcels. The location picker has them as `'be'`. Building outlines, parcels, street map and
+  address search are missing in Brussels, which publishes its own.
+- A provider can say that its colour and infrared photos are toned differently (`own_red`): the
+  vegetation index then reads both bands from the infrared photo. Other countries are unchanged.
+- **Saxony is the second German state** (`de-sn`): the 2015-2023 survey (4 to 24 points per m²
+  where measured), 20 cm photos, ALKIS buildings and parcels. The picker's `'de'` now stands for Berlin and
+  Saxony; `'de-be'` and `'de-sn'` select one.
+- **Terrain from the point cloud**, for places without a terrain service: the engine averages the
+  ground points, and reads the tiles only as deep as that needs.
+- Buildings and parcels can come from services that only write GML.
 
 ## 0.2.0 (2026-11-25)
 

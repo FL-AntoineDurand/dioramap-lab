@@ -5,6 +5,7 @@
 
 #include "v3/lazperf.h"
 
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <sstream>
@@ -160,6 +161,47 @@ extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                                    out->num_returns[i] = pt.NumberOfReturns();
                                    out->n_points = i + 1;
                                });
+        return 0;
+    } catch (const std::exception&) {
+        return -1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ground heights
+// ---------------------------------------------------------------------------
+
+extern "C" int laz_ground_sums(const uint8_t* bytes, size_t len, const double bbox[4],
+                               double max_spacing_m, const uint8_t* classes, size_t n_classes,
+                               int size_px, double* sum, uint32_t* count) {
+    if (!bytes || !bbox || !classes || size_px < 1 || !sum || !count)
+        return -1;
+    try {
+        std::unique_ptr<std::streambuf> buf = open_tile(bytes, len);
+        std::istream stream(buf.get());
+        copc::Reader reader(&stream);
+        const int depth =
+            dioramap::depth_for_spacing(reader.CopcConfig().CopcInfo().spacing, max_spacing_m);
+        const double cell_x = (bbox[2] - bbox[0]) / size_px;
+        const double cell_y = (bbox[3] - bbox[1]) / size_px;
+        for (const copc::Node& node :
+             reader.GetNodesIntersectBox(copc::Box(bbox[0], bbox[1], bbox[2], bbox[3]))) {
+            if (node.point_count <= 0 || node.key.d > depth)
+                continue;
+            auto points = reader.GetPoints(node);
+            for (const auto& pt : points.Get()) {
+                if (!std::memchr(classes, pt->Classification(), n_classes))
+                    continue;
+                const double c = std::floor((pt->X() - bbox[0]) / cell_x);
+                const double r = std::floor((bbox[3] - pt->Y()) / cell_y);
+                if (c < 0 || r < 0 || c >= size_px || r >= size_px)
+                    continue;
+                const size_t k = static_cast<size_t>(r) * static_cast<size_t>(size_px) +
+                                 static_cast<size_t>(c);
+                sum[k] += pt->Z();
+                count[k]++;
+            }
+        }
         return 0;
     } catch (const std::exception&) {
         return -1;

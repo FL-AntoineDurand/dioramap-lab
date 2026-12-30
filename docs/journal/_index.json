@@ -1,39 +1,83 @@
 {
-  "generated": "2026-12-28T17:00:00.000Z",
-  "total": 207,
+  "generated": "2026-12-30T00:40:48.720Z",
+  "total": 208,
   "categoryCounts": {
-    "design": 16,
+    "benchmark": 11,
+    "bugfix": 22,
     "development": 79,
+    "experiment": 10,
+    "design": 16,
     "finding": 25,
     "idea": 31,
-    "review": 14,
-    "bugfix": 22,
-    "benchmark": 10,
-    "experiment": 10
+    "review": 14
   },
   "statusCounts": {
+    "concluded": 169,
     "proposed": 32,
-    "concluded": 168,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
-    "design": 10,
+    "lod2": 4,
+    "cityjson": 2,
+    "benchmark": 14,
+    "export": 2,
+    "real-data": 4,
+    "large-buildings": 1,
+    "v7": 51,
+    "providers": 1,
+    "berlin": 1,
+    "classification": 4,
+    "cache": 2,
+    "synthetic": 18,
+    "scoring": 4,
+    "tower": 2,
+    "hip": 2,
+    "close-shape": 10,
+    "votes": 2,
+    "outlines": 3,
+    "footprint": 4,
+    "valley": 1,
+    "sparse-points": 1,
+    "dormer": 4,
+    "grow-refit-merge": 4,
+    "planes": 1,
+    "corners": 2,
+    "rooftop-objects": 1,
+    "chimneys": 1,
+    "clustering": 4,
+    "round-parts": 1,
+    "dome": 1,
+    "walls": 5,
+    "jags": 1,
+    "overhang": 3,
+    "watertight": 3,
+    "ablation": 2,
+    "regularize": 1,
+    "classify": 2,
     "boundary-regularize": 14,
+    "boundary-classify": 3,
+    "wall-detect": 5,
     "plane-type": 2,
-    "wall": 2,
     "ground": 2,
+    "wall": 2,
+    "eave": 2,
+    "hemisphere-segment": 2,
+    "boundary-polygons": 6,
+    "mansard": 1,
+    "bugfix": 9,
+    "ground-truth": 6,
+    "skip-wall-planes": 1,
+    "design": 10,
     "roof": 2,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
-    "v7": 50,
     "corner-insertion": 3,
     "wsd": 7,
     "repair": 2,
     "development": 2,
-    "boundary-classify": 3,
     "boundary-topology": 2,
     "ground-plane": 1,
     "model-validity": 1,
@@ -49,7 +93,6 @@
     "edge-misfit": 1,
     "idea": 26,
     "boundary-corners": 5,
-    "boundary-polygons": 6,
     "plane_ids": 1,
     "coplanar-import": 1,
     "membership": 2,
@@ -63,10 +106,8 @@
     "D.2b": 2,
     "ridge-side": 2,
     "side_vec": 1,
-    "bugfix": 9,
     "wire-format": 1,
     "convergence": 2,
-    "grow-refit-merge": 4,
     "segmentation": 9,
     "redundant-planes": 1,
     "search-radius": 1,
@@ -79,7 +120,6 @@
     "density-compensation": 4,
     "dimensional-analysis": 1,
     "audit": 2,
-    "hemisphere-segment": 2,
     "rms": 1,
     "plane-fit": 1,
     "contour": 3,
@@ -92,9 +132,7 @@
     "fp-precision": 1,
     "v3-port": 2,
     "boundary-chain": 1,
-    "classify": 2,
     "phase-5": 2,
-    "wall-detect": 5,
     "beam-geometry": 1,
     "plane-mutation": 1,
     "boundary-signals": 1,
@@ -166,7 +204,6 @@
     "lambert": 1,
     "normals": 4,
     "pca": 8,
-    "walls": 5,
     "arena": 2,
     "pure-thesis": 1,
     "radon": 2,
@@ -190,7 +227,6 @@
     "cascade-ridge-detect": 1,
     "anti-pattern": 1,
     "wiring": 4,
-    "cache": 2,
     "artifacts": 3,
     "global-index": 1,
     "kd-tree": 2,
@@ -240,7 +276,6 @@
     "building-rms": 1,
     "edge-type": 1,
     "edge-classification": 1,
-    "ground-truth": 6,
     "co-register": 2,
     "wecs": 2,
     "validation": 4,
@@ -250,7 +285,6 @@
     "edges": 7,
     "surfaces": 1,
     "research": 14,
-    "benchmark": 13,
     "meta-analysis": 2,
     "plane-detection": 7,
     "ensemble": 3,
@@ -270,8 +304,6 @@
     "combination": 3,
     "ct-radon": 1,
     "extract-denoise": 5,
-    "ablation": 2,
-    "classification": 4,
     "plane-fitting": 1,
     "recall": 1,
     "per-point-metadata": 4,
@@ -283,10 +315,8 @@
     "binary": 1,
     "storage": 1,
     "hull": 4,
-    "lod2": 3,
     "pyscoring": 1,
     "flight-strips": 1,
-    "synthetic": 18,
     "binary-sidecar": 1,
     "map-picker": 1,
     "copc": 5,
@@ -296,7 +326,6 @@
     "snap-edges": 1,
     "wall-edges": 1,
     "debugging": 3,
-    "clustering": 4,
     "tooling": 1,
     "v6": 12,
     "todo": 1,
@@ -376,7 +405,6 @@
     "cylindrical": 1,
     "multi-pipeline": 1,
     "safety-net": 1,
-    "footprint": 4,
     "merging": 1,
     "flat-l-shaped": 2,
     "high-roi": 1,
@@ -398,7 +426,6 @@
     "rotating-calipers": 1,
     "multi-resolution": 2,
     "coarse-to-fine": 1,
-    "dormer": 4,
     "free-improvement": 1,
     "sobel": 2,
     "canny": 2,
@@ -483,32 +510,6 @@
     "framework": 1,
     "pvgis": 1,
     "feasibility": 1,
-    "eave": 2,
-    "close-shape": 10,
-    "watertight": 3,
-    "overhang": 3,
-    "scoring": 4,
-    "mansard": 1,
-    "hip": 2,
-    "votes": 2,
-    "valley": 1,
-    "sparse-points": 1,
-    "outlines": 3,
-    "jags": 1,
-    "cityjson": 1,
-    "export": 1,
-    "real-data": 3,
-    "tower": 2,
-    "regularize": 1,
-    "rooftop-objects": 1,
-    "chimneys": 1,
-    "round-parts": 1,
-    "dome": 1,
-    "planes": 1,
-    "corners": 2,
-    "skip-wall-planes": 1,
-    "providers": 1,
-    "berlin": 1,
     "outline": 1,
     "terraced-houses": 1
   },
@@ -600,6 +601,27 @@
   ],
   "entries": [
     {
+      "id": "2026-12-30-lod2-benchmark-four-areas",
+      "date": "2026-12-30",
+      "title": "LoD2 benchmark — all four areas, and what 4,055 real buildings broke",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "lod2",
+        "cityjson",
+        "benchmark",
+        "export",
+        "real-data",
+        "large-buildings",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-lod2-benchmark-files"
+      ],
+      "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
+    },
+    {
       "id": "2026-12-29-outline-from-the-contour",
       "date": "2026-12-29",
       "title": "A large roof with too few corners takes its outline from the points",
@@ -631,93 +653,31 @@
         "cache",
         "v7"
       ],
-      "pipeline": "v7",
+      "pipeline": "v7-from-address",
       "refs": [
         "2026-12-29-roof-sides-without-a-plane"
       ],
       "path": "2026/12/2026-12-29-berlin-buildings-marked-as-trees.md"
     },
     {
-      "id": "2026-12-29-roof-sides-without-a-plane",
+      "id": "2026-12-29-harder-synthetic-houses",
       "date": "2026-12-29",
-      "title": "Roof sides without a plane of their own — a larger roof ran across them",
-      "category": "bugfix",
+      "title": "Harder synthetic houses — the standard set had become too easy",
+      "category": "benchmark",
       "status": "concluded",
       "tags": [
-        "grow-refit-merge",
-        "planes",
-        "corners",
         "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-harder-synthetic-houses",
-        "2026-12-29-laser-points-choose-the-roof"
-      ],
-      "path": "2026/12/2026-12-29-roof-sides-without-a-plane.md"
-    },
-    {
-      "id": "2026-12-29-small-tall-roofs-vanished",
-      "date": "2026-12-29",
-      "title": "Small tall roofs vanished — their walls cost more than the roof",
-      "category": "bugfix",
-      "status": "concluded",
-      "tags": [
-        "close-shape",
-        "walls",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-28-closed-building-shape",
-        "2026-12-29-laser-points-choose-the-roof"
-      ],
-      "path": "2026/12/2026-12-29-small-tall-roofs-vanished.md"
-    },
-    {
-      "id": "2026-12-29-round-towers-and-domes",
-      "date": "2026-12-29",
-      "title": "Round towers and domes — found first, put back last",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "round-parts",
+        "scoring",
         "tower",
-        "dome",
-        "close-shape",
-        "synthetic",
+        "hip",
         "v7"
       ],
       "pipeline": "v7",
       "refs": [
-        "2026-12-28-closed-building-shape",
-        "2026-12-29-harder-synthetic-houses",
-        "2026-12-29-lod2-benchmark-files"
+        "2026-12-29-walls-squeezed-into-a-line",
+        "2026-12-29-straight-roof-edges"
       ],
-      "path": "2026/12/2026-12-29-round-towers-and-domes.md"
-    },
-    {
-      "id": "2026-12-29-rooftop-objects",
-      "date": "2026-12-29",
-      "title": "Boxes around chimneys and other rooftop objects",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "rooftop-objects",
-        "chimneys",
-        "clustering",
-        "synthetic",
-        "close-shape",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-28-closed-building-shape",
-        "2026-12-29-lod2-benchmark-files"
-      ],
-      "path": "2026/12/2026-12-29-rooftop-objects.md"
+      "path": "2026/12/2026-12-29-harder-synthetic-houses.md"
     },
     {
       "id": "2026-12-29-laser-points-choose-the-roof",
@@ -739,48 +699,6 @@
         "2026-12-29-ways-to-close-a-model"
       ],
       "path": "2026/12/2026-12-29-laser-points-choose-the-roof.md"
-    },
-    {
-      "id": "2026-12-29-which-roof-steps-earn-their-place",
-      "date": "2026-12-29",
-      "title": "Which roof steps earn their place — switching them off one by one",
-      "category": "experiment",
-      "status": "concluded",
-      "tags": [
-        "ablation",
-        "regularize",
-        "close-shape",
-        "classify",
-        "synthetic",
-        "real-data",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-ways-to-close-a-model",
-        "2026-12-29-straight-roof-edges"
-      ],
-      "path": "2026/12/2026-12-29-which-roof-steps-earn-their-place.md"
-    },
-    {
-      "id": "2026-12-29-ways-to-close-a-model",
-      "date": "2026-12-29",
-      "title": "Five ways to close a roof model — compared before going on with one",
-      "category": "experiment",
-      "status": "concluded",
-      "tags": [
-        "close-shape",
-        "watertight",
-        "outlines",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-28-closed-building-shape",
-        "2026-12-29-straight-roof-edges"
-      ],
-      "path": "2026/12/2026-12-29-ways-to-close-a-model.md"
     },
     {
       "id": "2026-12-29-lod2-benchmark-files",
@@ -805,34 +723,98 @@
       "path": "2026/12/2026-12-29-lod2-benchmark-files.md"
     },
     {
-      "id": "2026-12-29-harder-synthetic-houses",
+      "id": "2026-12-29-roof-gaps-nobody-saw",
       "date": "2026-12-29",
-      "title": "Harder synthetic houses — the standard set had become too easy",
-      "category": "benchmark",
-      "status": "concluded",
-      "tags": [
-        "synthetic",
-        "scoring",
-        "tower",
-        "hip",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-walls-squeezed-into-a-line",
-        "2026-12-29-straight-roof-edges"
-      ],
-      "path": "2026/12/2026-12-29-harder-synthetic-houses.md"
-    },
-    {
-      "id": "2026-12-29-walls-squeezed-into-a-line",
-      "date": "2026-12-29",
-      "title": "Walls squeezed into a line — why two houses were not closed",
+      "title": "Roof gaps nobody saw — an empty spot without ground points is not open air",
       "category": "bugfix",
       "status": "concluded",
       "tags": [
         "close-shape",
-        "watertight",
+        "votes",
+        "valley",
+        "sparse-points",
+        "dormer",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-missing-roof-sides",
+        "2026-12-28-closed-building-shape"
+      ],
+      "path": "2026/12/2026-12-29-roof-gaps-nobody-saw.md"
+    },
+    {
+      "id": "2026-12-29-roof-sides-without-a-plane",
+      "date": "2026-12-29",
+      "title": "Roof sides without a plane of their own — a larger roof ran across them",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "grow-refit-merge",
+        "planes",
+        "corners",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-harder-synthetic-houses",
+        "2026-12-29-laser-points-choose-the-roof"
+      ],
+      "path": "2026/12/2026-12-29-roof-sides-without-a-plane.md"
+    },
+    {
+      "id": "2026-12-29-rooftop-objects",
+      "date": "2026-12-29",
+      "title": "Boxes around chimneys and other rooftop objects",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "rooftop-objects",
+        "chimneys",
+        "clustering",
+        "synthetic",
+        "close-shape",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-lod2-benchmark-files"
+      ],
+      "path": "2026/12/2026-12-29-rooftop-objects.md"
+    },
+    {
+      "id": "2026-12-29-round-towers-and-domes",
+      "date": "2026-12-29",
+      "title": "Round towers and domes — found first, put back last",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "round-parts",
+        "tower",
+        "dome",
+        "close-shape",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-harder-synthetic-houses",
+        "2026-12-29-lod2-benchmark-files"
+      ],
+      "path": "2026/12/2026-12-29-round-towers-and-domes.md"
+    },
+    {
+      "id": "2026-12-29-small-tall-roofs-vanished",
+      "date": "2026-12-29",
+      "title": "Small tall roofs vanished — their walls cost more than the roof",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
         "walls",
         "synthetic",
         "v7"
@@ -840,9 +822,9 @@
       "pipeline": "v7",
       "refs": [
         "2026-12-28-closed-building-shape",
-        "2026-12-29-straight-roof-edges"
+        "2026-12-29-laser-points-choose-the-roof"
       ],
-      "path": "2026/12/2026-12-29-walls-squeezed-into-a-line.md"
+      "path": "2026/12/2026-12-29-small-tall-roofs-vanished.md"
     },
     {
       "id": "2026-12-29-straight-roof-edges",
@@ -867,26 +849,111 @@
       "path": "2026/12/2026-12-29-straight-roof-edges.md"
     },
     {
-      "id": "2026-12-29-roof-gaps-nobody-saw",
+      "id": "2026-12-29-walls-squeezed-into-a-line",
       "date": "2026-12-29",
-      "title": "Roof gaps nobody saw — an empty spot without ground points is not open air",
+      "title": "Walls squeezed into a line — why two houses were not closed",
       "category": "bugfix",
       "status": "concluded",
       "tags": [
         "close-shape",
-        "votes",
-        "valley",
-        "sparse-points",
-        "dormer",
+        "watertight",
+        "walls",
         "synthetic",
         "v7"
       ],
       "pipeline": "v7",
       "refs": [
-        "2026-12-28-missing-roof-sides",
-        "2026-12-28-closed-building-shape"
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-straight-roof-edges"
       ],
-      "path": "2026/12/2026-12-29-roof-gaps-nobody-saw.md"
+      "path": "2026/12/2026-12-29-walls-squeezed-into-a-line.md"
+    },
+    {
+      "id": "2026-12-29-ways-to-close-a-model",
+      "date": "2026-12-29",
+      "title": "Five ways to close a roof model — compared before going on with one",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "watertight",
+        "outlines",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-closed-building-shape",
+        "2026-12-29-straight-roof-edges"
+      ],
+      "path": "2026/12/2026-12-29-ways-to-close-a-model.md"
+    },
+    {
+      "id": "2026-12-29-which-roof-steps-earn-their-place",
+      "date": "2026-12-29",
+      "title": "Which roof steps earn their place — switching them off one by one",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "ablation",
+        "regularize",
+        "close-shape",
+        "classify",
+        "synthetic",
+        "real-data",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-ways-to-close-a-model",
+        "2026-12-29-straight-roof-edges"
+      ],
+      "path": "2026/12/2026-12-29-which-roof-steps-earn-their-place.md"
+    },
+    {
+      "id": "2026-12-28-closed-building-shape",
+      "date": "2026-12-28",
+      "title": "One closed building shape — no gaps, no crossing walls",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "watertight",
+        "walls",
+        "overhang",
+        "synthetic",
+        "scoring",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-28-walls-from-roof-outlines",
+        "2026-12-28-roof-truth-synthetic-shape-check"
+      ],
+      "path": "2026/12/2026-12-28-closed-building-shape.md"
+    },
+    {
+      "id": "2026-12-28-ground-out-of-roof-cleanup",
+      "date": "2026-12-28",
+      "title": "Ground out of the roof clean-up — eaves are eaves again (type-aware plan, step 2)",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "boundary-regularize",
+        "boundary-classify",
+        "wall-detect",
+        "plane-type",
+        "ground",
+        "wall",
+        "eave",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-07-03-type-aware-regularization-plan",
+        "2026-07-02-ground-plane-classification-design"
+      ],
+      "path": "2026/12/2026-12-28-ground-out-of-roof-cleanup.md"
     },
     {
       "id": "2026-12-28-missing-roof-sides",
@@ -913,26 +980,24 @@
       "path": "2026/12/2026-12-28-missing-roof-sides.md"
     },
     {
-      "id": "2026-12-28-closed-building-shape",
+      "id": "2026-12-28-roof-truth-synthetic-shape-check",
       "date": "2026-12-28",
-      "title": "One closed building shape — no gaps, no crossing walls",
-      "category": "development",
+      "title": "Roof shape check — synthetic houses with a known shape replace the self-referential scores",
+      "category": "benchmark",
       "status": "concluded",
       "tags": [
-        "close-shape",
-        "watertight",
-        "walls",
-        "overhang",
-        "synthetic",
         "scoring",
+        "ground-truth",
+        "synthetic",
+        "wall-detect",
+        "benchmark",
         "v7"
       ],
       "pipeline": "v7",
       "refs": [
-        "2026-12-28-walls-from-roof-outlines",
-        "2026-12-28-roof-truth-synthetic-shape-check"
+        "2026-12-28-ground-out-of-roof-cleanup"
       ],
-      "path": "2026/12/2026-12-28-closed-building-shape.md"
+      "path": "2026/12/2026-12-28-roof-truth-synthetic-shape-check.md"
     },
     {
       "id": "2026-12-28-walls-from-roof-outlines",
@@ -956,49 +1021,6 @@
         "2026-07-03-type-aware-regularization-plan"
       ],
       "path": "2026/12/2026-12-28-walls-from-roof-outlines.md"
-    },
-    {
-      "id": "2026-12-28-roof-truth-synthetic-shape-check",
-      "date": "2026-12-28",
-      "title": "Roof shape check — synthetic houses with a known shape replace the self-referential scores",
-      "category": "benchmark",
-      "status": "concluded",
-      "tags": [
-        "scoring",
-        "ground-truth",
-        "synthetic",
-        "wall-detect",
-        "benchmark",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-28-ground-out-of-roof-cleanup"
-      ],
-      "path": "2026/12/2026-12-28-roof-truth-synthetic-shape-check.md"
-    },
-    {
-      "id": "2026-12-28-ground-out-of-roof-cleanup",
-      "date": "2026-12-28",
-      "title": "Ground out of the roof clean-up — eaves are eaves again (type-aware plan, step 2)",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "boundary-regularize",
-        "boundary-classify",
-        "wall-detect",
-        "plane-type",
-        "ground",
-        "wall",
-        "eave",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-07-03-type-aware-regularization-plan",
-        "2026-07-02-ground-plane-classification-design"
-      ],
-      "path": "2026/12/2026-12-28-ground-out-of-roof-cleanup.md"
     },
     {
       "id": "2026-07-03-type-aware-regularization-plan",

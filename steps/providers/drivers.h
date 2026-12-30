@@ -24,6 +24,12 @@ int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elev
 int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                        const double bbox[4], int size_px, const char* layer, float** out);
 
+// The same with WCS 1.0.0, for services that wrap a 2.0.1 answer in a multipart
+// message.
+int driver_wcs_1_0_geotiff(step_context_t* ctx, const provider_t* p,
+                           const provider_elevation_t* src, const double bbox[4], int size_px,
+                           const char* layer, float** out);
+
 // Shared tail of the elevation drivers: no-data and holes. Owns `z`.
 int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      int size_px, float* z, float** out);
@@ -33,10 +39,20 @@ int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_el
 int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      const double bbox[4], int size_px, const char* layer, float** out);
 
+// Terrain from the point cloud itself, for places without a terrain service:
+// the mean height of the points whose class is in the source's `ground` list.
+// Reads the tiles only as deep as the cell size needs.
+int driver_lidar_ground(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
+                        const double bbox[4], int size_px, const char* layer, float** out);
+
 // WFS 2.0.0 GetFeature, GeoJSON output. Passed through untouched when the
 // source has no drop rule.
 int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                        const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
+
+// The same for services that only write GML 3. Always rebuilt as GeoJSON.
+int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                   const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
 
 // OGC API Features: `url` is the collection's /items endpoint. Follows "next"
 // links and applies the drop rules.

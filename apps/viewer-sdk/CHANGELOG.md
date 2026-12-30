@@ -9,8 +9,10 @@ add/remove curated `EXPOSED_VISIBILITY_TOGGLES` entries (PLAN-VIEWER-SDK-PORT
 - **Data credits follow the scene's country.** With a processor that has the
   `scene-credits` artifact, the "Data: …" credits come with the scene (IGN and
   cadastre in France, AHN, Beeldmateriaal and Kadaster in the Netherlands,
-  Geoportal Berlin in Berlin).
+  Digitaal Vlaanderen in Flanders, Geoportal Berlin in Berlin, GeoSN in Saxony).
   With older processors nothing changes.
+- The photo around the scene no longer stays grey until the camera moves, when
+  it is the last thing to load.
 - Error texts no longer name IGN or France, since a server can cover several
   countries.
 

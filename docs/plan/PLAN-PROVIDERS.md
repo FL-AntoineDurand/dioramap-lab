@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28) and Berlin (2026-12-29) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, and Saxony (2026-12-29) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, the German state of Berlin the third.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -31,11 +31,13 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c` | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `be-vlg.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
-| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
-| `steps/providers/drivers-vector.c` | WFS GeoJSON, OGC API Features |
+| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF (2.0.1 and 1.0.0) |
+| `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
 | `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, or the shapefiles of the Open LiDAR Data archive (§12) |
+| `steps/providers/lidar-ground.c` | terrain from the ground points of the LiDAR tiles |
+| `steps/providers/copc-range.c` | partial reads of a remote COPC file |
 | `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
 | `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
@@ -47,8 +49,9 @@ The steps kept their names, parameters and outputs.
 
 ### Adding a country
 
-1. Check that the point cloud is COPC and that terrain, RGB and colour-infrared photos
-   are available in one projected CRS in metres. Buildings and parcels are optional.
+1. Check that the point cloud is COPC and that RGB and colour-infrared photos
+   are available in one projected CRS in metres. Buildings and parcels are optional, and
+   so is terrain: `driver_lidar_ground` computes it from the point cloud.
    Zipped LAS and plain LAZ need a reader first (P6).
 2. Write `steps/providers/<cc>-<survey>.c`: EPSG code, outline, sources, class map,
    credits. Add it to `registry.c` and `core/CMakeLists.txt`.
@@ -128,6 +131,16 @@ These produce, or would produce, a plausible but wrong scene, with no error.
   the ground; other surveys remove it. `noise_class` leaves it out at extraction.
 - **Buildings listed twice (done).** ALKIS lists parts of a building beside the building, and
   underground structures. `drop` rules filter features by property value.
+- **Reduced copies of a terrain model (done).** Asked for 4.7 m cells, the Flemish service returned
+  a plateau of 65 to 252 m in flat land; at the model's own 1 m the same place is right. With
+  `cell_m`, the WCS 1.0.0 driver reads the model's own cells and resamples them here.
+- **Photos toned apart (done).** The vegetation index takes red from the colour photo and infrared
+  from the infrared photo. In France, the Netherlands and Berlin the red of the two photos
+  agrees. In Flanders it does not (mean 114 against 133 in Antwerp), and roofs came out as trees.
+  With `own_red` both bands come from the infrared photo.
+- **Computed points (done).** Saxony adds points that no laser measured: class 62 where the ground
+  is hidden, mostly under buildings, and class 40 on water. The first would put a floor under every
+  roof, so `noise_class` leaves it out of the scene, but the terrain uses both.
 - **Units and heights.** US state data can be in feet. A provider must deliver metres.
   Heights stay in the national vertical datum and are never compared across countries.
 
@@ -152,7 +165,7 @@ IGN keeps whole-tile download. Moving it over is a separate decision.
 
 ## 7. Apps
 
-- **Location picker:** `countries: ['fr', 'nl', 'de']` enables basemaps and address search per
+- **Location picker:** `countries: ['fr', 'nl', 'be', 'de']` enables basemaps and address search per
   country. The default remains France.
 - **Viewer SDK:** neutral error texts, credits from `scene-credits`.
 - **Lab UI:** its map covers all of them.
@@ -197,7 +210,9 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P4 | Range reads, used by `nl-ahn` | done |
 | P5 | Roof chain from an address (`v7-from-address.json`) | done: nine Dutch buildings run through, see below |
 | P6 | `de-be` (Berlin), archive tile index, text terrain tiles, noise class | done: seven places viewed or inspected, 15 of 17 buildings modelled |
-| P7 | Next countries, from the archive where possible (§12) | open |
+| P7 | `be-vlg` (Flanders, Brussels), WCS 1.0.0, vegetation index from the infrared photo alone | done: eight places inspected, four viewed; roofs at seven of eight addresses |
+| P8 | `de-sn` (Saxony), terrain from the point cloud, GML | done: eight places inspected, four viewed; roofs at seven of nine addresses |
+| P9 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -280,18 +295,22 @@ index files:
 | Survey | Share of the territory | Density | What else is missing |
 |---|---|---|---|
 | Berlin 2025 | all | about 22 pts/m² | nothing: done |
+| Flanders and Brussels 2013–2015 | all | 19–65 pts/m² | buildings, parcels and addresses of Brussels: otherwise done |
+| Saxony 2015–2023 | all | 4–24 pts/m² | a terrain service, not needed: done |
+| Saarland 2025 | all | about 4 pts/m² | not checked |
 | Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | open infrared photos (§8) |
 | Slovenia | all | 22–49 pts/m² | its map services did not answer from our test machine |
 | Poland | about 60% of the area, all 18 cities checked | not measured | its map services reset connections from our test machine, but answer from an ordinary one; no key needed |
 | Denmark | all | not measured | photos need a token |
 | Wallonia | about half, Liège and Namur missing | not measured | the other half |
-| Luxembourg 2019, Spain, Saxony | not measured | Spain 5 pts/m² | not checked |
+| Luxembourg 2019 | all | not measured | its map services cut the connection from our test machine |
+| Spain | not measured | 5 pts/m² | no online infrared photos found |
 
 The archive is a third party. If it lags behind the source, an official COPC index can be
 listed first in the same descriptor.
 
 **Germany has no national source.** Each state publishes its own data, formats and licence, so each
-is its own provider (`de-be`, later `de-sn`…). Berlin came first because every layer the engine uses is
+is its own provider (`de-be`, `de-sn`…). Berlin came first because every layer the engine uses is
 open and answered: RGB and infrared true orthophotos (WMS), 1 m terrain, ALKIS buildings and
 parcels (WFS), addresses. All in EPSG:25833.
 
@@ -308,3 +327,35 @@ cached.
 - In a terraced row a middle house can still get no roof (seen at 52.44886, 13.44903): its flat roof
   runs on into the neighbours, and too few corners are found to draw an outline.
 - The survey was flown in late 2025 and the photos in summer 2025.
+
+**Belgium has no national source either.** Digitaal Vlaanderen covers Flanders, and its survey and
+photos include Brussels. Wallonia publishes its own data; the archive holds about half of it.
+
+**Checked in Flanders** (2026-12-29): Ghent, Bruges, Antwerp, Brussels, Ostend, a village, a canal lock
+and Voeren. A first scene takes 25 to 50 s.
+
+**Known limits in Flanders**
+
+- The survey is from 2013-2015. The photos of summer 2015 are used on purpose, although newer ones
+  exist, so that both show the same buildings and trees.
+- Brussels has no building outlines and no parcels: they come from its own services (UrbIS).
+- Class 1 holds buildings and trees alike.
+- In dense old towns the roof chain is slow: one block in Roeselare did not finish
+  in 15 minutes with a radius of 25 m, nor in 2 minutes with 15 m.
+
+**Saxony** publishes its 1 m terrain model as single downloads only, on a host our test machine does not
+reach. The terrain therefore comes from the laser points: the ground points of the tiles, averaged per
+cell. A COPC file holds a thinned copy of the cloud in its first levels, so the 1.2 km surroundings
+need only a few megabytes. This removes the need for a terrain service for any country whose ground is
+classified.
+
+**Checked in Saxony** (2026-12-29): the Frauenkirche and the Elbe in Dresden, a housing estate, the centre
+of Leipzig, Görlitz, the rocks of Rathen, a farm and the state border. A first scene takes 23 to 31 s.
+
+**Known limits in Saxony**
+
+- The survey runs from 2015 to 2023 depending on the place, the photos are newer, and some were taken
+  before the trees had leaves: their crowns are then partly missing from the vegetation.
+- With 4 to 10 points per m² the roof chain splits roofs into many small faces. Two addresses
+  in the old town of Görlitz did not finish in 150 s.
+- Everything above ground is one class (20).

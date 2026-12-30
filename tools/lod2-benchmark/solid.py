@@ -20,9 +20,16 @@ RIM_M = 1.5             # widest strip between a roof outline and the footprint 
 SMALL_M2 = 1.0          # a roof piece below this joins a neighbour
 THIN_M = 0.25           # so does one narrower than this
 SAME_Z_M = 0.01         # heights closer than this at a corner are one
+SAME_ROOF_M = 0.2       # planes of two tiles of a large building closer than this are one roof
+TILE_SHARE = 0.02       # share of a tile's points a roof without an outline must explain
+MOST_SEAMS = 400        # lines through one building between roofs without an outline
 MIN_WALL_M = 0.5        # lowest building height above the floor
 GAP_POINTS, GAP_FIT_M = 15, 0.5     # LiDAR points needed to judge a piece, and the misfit allowed
+STEEPEST, FIT_M = 2.0, 0.15         # slope of a roof made from the LiDAR alone, and its tolerance
 MISFIT_CAP_M = 1.0      # a point further than this from the roof counts as this far
+CHIMNEY_M2 = 3.0        # a raised part up to this size may stand between several roofs
+DORMER_M2 = 10.0        # largest raised part left out: dormers, stair and machine housings
+AROUND = 0.65           # share of such a part's outline that must run through the roof below
 BORDER_COST = 0.15      # m2 of cost per metre of border between two roofs
 
 
@@ -45,6 +52,33 @@ def height(plane, xy):
     return plane[0] * xy[..., 0] + plane[1] * xy[..., 1] + plane[2]
 
 
+def misses(planes, points):
+    """Height difference between every plane (rows) and point (columns)."""
+    p = np.array(planes)
+    return np.abs(p[:, :2] @ points[:, :2].T + p[:, 2:] - points[:, 2])
+
+
+def plain_roof(points):
+    """One roof for points no known roof fits: the slope most of them lie on, else level."""
+    z = float(np.median(points[:, 2]))
+    if len(points) < GAP_POINTS:
+        return 0.0, 0.0, z
+    q = points[::len(points) // 5000 + 1]
+    three = q[np.random.default_rng(1).integers(len(q), size=(300, 3))]
+    flat = np.concatenate([three[..., :2], np.ones((300, 3, 1))], 2)
+    real = np.abs(np.linalg.det(flat)) > 1
+    tries = np.linalg.solve(flat[real], three[real][..., 2:])[..., 0]
+    tries = tries[np.hypot(tries[:, 0], tries[:, 1]) < STEEPEST]
+    if len(tries):
+        near = misses(tries, q) < FIT_M
+        best = near.sum(1).argmax()
+        # A slope needs most of the points, and clearly more of them than a level roof.
+        if near[best].mean() > max(0.5, 1.2 * (np.abs(q[:, 2] - z) < FIT_M).mean()):
+            on = q[near[best]]
+            return tuple(float(v) for v in np.linalg.lstsq(np.c_[on[:, :2], np.ones(len(on))], on[:, 2], rcond=None)[0])
+    return 0.0, 0.0, z
+
+
 def polygons(shape):
     return [p for p in shapely.get_parts(shape) if p.geom_type == "Polygon" and p.area > 0]
 
@@ -62,8 +96,42 @@ def joined(roofs):
     out = []
     for g in groups:
         shape = shapely.union_all([r.shape.buffer(0.005, join_style="mitre") for r in g]).buffer(-0.005, join_style="mitre")
-        out += [Roof(p, g[0].plane) for p in polygons(shape)]
+        out += [Roof(p, g[0].plane) for p in polygons(shapely.make_valid(shape))]
     return out
+
+
+def one_plane(roofs, extra, points):
+    """Give the parts of one large roof one plane, when a building was modelled in tiles.
+
+    `extra`: (tile, plane) of roofs without an outline. Returns the roofs, and the planes of
+    `extra` that explain a good part of the points the roofs do not."""
+    points = points[::len(points) // 200_000 + 1]
+    groups = []                 # [plane, shapes, points]
+    for r in sorted(roofs, key=lambda r: -r.shape.area):
+        ends = shapely.get_coordinates(r.shape)
+        mine = points[shapely.contains_xy(r.shape, points[:, 0], points[:, 1])]
+        near = [g for g in groups if np.abs(height(np.subtract(r.plane, g[0]), ends)).max() < SAME_ROOF_M]
+        if not near:
+            groups.append([r.plane, [r.shape], mine])
+            continue
+        g = min(near, key=lambda g: np.abs(height(np.subtract(r.plane, g[0]), ends)).max())
+        g[1].append(r.shape)
+        g[2] = q = np.concatenate([g[2], mine])
+        q = q[np.abs(height(g[0], q[:, :2]) - q[:, 2]) < SAME_ROOF_M]
+        if len(q) >= GAP_POINTS:
+            g[0] = tuple(float(v) for v in np.linalg.lstsq(np.c_[q[:, :2], np.ones(len(q))], q[:, 2], rcond=None)[0])
+    planes = []
+    for tile in {id(t): t for t, _ in extra}.values():
+        rest = points[shapely.contains_xy(tile, points[:, 0], points[:, 1])]
+        enough = max(GAP_POINTS, TILE_SHARE * len(rest))
+        for p in [g[0] for g in groups] + planes:
+            rest = rest[np.abs(height(p, rest[:, :2]) - rest[:, 2]) > SAME_ROOF_M]
+        for plane in [p for t, p in extra if t is tile]:
+            miss = np.abs(height(plane, rest[:, :2]) - rest[:, 2]) > SAME_ROOF_M
+            if (~miss).sum() >= enough:
+                planes.append(plane)
+                rest = rest[miss]
+    return [Roof(s, g[0]) for g in groups for s in g[1]], planes
 
 
 def crossings(roofs):
@@ -98,7 +166,7 @@ def attach(net, line):
     Two outlines of the same roof edge are never equal. Keeping both would leave slivers
     between them, which then carry the height of one roof along the edge of another.
     """
-    near = shapely.buffer(net, SAME_LINE_M)
+    near = shapely.union_all(shapely.buffer(shapely.get_parts(net), SAME_LINE_M))      # far faster than all at once
     out = []
     for part in shapely.get_parts(shapely.line_merge(shapely.difference(line, near))):
         if part.geom_type != "LineString" or part.length < SAME_LINE_M:
@@ -125,30 +193,35 @@ def rim(footprint, cells, roofs):
         p = c.representative_point()
         if any(r.shape.contains(p) for r in roofs) and not c.buffer(-RIM_M / 4).is_empty:
             continue
-        for v in {tuple(q) for q in shapely.get_coordinates(c)}:
-            q = Point(v)
-            d = edge.distance(q)
-            if not 2 * GRID_M < d < RIM_M:
-                continue
+        at = shapely.points(np.unique(shapely.get_coordinates(c), axis=0))
+        away = shapely.distance(edge, at)
+        close = (away > 2 * GRID_M) & (away < RIM_M)
+        inside = c.buffer(GRID_M) if close.any() else None
+        for q, d in zip(at[close], away[close]):
             to = corners if corners.distance(q) < 1.6 * d else edge
             line = shapely.shortest_line(q, to)
-            if c.buffer(GRID_M).contains(line):
+            if inside.contains(line):
                 out.append(line)
     return out
 
 
 def cut(footprint, roofs, more=()):
     """Cells of the footprint, cut by every roof outline. The first line of each edge wins."""
-    net = footprint.boundary
+    net = shapely.get_parts(footprint.boundary)
     for line in [r.shape.boundary for r in roofs] + crossings(roofs) + list(more):
         inner = line.intersection(footprint)
         lines = [g for g in shapely.get_parts(inner) if g.geom_type == "LineString" and g.length > 0]
         if lines:
-            net = shapely.union_all([net, *attach(net, shapely.MultiLineString(lines))], grid_size=GRID_M)
-    cells = shapely.get_parts(shapely.polygonize(shapely.get_parts(net)))
+            lines = shapely.MultiLineString(lines)
+            close = shapely.dwithin(net, lines, 5 * SAME_LINE_M)    # a large hall has thousands of lines
+            near = shapely.multilinestrings(net[close])
+            new = attach(near, lines)
+            if new:
+                net = np.concatenate([net[~close], shapely.get_parts(shapely.union_all([near, *new], grid_size=GRID_M))])
+    cells = shapely.get_parts(shapely.polygonize(net))
     spokes = rim(footprint, [c for c in cells if footprint.contains(c.representative_point())], roofs)
     if spokes:
-        net = shapely.union_all([net, *spokes], grid_size=GRID_M)
+        net = shapely.union_all([*net, *spokes], grid_size=GRID_M)
         cells = shapely.get_parts(shapely.polygonize(shapely.get_parts(net)))
     return [c for c in cells if footprint.contains(c.representative_point())]
 
@@ -175,28 +248,70 @@ def seams(footprint, roofs, planes, points):
     """Lines where the LiDAR changes from one plane to another, for roofs with no outline."""
     if len(points) < GAP_POINTS or len(planes) < 2:
         return []
-    miss = np.array([np.abs(height(p, points[:, :2]) - points[:, 2]) for p in planes])
+    miss = misses(planes, points)
     owner = np.where(miss.min(0) < 0.15, miss.argmin(0), -1)
-    bare = ~shapely.contains_xy(shapely.union_all([r.shape for r in roofs]), points[:, 0], points[:, 1])
+    bare = ~shapely.contains_xy(shapely.union_all([r.shape for r in roofs], grid_size=GRID_M), points[:, 0], points[:, 1])
+    mine = [points[bare & (owner == k), :2] for k in range(len(planes))]
     out = []
     for i in range(len(planes)):
         for j in range(i):
+            if min(len(mine[i]), len(mine[j])) < 5:
+                continue
             a, b, c = np.subtract(planes[i], planes[j])
             n = np.hypot(a, b)
             if n < 0.05:
                 continue
-            away = (points[:, 0] * a + points[:, 1] * b + c) / n
-            close = np.abs(away) < 1.0
-            if min((close & bare & (owner == k)).sum() for k in (i, j)) < 5:
+            close = [q[np.abs(q @ (a, b) + c) < n] for q in (mine[i], mine[j])]     # within 1 m of it
+            if min(len(q) for q in close) < 5:
                 continue
-            m = points[close & bare & ((owner == i) | (owner == j)), :2].mean(0)
+            m = np.concatenate(close).mean(0)
             foot = m - (a * m[0] + b * m[1] + c) / n ** 2 * np.array([a, b])
             along = np.array([-b, a]) / n * 500
-            out.append(LineString([foot - along, foot + along]))
-    return out
+            out.append((min(len(q) for q in close), LineString([foot - along, foot + along])))
+    if len(out) > MOST_SEAMS:       # dense old blocks: keep the ones with the most points
+        out = sorted(out, key=lambda s: -s[0])[:MOST_SEAMS]
+    return [line for _, line in out]
 
 
-def assign(cells, roofs, extra, points):
+def drop_superstructures(cells, label, planes, border, area):
+    """Give chimneys, dormers and housings the roof they stand on. LoD2 has the main roof slopes only.
+
+    One is a small group of roof pieces that rises above the roof around it."""
+    corners = [shapely.get_coordinates(c) for c in cells]
+    tried = True
+    while tried:
+        tried = False
+        found = pieces(cells, label, border)
+        small = {i for m in found if area[m].sum() < DORMER_M2 for i in m}
+        groups = pieces(cells, [i in small for i in range(len(cells))], border)
+        groups = [g for g in groups if g[0] in small] + [m for m in found if m[0] in small]
+        moved = set()
+        for g in sorted(groups, key=lambda g: area[g].sum()):
+            inside, around = set(g), defaultdict(float)
+            if inside & moved:
+                continue
+            for i in g:
+                for j, d in border[i].items():
+                    if j not in inside:
+                        around[label[j]] += d
+            if not around:
+                continue
+            base = max(around, key=around.get)
+            whole = shapely.union_all([cells[i] for i in g])
+            # A chimney may stand on a ridge, between several roofs.
+            next_to = sum(around.values()) if area[g].sum() <= CHIMNEY_M2 else around[base]
+            if area[g].sum() > DORMER_M2 or next_to < AROUND * whole.length or base in {label[i] for i in g}:
+                continue
+            up = [height(np.subtract(planes[label[i]], planes[base]), corners[i]) for i in g]
+            if min(u.min() for u in up) < -0.3 or np.average([u.mean() for u in up], weights=area[g]) < 0.2:
+                continue
+            for i in g:
+                label[i] = base
+            moved |= inside
+            tried = True
+
+
+def assign(cells, roofs, extra, points, details=False):
     """One plane per cell. The LiDAR decides where there is some, the outlines elsewhere.
 
     The labels minimise: misfit to the LiDAR (m, at most MISFIT_CAP_M) x cell area
@@ -204,20 +319,19 @@ def assign(cells, roofs, extra, points):
     area no roof outline covered.
     """
     planes = list(dict.fromkeys([r.plane for r in roofs] + list(extra)))
-    inside = [points[shapely.contains_xy(c, points[:, 0], points[:, 1])] if len(points) else points for c in cells]
+    which, cell = shapely.STRtree(cells).query(shapely.points(points[:, :2]), "within")
+    order = np.argsort(cell, kind="stable")
+    inside = np.split(points[which[order]], np.searchsorted(cell[order], np.arange(1, len(cells))))
     if not planes and not len(points):
         return None, None, 0.0
-    # Level planes, for parts whose LiDAR fits no known roof.
+    # New planes, for parts whose LiDAR fits no known roof.
     if not planes:
-        planes.append((0.0, 0.0, float(np.median(points[:, 2]))))
-    level = {}
+        planes.append(plain_roof(points))
     for i, q in enumerate(inside):
         if len(q) >= GAP_POINTS:
-            best = min(np.median(np.abs(height(p, q[:, :2]) - q[:, 2])) for p in planes)
-            z = float(np.median(q[:, 2]))
-            if best > GAP_FIT_M and np.median(np.abs(q[:, 2] - z)) < best / 2:
-                level[i] = len(planes)
-                planes.append((0.0, 0.0, z))
+            best = np.median(misses(planes, q), axis=1).min()
+            if best > GAP_FIT_M and np.median(misses([new := plain_roof(q)], q)) < best / 2:
+                planes.append(new)
     area = np.array([c.area for c in cells])
     cost = np.zeros((len(cells), len(planes)))
     label, filled = [], 0.0
@@ -228,7 +342,7 @@ def assign(cells, roofs, extra, points):
         filled += 0 if over else area[i]
         first = index[max(over, key=lambda r: height(r.plane, (p.x, p.y))).plane] if over else None
         if len(q) >= GAP_POINTS or (len(q) >= 3 and len(q) / area[i] > 3):
-            cost[i] = [np.minimum(np.abs(height(pl, q[:, :2]) - q[:, 2]), MISFIT_CAP_M).mean() * area[i] for pl in planes]
+            cost[i] = np.minimum(misses(planes, q), MISFIT_CAP_M).mean(1) * area[i]
         elif first is not None:
             cost[i] = 0.2 * area[i]     # no LiDAR: keep the outline's roof unless a border says otherwise
             cost[i, first] = 0
@@ -264,23 +378,28 @@ def assign(cells, roofs, extra, points):
         if not changed:
             break
 
+    if not details:
+        drop_superstructures(cells, label, planes, border, area)
+
     # Small and thin roof pieces join the neighbour they touch most.
-    for _ in range(len(cells)):
-        small = None
+    changed = True
+    while changed:
+        changed, moved = False, set()
         for members in sorted(pieces(cells, label, border), key=lambda m: area[m].sum()):
             around = defaultdict(float)
             for i in members:
                 for j, d in border[i].items():
                     if label[j] != label[i]:
                         around[label[j]] += d
+            if not around or moved & {*members, *(j for i in members for j in border[i])}:
+                continue            # a piece next to a change waits for the next round
             shape = shapely.union_all([cells[i] for i in members])
-            if around and (shape.area < SMALL_M2 or shape.buffer(-THIN_M / 2).is_empty):
-                small = members, max(around, key=around.get)
-                break
-        if small is None:
-            break
-        for i in small[0]:
-            label[i] = small[1]
+            if shape.area < SMALL_M2 or shape.buffer(-THIN_M / 2).is_empty:
+                k = max(around, key=around.get)
+                for i in members:
+                    label[i] = k
+                moved.update(members)
+                changed = True
     return label, planes, filled
 
 
@@ -418,10 +537,11 @@ def weld(edges, footprint):
             near[q].add(v)
 
 
-def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=()):
+def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=(), details=False):
     """Faces of the closed building, and the footprint area no roof outline covered (m2).
 
     `extra`: planes of roofs that were found without an outline.
+    `details`: keep chimneys and dormers.
     """
     footprint = shapely.set_precision(shapely.make_valid(footprint), GRID_M)
     parts = polygons(footprint)
@@ -431,7 +551,7 @@ def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=()):
     roofs = joined(roofs)
     known = list(dict.fromkeys([r.plane for r in roofs] + list(extra)))
     cells = cut(footprint, roofs, seams(footprint, roofs, known, points))
-    label, planes, filled = assign(cells, roofs, extra, points)
+    label, planes, filled = assign(cells, roofs, extra, points, details)
     if label is None:
         return [], 0.0
 
@@ -466,7 +586,10 @@ def build(footprint, roofs, floor, points=np.empty((0, 3)), extra=()):
                 out[a].discard(v), out[a].add(c)
                 into[c].discard(v), into[c].add(a)
 
-    weld(edges, footprint)
+    before = 0
+    while len(edges) != before:         # joining two corners can bring others together
+        before = len(edges)
+        weld(edges, footprint)
 
     # One height per roof at each corner. Heights that are almost the same become one.
     users = defaultdict(set)

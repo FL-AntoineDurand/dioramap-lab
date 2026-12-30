@@ -21,6 +21,7 @@
 
 #include <jansson.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,7 @@
 
 #include "../ortho/jpeg_decode.h"
 #include "../registration/raster_format.h"
+#include "provider.h"
 #include "classification-steps.h"
 
 typedef struct ndvi_params {
@@ -88,6 +90,8 @@ static int exec_fn(step_context_t* ctx) {
 
     double bbox[4];
     if (step_read_bbox_l93(ctx, bbox) != 0) return -1;
+    provider_location_t loc;
+    if (provider_read_location(ctx, &loc) != 0) return -1;
     double width_m = bbox[2] - bbox[0];
     double height_m = bbox[3] - bbox[1];
     if (!(width_m > 0) || !(height_m > 0)) return -1;
@@ -111,7 +115,9 @@ static int exec_fn(step_context_t* ctx) {
     }
 
     // Compute raw NDVI per cell. IGN's IRC encodes NIR in the image R
-    // channel; the regular ortho's R comes from rgb[i*4+0].
+    // channel; the regular ortho's R comes from rgb[i*4+0], unless the
+    // provider asks for the red of the infrared photo (its G channel).
+    const bool own_red = loc.provider->ortho_nir.own_red;
     float* raw = safe_malloc_array(cells, sizeof(float));
     if (!raw) {
         free(rgb);
@@ -119,7 +125,7 @@ static int exec_fn(step_context_t* ctx) {
         return -1;
     }
     for (size_t i = 0; i < cells; i++) {
-        float R = (float)rgb[i * 4] / 255.0f;
+        float R = (float)(own_red ? irc[i * 4 + 1] : rgb[i * 4]) / 255.0f;
         float NIR = (float)irc[i * 4] / 255.0f;
         float denom = NIR + R + 1e-6f;
         raw[i] = (NIR - R) / denom;

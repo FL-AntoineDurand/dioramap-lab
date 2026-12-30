@@ -14,6 +14,7 @@
 #include "v3/lazperf.h"
 
 #include "drivers.h"
+#include "gml.h"
 #include "provider.h"
 #include "raster.h"
 
@@ -43,6 +44,14 @@ static void test_places(void) {
     expect_place(52.5200, 13.4050, "de-be", "Berlin");
     expect_place(52.4390, 13.2230, "de-be", "Berlin-Zehlendorf");
     expect_place(52.3906, 13.0645, NULL, "Potsdam, next to Berlin");
+    expect_place(51.0519, 13.7416, "de-sn", "Dresden");
+    expect_place(51.3397, 12.3731, "de-sn", "Leipzig");
+    expect_place(51.4825, 11.9700, NULL, "Halle, next to Saxony");
+    expect_place(51.0545, 3.7224, "be-vlg", "Ghent, inside the French rectangle");
+    expect_place(50.8467, 4.3525, "be-vlg", "Brussels");
+    expect_place(51.2320, 2.9130, "be-vlg", "Ostend");
+    expect_place(50.7570, 5.7800, "be-vlg", "Voeren, apart from the rest of Flanders");
+    expect_place(51.4420, 4.9290, "nl-ahn", "Baarle-Nassau");
     expect_place(53.5511, 9.9937, NULL, "Hamburg");
     expect_place(40.4168, -3.7038, NULL, "Madrid");
 }
@@ -70,7 +79,7 @@ static void test_descriptors(void) {
 }
 
 static void test_enable(void) {
-    char err[128] = {0}, names[128];
+    char err[128] = {0}, names[256];
     check(provider_enable_only("fr-ign", err, sizeof(err)) == 0, "enable one");
     check(provider_is_enabled(&provider_fr_ign), "France on");
     check(!provider_is_enabled(&provider_nl_ahn), "Netherlands off");
@@ -81,7 +90,9 @@ static void test_enable(void) {
     check(strstr(err, "atlantis") != NULL, err);
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
-    check(strcmp(names, "France, Netherlands, Germany (Berlin)") == 0, names);
+    check(strcmp(names, "France, Netherlands, Germany (Berlin), Germany (Saxony), "
+                        "Belgium (Flanders, Brussels)") == 0,
+          names);
 }
 
 static void test_location(void) {
@@ -277,6 +288,50 @@ static void test_xyz(void) {
     check(grid_sample(z, 0, 0, 1, 2, 1.5, 1.5) == PROVIDER_NO_DATA_M, "hole");
 }
 
+static void test_gml(void) {
+    const char* k_two =
+        "<?xml version=\"1.0\"?><!-- a > b --><wfs:FeatureCollection a=\"x>y\">"
+        "<wfs:boundedBy><gml:Envelope/></wfs:boundedBy>"
+        "<wfs:member><Haus gml:id=\"1\"><art>A &amp; B &#x2014;</art><geometrie>"
+        "<gml:MultiSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing>"
+        "<gml:posList>0 0 9 0 9 9.5 0 0</gml:posList></gml:LinearRing></gml:exterior>"
+        "<gml:interior><gml:LinearRing><gml:posList>1 1 2 1 2 2 1 1</gml:posList>"
+        "</gml:LinearRing></gml:interior></gml:Polygon></gml:surfaceMember></gml:MultiSurface>"
+        "</geometrie><leer/><nr>12</nr></Haus></wfs:member>"
+        "<wfs:member><Haus><g><gml:Polygon><gml:exterior><gml:Ring>"
+        "<gml:posList>0 0 1 0</gml:posList><gml:posList>1 0 1 1 0 0</gml:posList>"
+        "</gml:Ring></gml:exterior></gml:Polygon><gml:Polygon><gml:exterior><gml:LinearRing>"
+        "<gml:posList>5 5 6 5 6 6 5 5</gml:posList></gml:LinearRing></gml:exterior>"
+        "</gml:Polygon></g></Haus></wfs:member></wfs:FeatureCollection>";
+    json_t* f = gml_to_features(k_two, strlen(k_two));
+    char* txt = json_dumps(f, JSON_COMPACT | JSON_REAL_PRECISION(12));
+    check(txt && strcmp(txt,
+                        "[{\"type\":\"Feature\",\"properties\":{\"art\":\"A & B &#x2014;\",\"nr\":"
+                        "\"12\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[0.0,0.0],"
+                        "[9.0,0.0],[9.0,9.5],[0.0,0.0]],[[1.0,1.0],[2.0,1.0],[2.0,2.0],[1.0,"
+                        "1.0]]]}},{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":"
+                        "\"MultiPolygon\",\"coordinates\":[[[[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.0,"
+                        "0.0]]],[[[5.0,5.0],[6.0,5.0],[6.0,6.0],[5.0,5.0]]]]}}]") == 0,
+          txt ? txt : "GML is read");
+    free(txt);
+    json_decref(f);
+    const char* k_none = "<wfs:FeatureCollection></wfs:FeatureCollection>";
+    f = gml_to_features(k_none, strlen(k_none));
+    check(f && json_array_size(f) == 0, "an empty collection");
+    json_decref(f);
+    // A copy of the exact size, so that the sanitizer sees a read past the end.
+    for (size_t len = 0; len < strlen(k_two); len++) {
+        char* part = malloc(len + 1);
+        memcpy(part, k_two, len);
+        char* exact = realloc(part, len ? len : 1);
+        check(gml_to_features(exact, len) == NULL, "a cut answer is refused");
+        free(exact);
+    }
+    const char* k_bad[] = {"<ows:ExceptionReport><x/></ows:ExceptionReport>", "", "{}"};
+    for (size_t i = 0; i < 3; i++)
+        check(gml_to_features(k_bad[i], strlen(k_bad[i])) == NULL, k_bad[i]);
+}
+
 static void test_fill_holes(void) {
     enum { W = 8, H = 4 };
     float z[W * H];
@@ -345,6 +400,7 @@ int main(void) {
     test_shapefile();
     test_drop_rules();
     test_xyz();
+    test_gml();
     test_fill_holes();
     test_geotiff();
     printf("OK\n");

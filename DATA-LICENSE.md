@@ -35,6 +35,15 @@ credits of a scene, and the viewer displays them.
 | **Kadastrale kaart** (parcels) | Kadaster | CC BY 4.0 |
 | **BAG** (building outlines) | Kadaster | public domain |
 
+**Flanders and Brussels** (`geo.api.vlaanderen.be`, `open-lidar-data.s3.amazonaws.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **DHMV II** (point cloud 2013-2015, 1 m terrain) | Digitaal Vlaanderen, COPC copy by Flai in Open LiDAR Data | Gratis open data licentie Vlaanderen 1.2 |
+| **Orthofotomozaïek, summer 2015** (RGB and infrared), **GRB** (buildings, parcels) | Digitaal Vlaanderen | [terms of use of the Flemish geographic web services](https://www.vlaanderen.be/digitaal-vlaanderen/onze-oplossingen/geografische-webdiensten/gebruiksrecht-en-privacyverklaring-geografische-webdiensten) |
+
+The Flemish open data licence allows any use, commercial included, if the source is credited.
+
 **Berlin** (`gdi.berlin.de`, `open-lidar-data.s3.amazonaws.com`):
 
 | Dataset | Source | Licence |
@@ -44,5 +53,14 @@ credits of a scene, and the viewer displays them.
 
 [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0) sets no conditions; the credit is
 shown anyway.
+
+**Saxony** (`geodienste.sachsen.de`, `open-lidar-data.s3.amazonaws.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning 2015-2023** (point cloud; terrain is computed from it) | GeoSN, COPC copy by Flai in Open LiDAR Data | dl-de/by-2-0 |
+| **DOP20** (orthophotos, RGB and infrared), **ALKIS** (buildings, parcels) | GeoSN | dl-de/by-2-0 |
+
+[dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0) requires the credit "Geodaten Sachsen".
 
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).
