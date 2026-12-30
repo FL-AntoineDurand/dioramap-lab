@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **LoD2 benchmark files closer to the LiDAR**: planes of the pipeline were read at a wrong height and never used, two
+  roofs could share a cell so that a gable lost a side, and the strip along the eaves could take a roof from
+  elsewhere. Buildings above 140,000 points now run in tiles, and a plain roof replaces found roofs that are far
+  from the points. With the new outlines, heights on 60 new synthetic houses are off by 0.35 cm, not 2.7. The four areas take
+  about an hour and a half instead of five.
+
 - **Roofs go on over places where the laser saw nothing** (`v7-roof-outlines` v2): small wings that lost most of
   their points kept only the part with points, or no roof at all. A roof now ends where the laser saw something
   else, not where its points stop. The shadow of a wall does not count as such a place. On new synthetic houses with

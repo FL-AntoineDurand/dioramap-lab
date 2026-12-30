@@ -1,10 +1,10 @@
 {
-  "generated": "2026-12-30T12:32:24.659Z",
-  "total": 221,
+  "generated": "2026-12-30T13:10:44.948Z",
+  "total": 222,
   "categoryCounts": {
     "development": 83,
     "design": 17,
-    "benchmark": 14,
+    "benchmark": 15,
     "bugfix": 27,
     "experiment": 10,
     "finding": 25,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 182,
+    "concluded": 183,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,38 +22,40 @@
     "close-shape": 13,
     "ridges": 1,
     "walls": 9,
-    "synthetic": 22,
-    "v7": 63,
+    "synthetic": 23,
+    "v7": 64,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
-    "real-data": 5,
+    "real-data": 6,
     "performance": 5,
     "profiling": 2,
     "shadow": 2,
     "normals": 6,
     "kd-tree": 3,
     "simd": 1,
-    "lod2": 4,
-    "cityjson": 2,
-    "benchmark": 14,
-    "export": 2,
+    "lod2": 5,
+    "cityjson": 3,
+    "benchmark": 15,
+    "export": 3,
     "large-buildings": 1,
     "grow-refit-merge": 5,
     "tile-signals": 4,
     "hemisphere-segment": 3,
     "lod2-contest": 2,
+    "outlines": 5,
+    "bare-places": 1,
+    "shadows": 1,
+    "wings": 2,
     "regularize": 4,
     "determinism": 1,
     "random": 1,
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "wings": 2,
     "closed-shape": 1,
-    "outlines": 5,
     "corners": 3,
     "rows": 1,
     "speed": 1,
@@ -529,9 +531,7 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1,
-    "bare-places": 1,
-    "shadows": 1
+    "feasibility": 1
   },
   "milestones": [
     {
@@ -621,27 +621,6 @@
   ],
   "entries": [
     {
-      "id": "2026-12-30-roofs-over-bare-places",
-      "date": "2026-12-30",
-      "title": "A roof ends where the laser saw something else, not where its points stop",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "outlines",
-        "bare-places",
-        "shadows",
-        "wings",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-bare-ridges",
-        "2026-12-30-whole-sides"
-      ],
-      "path": "2026/12/2026-12-30-roofs-over-bare-places.md"
-    },
-    {
       "id": "2026-12-30-bare-ridges",
       "date": "2026-12-30",
       "title": "Roofs end at the ridge, also where the laser saw nothing",
@@ -726,6 +705,27 @@
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
     },
     {
+      "id": "2026-12-30-lod2-benchmark-second-run",
+      "date": "2026-12-30",
+      "title": "LoD2 benchmark — the four areas again, and mistakes of the export itself",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "lod2",
+        "cityjson",
+        "benchmark",
+        "export",
+        "real-data",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-lod2-benchmark-four-areas"
+      ],
+      "path": "2026/12/2026-12-30-lod2-benchmark-second-run.md"
+    },
+    {
       "id": "2026-12-30-roof-steps-that-ask-once",
       "date": "2026-12-30",
       "title": "Roof steps that ask each question once — four times faster, same models",
@@ -749,6 +749,27 @@
         "2026-12-30-whole-sides"
       ],
       "path": "2026/12/2026-12-30-roof-steps-that-ask-once.md"
+    },
+    {
+      "id": "2026-12-30-roofs-over-bare-places",
+      "date": "2026-12-30",
+      "title": "A roof ends where the laser saw something else, not where its points stop",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "outlines",
+        "bare-places",
+        "shadows",
+        "wings",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-bare-ridges",
+        "2026-12-30-whole-sides"
+      ],
+      "path": "2026/12/2026-12-30-roofs-over-bare-places.md"
     },
     {
       "id": "2026-12-30-same-building-same-model",
