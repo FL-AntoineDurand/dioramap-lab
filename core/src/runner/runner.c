@@ -74,6 +74,13 @@ struct runner {
     atomic_uint_least64_t next_run_seq;
     thread_pool_t* pool;
 
+    // GPU steps (STEP_CL_GPU) have a thread of their own, so that runs waiting
+    // for the card do not hold the threads of the CPU steps. One GPU step runs at
+    // a time in the whole process: `gpu` also covers steps of nested runs, which
+    // run on the thread of the step that started them (docs/CONCURRENCY.md §6.1).
+    thread_pool_t* gpu_pool;
+    pthread_mutex_t* gpu; // shared with nested runners
+
     // Active-runs registry: every run_state_t currently inside runner_run()
     // is registered here so runner_cancel() can find it by run_id string.
     // Lock order: active_lock acquired first, then the per-run rs->lock.
@@ -377,6 +384,15 @@ static int cmp_hash_bytes(const void* a, const void* b) {
                   sizeof(((hash_t*)0)->bytes));
 }
 
+// A CPU and a GPU build of a step give results that differ in the last digits, so
+// they must not share cache entries. CPU steps add nothing: their entries from
+// before this rule stay valid.
+static void hash_compute_location(hash_state_t* s, const step_def_t* def) {
+    if (def->compute_location == STEP_CL_GPU) {
+        hash_stream_update(s, "gpu", 4);
+    }
+}
+
 // Hash name and version of every {"step": name} in a params document.
 static void hash_nested_steps(hash_state_t* s, const json_t* j) {
     size_t i;
@@ -390,13 +406,15 @@ static void hash_nested_steps(hash_state_t* s, const json_t* j) {
         if (def) {
             hash_stream_update(s, name, strlen(name) + 1);
             hash_stream_update(s, &def->version, sizeof(def->version));
+            hash_compute_location(s, def);
         }
         json_object_foreach((json_t*)(uintptr_t)j, key, v) hash_nested_steps(s, v);
     }
 }
 
 // Compute the step identity hash per arch doc §9.1:
-//   hash = xxh3(name, version, params, sorted_read_hashes_joined)
+//   hash = xxh3(name, version, params, sorted_read_hashes_joined), plus "gpu"
+//   for a step that runs on the GPU.
 // Reads are sorted by hash bytes so the step author can reorder reads[] in
 // meta.json without invalidating existing cached outputs.
 static hash_t compute_step_identity_hash(const step_def_t* def, const char* params_json,
@@ -431,6 +449,7 @@ static hash_t compute_step_identity_hash(const step_def_t* def, const char* para
         hash_nested_steps(s, params);
         json_decref(params);
     }
+    hash_compute_location(s, def);
     hash_t out = hash_stream_finalize(s);
     free(sorted);
     return out;
@@ -1034,17 +1053,27 @@ runner_t* runner_new(const runner_config_t* cfg) {
     atomic_store_explicit(&r->next_run_seq, 1, memory_order_relaxed);
     int threads = cfg->thread_count > 0 ? cfg->thread_count : 4;
     r->pool = pool_create((size_t)threads, 256);
-    if (!r->pool) {
-        free(r);
-        return NULL;
+    r->gpu_pool = pool_create(1, 256);
+    r->gpu = malloc(sizeof(*r->gpu));
+    if (!r->pool || !r->gpu_pool || !r->gpu) {
+        goto fail;
     }
     // Frama-C audit follow-up: rollback on mutex_init failure.
+    if (pthread_mutex_init(r->gpu, NULL) != 0) {
+        goto fail;
+    }
     if (pthread_mutex_init(&r->active_lock, NULL) != 0) {
-        pool_destroy(r->pool);
-        free(r);
-        return NULL;
+        pthread_mutex_destroy(r->gpu);
+        goto fail;
     }
     return r;
+
+fail:
+    pool_destroy(r->gpu_pool);
+    pool_destroy(r->pool);
+    free(r->gpu);
+    free(r);
+    return NULL;
 }
 
 void runner_free(runner_t* r) {
@@ -1052,6 +1081,9 @@ void runner_free(runner_t* r) {
         return;
     }
     pool_destroy(r->pool);
+    pool_destroy(r->gpu_pool);
+    pthread_mutex_destroy(r->gpu);
+    free(r->gpu);
     pthread_mutex_destroy(&r->active_lock);
     free(r->active_runs);
     free(r);
@@ -1109,6 +1141,21 @@ typedef struct body_ctx {
     bool body_ran;
 } body_ctx_t;
 
+// Run the step, alone on the card if it is a GPU step. A GPU step can end up inside
+// another on the same thread, when step_read has to redo a lost input.
+static int run_exec(runner_t* r, const step_def_t* def, step_context_t* ctx) {
+    static _Thread_local bool has_gpu;
+    if (def->compute_location != STEP_CL_GPU || has_gpu) {
+        return def->exec(ctx);
+    }
+    pthread_mutex_lock(r->gpu);
+    has_gpu = true;
+    int rc = def->exec(ctx);
+    has_gpu = false;
+    pthread_mutex_unlock(r->gpu);
+    return rc;
+}
+
 // body_trampoline: invoked by cached_compute on an intent-map miss. Runs the
 // step's exec_fn, collects each declared write's content hash, packs them into
 // a step-output manifest (HASH-MODEL.md §3). The manifest bytes become the
@@ -1143,7 +1190,7 @@ static int body_trampoline(void* vctx, uint8_t** out_bytes, size_t* out_len) {
         .n_read_handles = 0,
         .had_error = 0,
     };
-    int rc = def->exec(&ctx);
+    int rc = run_exec(bc->r, def, &ctx);
 
     for (size_t i = 0; i < ctx.n_read_handles; i++) {
         store_release(bc->r->store, &ctx.read_handles[i]);
@@ -1485,8 +1532,8 @@ static void emit_run_failed(const runner_callbacks_t* cb, const char* run_id,
 // Forward decl — the worker submits successors by calling back into the pool.
 static void step_task_fn(void* arg);
 
-// Submit a task for plan_pos onto the runner's pool. Caller must hold rs->lock
-// around the n_pending bump; pool_submit is called outside the lock.
+// Submit a task for plan_pos onto the pool for its compute location. Caller must
+// hold rs->lock around the n_pending bump; pool_submit is called outside the lock.
 static int submit_step_task_locked(runner_t* r, run_state_t* rs, size_t plan_pos) {
     step_task_t* t = malloc(sizeof(step_task_t));
     if (!t) {
@@ -1497,7 +1544,9 @@ static int submit_step_task_locked(runner_t* r, run_state_t* rs, size_t plan_pos
     t->plan_pos = plan_pos;
     rs->n_pending++;
     pthread_mutex_unlock(&rs->lock);
-    int rc = pool_submit(r->pool, step_task_fn, t);
+    const step_def_t* def = pipeline_step_def_at(rs->pipeline, rs->plan[plan_pos]);
+    thread_pool_t* pool = def->compute_location == STEP_CL_GPU ? r->gpu_pool : r->pool;
+    int rc = pool_submit(pool, step_task_fn, t);
     pthread_mutex_lock(&rs->lock);
     if (rc != 0) {
         rs->n_pending--;
@@ -1790,7 +1839,7 @@ int step_run_nested(step_context_t* ctx, const pipeline_t* p, nested_mode_t mode
         return -1;
     }
     runner_t* const outer = ctx->runner;
-    runner_t own = {.pool = outer->pool};
+    runner_t own = {.pool = outer->pool, .gpu_pool = outer->gpu_pool, .gpu = outer->gpu};
     runner_t* r = outer;
     run_state_t rs = {.pipeline = p};
     snprintf(rs.run_id, sizeof(rs.run_id), "%s", ctx->rs->run_id);
@@ -1849,6 +1898,7 @@ hash_t step_nested_identity(const pipeline_t* p, const nested_artifact_t* in, si
         hash_stream_update(s, def->name, strlen(def->name) + 1);
         hash_stream_update(s, &def->version, sizeof(def->version));
         hash_stream_update(s, params ? params : "", params ? strlen(params) + 1 : 1);
+        hash_compute_location(s, def);
     }
     for (size_t i = 0; i < n_in; i++) {
         hash_stream_update(s, in[i].name, strlen(in[i].name) + 1);

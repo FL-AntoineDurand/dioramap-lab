@@ -17,6 +17,7 @@
 #include <copc-lib/io/copc_reader.hpp>
 #include <copc-lib/las/point.hpp>
 
+#include "points.hpp"
 #include "sparse_copc.hpp"
 
 // ---------------------------------------------------------------------------
@@ -70,22 +71,28 @@ std::unique_ptr<std::streambuf> open_tile(const uint8_t* bytes, size_t len) {
 template <typename Fn>
 void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[4], double cx,
                             double cy, double radius, int drop_class, Fn fn) {
+    const double r2 = radius * radius;
+    auto keep = [&](const auto& pt) {
+        const double dx = pt.X() - cx;
+        const double dy = pt.Y() - cy;
+        if (dx * dx + dy * dy > r2)
+            return;
+        const int cls = pt.Classification();
+        if (cls == drop_class || (drop_class == LAZ_DROP_NOISE && cls == 18))
+            return;
+        fn(pt);
+    };
+    if (dioramap::is_point_container(bytes, len)) {
+        dioramap::for_each_packed_point(bytes, len, keep); // holds the bbox only
+        return;
+    }
     std::unique_ptr<std::streambuf> buf = open_tile(bytes, len);
     std::istream stream(buf.get());
     copc::Reader reader(&stream);
     copc::Box query(bbox[0], bbox[1], bbox[2], bbox[3]);
     auto points = reader.GetPointsWithinBox(query);
-    const double r2 = radius * radius;
-    for (const auto& pt : points.Get()) {
-        const double dx = pt->X() - cx;
-        const double dy = pt->Y() - cy;
-        if (dx * dx + dy * dy > r2)
-            continue;
-        const int cls = pt->Classification();
-        if (cls == drop_class || (drop_class == LAZ_DROP_NOISE && cls == 18))
-            continue;
-        fn(*pt);
-    }
+    for (const auto& pt : points.Get())
+        keep(*pt);
 }
 
 } // namespace
@@ -178,30 +185,36 @@ extern "C" int laz_ground_sums(const uint8_t* bytes, size_t len, const double bb
     if (!bytes || !bbox || !classes || size_px < 1 || !sum || !count)
         return -1;
     try {
+        const double cell_x = (bbox[2] - bbox[0]) / size_px;
+        const double cell_y = (bbox[3] - bbox[1]) / size_px;
+        auto add = [&](const auto& pt) {
+            if (!std::memchr(classes, pt.Classification(), n_classes))
+                return;
+            const double c = std::floor((pt.X() - bbox[0]) / cell_x);
+            const double r = std::floor((bbox[3] - pt.Y()) / cell_y);
+            if (c < 0 || r < 0 || c >= size_px || r >= size_px)
+                return;
+            const size_t k = static_cast<size_t>(r) * static_cast<size_t>(size_px) +
+                             static_cast<size_t>(c);
+            sum[k] += pt.Z();
+            count[k]++;
+        };
+        if (dioramap::is_point_container(bytes, len)) {
+            dioramap::for_each_packed_point(bytes, len, add);
+            return 0;
+        }
         std::unique_ptr<std::streambuf> buf = open_tile(bytes, len);
         std::istream stream(buf.get());
         copc::Reader reader(&stream);
         const int depth =
             dioramap::depth_for_spacing(reader.CopcConfig().CopcInfo().spacing, max_spacing_m);
-        const double cell_x = (bbox[2] - bbox[0]) / size_px;
-        const double cell_y = (bbox[3] - bbox[1]) / size_px;
         for (const copc::Node& node :
              reader.GetNodesIntersectBox(copc::Box(bbox[0], bbox[1], bbox[2], bbox[3]))) {
             if (node.point_count <= 0 || node.key.d > depth)
                 continue;
             auto points = reader.GetPoints(node);
-            for (const auto& pt : points.Get()) {
-                if (!std::memchr(classes, pt->Classification(), n_classes))
-                    continue;
-                const double c = std::floor((pt->X() - bbox[0]) / cell_x);
-                const double r = std::floor((bbox[3] - pt->Y()) / cell_y);
-                if (c < 0 || r < 0 || c >= size_px || r >= size_px)
-                    continue;
-                const size_t k = static_cast<size_t>(r) * static_cast<size_t>(size_px) +
-                                 static_cast<size_t>(c);
-                sum[k] += pt->Z();
-                count[k]++;
-            }
+            for (const auto& pt : points.Get())
+                add(*pt);
         }
         return 0;
     } catch (const std::exception&) {

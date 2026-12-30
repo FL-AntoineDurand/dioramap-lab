@@ -43,6 +43,23 @@ static int wms_url(step_context_t* ctx, char* url, size_t url_len, const char* e
     return 0;
 }
 
+static int get_jpeg(step_context_t* ctx, const char* url, const char* label, const char* layer,
+                    uint8_t** out, size_t* out_len) {
+    fetch_response_t resp;
+    if (get(ctx, url, label, layer, &resp) != 0)
+        return -1;
+    if (!upstream_is_jpeg(resp.body, resp.body_len)) {
+        char what[192];
+        snprintf(what, sizeof(what), "%s (layer %s)", label, layer);
+        int rc = upstream_fail_bad_body(ctx, what, url, resp.body, resp.body_len, "a JPEG image");
+        free(resp.body);
+        return rc;
+    }
+    *out = resp.body;
+    *out_len = resp.body_len;
+    return 0;
+}
+
 int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
                     const double bbox[4], int size_px, const char* layer, uint8_t** out,
                     size_t* out_len) {
@@ -55,19 +72,7 @@ int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_ima
     if (wms_url(ctx, url, sizeof(url), src->url, layer, p->epsg, bbox, src->northing_first, size_px,
                 "image/jpeg") != 0)
         return -1;
-    fetch_response_t resp;
-    if (get(ctx, url, src->label, layer, &resp) != 0)
-        return -1;
-    if (!upstream_is_jpeg(resp.body, resp.body_len)) {
-        char what[192];
-        snprintf(what, sizeof(what), "%s (layer %s)", src->label, layer);
-        int rc = upstream_fail_bad_body(ctx, what, url, resp.body, resp.body_len, "a JPEG image");
-        free(resp.body);
-        return rc;
-    }
-    *out = resp.body;
-    *out_len = resp.body_len;
-    return 0;
+    return get_jpeg(ctx, url, src->label, layer, out, out_len);
 }
 
 int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,

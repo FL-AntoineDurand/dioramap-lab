@@ -35,7 +35,7 @@
 
 typedef struct sparse_job {
     fetch_client_t* client;
-    const char* url;
+    json_t* item;
     double bbox[4];
     bool bad_file;
 } sparse_job_t;
@@ -43,7 +43,7 @@ typedef struct sparse_job {
 // compute_fn_t: runs on a cache miss.
 static int build_sparse(void* vctx, uint8_t** out, size_t* out_len) {
     sparse_job_t* job = vctx;
-    return copc_read_ranges(job->client, job->url, job->bbox, 0, out, out_len, &job->bad_file);
+    return tile_read_part(job->client, job->item, job->bbox, 0, out, out_len, &job->bad_file);
 }
 
 // Fetch the parts of one tile, cached on the item itself: it names the file,
@@ -53,7 +53,7 @@ static int fetch_sparse(step_context_t* ctx, fetch_client_t* client, const uint8
     const char* name = json_string_value(json_object_get(obj, "name"));
     const char* edition = json_string_value(json_object_get(obj, "edition"));
     json_t* j_bbox = json_object_get(obj, "bbox");
-    sparse_job_t job = {.client = client, .url = json_string_value(json_object_get(obj, "url"))};
+    sparse_job_t job = {.client = client, .item = obj};
     if (!json_is_array(j_bbox) || json_array_size(j_bbox) != 4)
         return step_fail(ctx, V3_ERR_INTERNAL, "copc-tile-urls element has no bbox");
     for (size_t i = 0; i < 4; i++)
@@ -64,10 +64,10 @@ static int fetch_sparse(step_context_t* ctx, fetch_client_t* client, const uint8
                        &job, out) == 0)
         return 0;
     if (job.bad_file)
-        return step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s tile %s is not a readable COPC file",
-                         edition ? edition : "LiDAR", name ? name : job.url);
+        return step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s tile %s is not readable",
+                         edition ? edition : "LiDAR", name ? name : "?");
     return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "download from %s tile %s failed",
-                     edition ? edition : "LiDAR", name ? name : job.url);
+                     edition ? edition : "LiDAR", name ? name : "?");
 }
 
 static int exec_fn(step_context_t* ctx) {

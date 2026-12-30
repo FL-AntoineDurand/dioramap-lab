@@ -62,6 +62,25 @@ jobs:
           python check.py /tmp/area/out/synthetic.city.json --footprints /tmp/area/footprints/synthetic.gpkg \
             --truth /tmp/area/truth/synthetic.city.json --max-rmse 0.1
 
+  cuda:
+    name: CUDA build (compile only, no GPU here)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config nvidia-cuda-toolkit \
+            libwebsockets-dev libcurl4-openssl-dev libproj-dev libjpeg-dev libtiff-dev zlib1g-dev \
+            libjansson-dev libsqlite3-dev libssl-dev libxxhash-dev libwebp-dev
+      - name: Fetch third-party (copc-lib, laz-perf)
+        run: ./scripts/fetch-third-party.sh
+      - name: Build
+        run: |
+          cmake -S core -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDIORAMAP_CUDA=ON -DDIORAMAP_BUILD_TESTS=OFF
+          ninja -C build
+
   roof-truth:
     name: roof shape scorer
     runs-on: ubuntu-24.04

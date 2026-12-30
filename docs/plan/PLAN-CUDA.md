@@ -148,13 +148,25 @@ extern "C" result_t gpu_smoke_cuda(const artifact_view_t* in, artifact_builder_t
 }
 ```
 
-## Status (2026-04-28)
+## Status (2026-12-30)
+
+- The runner honours `compute_location`: one GPU step at a time in the process, on a thread of its own
+  ([CONCURRENCY.md](../CONCURRENCY.md) §6.1), with its own cache entries ([HASH-MODEL.md](../HASH-MODEL.md) §4.1).
+- The build targets `sm_86` (RTX 30 series) and later. CI compiles it; no CI machine has a GPU, and the CUDA
+  build has not been run on one yet.
+- CPU and GPU results of a real step are expected to differ in the last digits. Only the canary, which copies
+  bytes, must be identical. Ported steps are compared within a tolerance.
+- Consumer cards compute in 64 bits at 1/64 of their 32-bit speed, so kernels should use 32-bit floats, on
+  coordinates taken relative to the scene.
+
+The rest of this section is from 2026-04-28 and still holds.
+
 
 Only the gpu-smoke canary (commit `bd00bc5`) shipped. All other GPU runtime infrastructure (init, streams, mempool, transfer primitives, startup self-test, fusion docs) is unimplemented. The v3 binary builds in CPU-only mode by default; CUDA targets compile only when `-DDIORAMAP_CUDA=ON` and only the canary kernel exists. No `core/src/cuda/` directory; the `.cu` source lives at `v3/steps/gpu-smoke/gpu-smoke.cu` and uses raw `cudaMalloc` / `cudaMemcpy` directly.
 
 | Task | State | Notes |
 |---|---|---|
-| C1 CMake CUDA language support | ⚠️ partial | `enable_language(CUDA)` + `find_package(CUDAToolkit)` wired in `core/CMakeLists.txt` behind `-DDIORAMAP_CUDA=ON`. No GPU-equipped CI job; `sm_70` arch flag not yet pinned. |
+| C1 CMake CUDA language support | ⚠️ partial | `enable_language(CUDA)` + `find_package(CUDAToolkit)` wired in `core/CMakeLists.txt` behind `-DDIORAMAP_CUDA=ON`. CI compiles it (job `cuda`), without a GPU. Built for `sm_86`. |
 | C2 CUDA init/shutdown | ❌ not started | No `cuda_init` / `cuda_runtime_t`; canary calls cudaMalloc/cudaFree per invocation. |
 | C3 Per-thread stream | ❌ not started | Canary uses default stream + `cudaDeviceSynchronize`. |
 | C4 Device mempool | ❌ not started | No `cuMemPool` wrapper. |
@@ -170,7 +182,7 @@ Only the gpu-smoke canary (commit `bd00bc5`) shipped. All other GPU runtime infr
 ### C1. CMake CUDA language support ⚠️ partial
 - `enable_language(CUDA)` inside `DIORAMAP_CUDA` guard.
 - `find_package(CUDAToolkit)`.
-- Minimum CUDA arch target (`--gpu-architecture=sm_70` for broad compat, adjustable).
+- Minimum CUDA arch target: `sm_86` (`CMAKE_CUDA_ARCHITECTURES`, adjustable).
 - CI job builds with CUDA on a GPU-equipped runner.
 
 ### C2. CUDA init/shutdown ❌ not started

@@ -12,8 +12,11 @@
 
 // To add a country: write its descriptor file, then list it here.
 static const provider_t* const g_providers[] = {
-    &provider_fr_ign, &provider_nl_ahn, &provider_de_be,  &provider_de_sn,
-    &provider_de_sl,  &provider_ee_maa, &provider_be_bru, &provider_be_vlg,
+    &provider_fr_ign,     &provider_nl_ahn,     &provider_de_be,      &provider_de_sn,
+    &provider_de_sl,      &provider_ee_maa,     &provider_be_bru,     &provider_be_vlg,
+    &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12, &provider_us_3dep_13,
+    &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16, &provider_us_3dep_17,
+    &provider_us_3dep_18, &provider_us_3dep_19,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
@@ -36,6 +39,8 @@ const provider_t* provider_by_id(const char* id) {
 }
 
 static bool outline_contains(const provider_t* p, double lon, double lat) {
+    if (p->lon_range[0] < p->lon_range[1] && !(lon >= p->lon_range[0] && lon < p->lon_range[1]))
+        return false;
     bool in = false;
     size_t n = p->n_outline;
     for (size_t i = 0, j = n - 1; i < n; j = i++) {
@@ -66,16 +71,17 @@ int provider_enable_only(const char* ids_csv, char* err, size_t err_len) {
     while (*s) {
         size_t len = strcspn(s, ",");
         if (len > 0) {
-            size_t i = 0;
-            while (i < N_PROVIDERS &&
-                   !(strlen(g_providers[i]->id) == len && strncmp(g_providers[i]->id, s, len) == 0))
-                i++;
-            if (i == N_PROVIDERS) {
+            bool known = false;
+            for (size_t i = 0; i < N_PROVIDERS; i++) {
+                const char* id = g_providers[i]->id;
+                if (strncmp(id, s, len) == 0 && (id[len] == '\0' || id[len] == '-'))
+                    wanted[i] = known = true;
+            }
+            if (!known) {
                 if (err)
                     snprintf(err, err_len, "unknown provider '%.*s'", (int)len, s);
                 return -1;
             }
-            wanted[i] = true;
         }
         s += len;
         if (*s == ',')
@@ -98,9 +104,14 @@ void provider_enabled_countries(char* out, size_t out_len) {
         return;
     out[0] = '\0';
     size_t o = 0;
+    const char* last = NULL;
     for (size_t i = 0; i < N_PROVIDERS; i++) {
         if (g_disabled[i])
             continue;
+        // The zones of one country follow each other.
+        if (last && strcmp(last, g_providers[i]->country) == 0)
+            continue;
+        last = g_providers[i]->country;
         int w = snprintf(out + o, out_len - o, "%s%s", o ? ", " : "", g_providers[i]->country);
         if (w < 0 || (size_t)w >= out_len - o)
             return;

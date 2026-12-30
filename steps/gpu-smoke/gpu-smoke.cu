@@ -14,38 +14,26 @@ __global__ static void identity_kernel(const uint8_t* in, uint8_t* out, size_t n
     }
 }
 
-extern "C" int gpu_smoke_cuda_identity(const void* in, size_t n, void* out) {
-    if (n == 0) {
-        return 0;
-    }
+// Returns NULL, or what the CUDA runtime says went wrong.
+extern "C" const char* gpu_smoke_cuda_identity(const void* in, size_t n, void* out) {
     void* d_in = nullptr;
     void* d_out = nullptr;
-    if (cudaMalloc(&d_in, n) != cudaSuccess) {
-        return -1;
+    cudaError_t err = cudaMalloc(&d_in, n);
+    if (err == cudaSuccess)
+        err = cudaMalloc(&d_out, n);
+    if (err == cudaSuccess)
+        err = cudaMemcpy(d_in, in, n, cudaMemcpyHostToDevice);
+    if (err == cudaSuccess) {
+        dim3 block(256);
+        dim3 grid((unsigned int)((n + 255) / 256));
+        identity_kernel<<<grid, block>>>((const uint8_t*)d_in, (uint8_t*)d_out, n);
+        err = cudaGetLastError();
     }
-    if (cudaMalloc(&d_out, n) != cudaSuccess) {
-        cudaFree(d_in);
-        return -1;
-    }
-    if (cudaMemcpy(d_in, in, n, cudaMemcpyHostToDevice) != cudaSuccess) {
-        cudaFree(d_in);
-        cudaFree(d_out);
-        return -1;
-    }
-    dim3 block(256);
-    dim3 grid((unsigned int)((n + 255) / 256));
-    identity_kernel<<<grid, block>>>((const uint8_t*)d_in, (uint8_t*)d_out, n);
-    if (cudaDeviceSynchronize() != cudaSuccess) {
-        cudaFree(d_in);
-        cudaFree(d_out);
-        return -1;
-    }
-    if (cudaMemcpy(out, d_out, n, cudaMemcpyDeviceToHost) != cudaSuccess) {
-        cudaFree(d_in);
-        cudaFree(d_out);
-        return -1;
-    }
+    if (err == cudaSuccess)
+        err = cudaDeviceSynchronize();
+    if (err == cudaSuccess)
+        err = cudaMemcpy(out, d_out, n, cudaMemcpyDeviceToHost);
     cudaFree(d_in);
     cudaFree(d_out);
-    return 0;
+    return err == cudaSuccess ? nullptr : cudaGetErrorString(err);
 }

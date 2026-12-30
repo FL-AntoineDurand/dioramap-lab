@@ -10,7 +10,8 @@
 //       direction the deshadowed ortho was baked against. After init, the
 //       deshadowed texture has no baked shadows so the sun moves freely.
 //
-//   - setFromDate({year, month, day, hour, minute}, lat, lon)
+//   - setFromDate({year, month, day, hour, minute}), UTC, or setFromClock with
+//     the time the sliders show
 //       Per slider movement. Computes sun position client-side via SunCalc
 //       at the mount's lat/lon. Pure browser math, no WS traffic.
 //
@@ -27,6 +28,22 @@ import SunCalc from 'suncalc';
 // visibly outside the scene. Inherited from legacy SDK conventions.
 const SUN_DISTANCE = 500;
 
+// Hours from UTC to the clock the sliders show: UTC itself in Europe, as always,
+// and local solar time, to the hour, further away. An American afternoon would
+// otherwise run past midnight.
+export function clockShiftHours(lon) {
+  return Math.abs(lon) > 30 ? Math.round(lon / 15) : 0;
+}
+
+function addHours({ year, month, day, hour, minute }, hours) {
+  if (hours === 0) return { year, month, day, hour, minute };
+  const t = new Date(Date.UTC(year, month - 1, day, hour + hours, minute, 0));
+  return {
+    year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate(),
+    hour: t.getUTCHours(), minute: t.getUTCMinutes(),
+  };
+}
+
 export class SunControl extends EventTarget {
   /**
    * @param {THREE.DirectionalLight} light       — the scene's sun light
@@ -37,9 +54,12 @@ export class SunControl extends EventTarget {
     this.light = light;
     this.lat = lat;
     this.lon = lon;
+    const noon = { year: 2024, month: 6, day: 15, hour: 12, minute: 0 };
     this.state = {
-      // Date the slider currently represents. Defaults to a sensible noon.
-      date: { year: 2024, month: 6, day: 15, hour: 12, minute: 0 },
+      // Moment the sun is shown at, UTC. Defaults to a sensible noon.
+      date: addHours(noon, -clockShiftHours(lon)),
+      // The same on the clock of the sliders, see clockShiftHours.
+      clock: noon,
       // Direction unit vector (x=east, y=north, z=up; toward the sun).
       dir: { dx: 0, dy: 0, dz: 1 },
       enabled: true,
@@ -53,9 +73,15 @@ export class SunControl extends EventTarget {
     this._emit('sun-changed');
   }
 
-  // Move the sun via SunCalc client-side (slider path).
+  // Move the sun to a time on the clock of the sliders.
+  setFromClock(clock) {
+    this.setFromDate(addHours(clock, -clockShiftHours(this.lon)));
+  }
+
+  // Move the sun via SunCalc client-side. UTC.
   setFromDate({ year, month, day, hour, minute }) {
     this.state.date = { year, month, day, hour, minute };
+    this.state.clock = addHours(this.state.date, clockShiftHours(this.lon));
     const utc = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
     const pos = SunCalc.getPosition(utc, this.lat, this.lon);
     // SunCalc azimuth: 0 = south, +ve toward west. Convert to L93 axes:

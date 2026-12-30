@@ -3,6 +3,7 @@
 #ifndef V3_LAZPERF_H
 #define V3_LAZPERF_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -95,6 +96,36 @@ int laz_build_sparse(laz_read_range_fn read, void* ctx, uint64_t file_size, cons
 int laz_ground_sums(const uint8_t* bytes, size_t len, const double bbox[4], double max_spacing_m,
                     const uint8_t* classes, size_t n_classes, int size_px, double* sum,
                     uint32_t* count);
+
+// ---------------------------------------------------------------------------
+// Surveys that are not COPC files in the scene CRS: collect the points of
+// plain LAS/LAZ files, moved to the scene CRS, in a container that
+// laz_extract_* and laz_ground_sums accept in place of a tile.
+// ---------------------------------------------------------------------------
+
+typedef struct laz_points laz_points_t;
+
+// Move `n` points to the scene CRS, in place. Returns 0 on success.
+typedef int (*laz_transform_fn)(void* ctx, size_t n, double* x, double* y);
+
+laz_points_t* laz_points_new(const double bbox[4]); // NULL when out of memory
+void laz_points_free(laz_points_t* s);
+size_t laz_points_count(const laz_points_t* s);
+
+// Add the points of one compressed file that fall inside `bbox` (scene CRS).
+// Points the agency flagged as withheld are left out. `transform` may be NULL.
+// Returns 0, or -1 when the file cannot be read; the set is then unchanged.
+int laz_points_add(laz_points_t* s, const uint8_t* file, size_t len, const double bbox[4],
+                   laz_transform_fn transform, void* ctx);
+
+// American surveys of about 2013 to 2015 give the points of overlapping flight
+// lines classes of their own: 17 not classified, 18 ground. Today's standard
+// uses 17 for bridges and 18 for high noise. Tells them apart by the height of
+// class 18 above the ground, and recodes them to 1 and 2. Returns true if it did.
+bool laz_points_fix_overlap_classes(laz_points_t* s);
+
+// malloc'ed container. Returns 0, or -1 when out of memory.
+int laz_points_pack(const laz_points_t* s, uint8_t** out, size_t* out_len);
 
 #ifdef __cplusplus
 }

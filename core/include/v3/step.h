@@ -30,6 +30,9 @@ typedef enum step_visibility {
     STEP_VIS_PUBLIC = 1,
 } step_visibility_t;
 
+// Where the step computes. The runner runs one GPU step at a time in the whole
+// process, on a thread kept for them, and keeps their results apart from those of
+// a CPU build in the cache. The step moves its data to and from the card itself.
 typedef enum step_compute_location {
     STEP_CL_CPU = 0,
     STEP_CL_GPU = 1,

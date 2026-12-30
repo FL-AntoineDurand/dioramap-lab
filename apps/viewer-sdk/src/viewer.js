@@ -141,7 +141,7 @@ export async function mountViewer(cfg) {
   // ── Three.js scene ──────────────────────────────────────────────
   const sceneCtx = new Viewer(container, { targetRadius: radius });
   const sceneState = createSceneState(sceneCtx, { lat, lon });
-  sceneState.sun.setFromDate({
+  sceneState.sun.setFromClock({
     year: 2024, month: 6, day: 15, hour: 12, minute: 0,
   });
   // Compass overlay — same widget lab-ui mounts. Sits as a DOM child of

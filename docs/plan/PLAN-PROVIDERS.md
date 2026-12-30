@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, and Estonia.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, and Estonia. The United States are the first country outside Europe.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -21,7 +21,8 @@ acquisition steps, so a country added here is available to both.
    from `canonical-location`. Steps never name a country.
 4. **French artifacts stay byte-identical,** so every cached French scene stays valid.
 5. **Each scene is computed in the provider's native projected CRS, in metres.** Points
-   are never reprojected. Only the scene centre goes through PROJ.
+   are never reprojected, except where a survey is only published in Web Mercator (the United States).
+   Elsewhere only the scene centre goes through PROJ.
 6. **A provider may lack buildings or parcels.** The layer is then an empty collection
    and the run succeeds. An optional infrared photo is not supported yet.
 7. **Credits follow the provider of the scene,** not the pipeline file.
@@ -31,18 +32,21 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c` | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
 | `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, or the shapefiles of the Open LiDAR Data archive (§12) |
 | `steps/providers/lidar-ground.c` | terrain from the ground points of the LiDAR tiles |
 | `steps/providers/copc-range.c` | partial reads of a remote COPC file |
+| `steps/providers/ept.c` | surveys published as Entwine Point Tiles, and the choice among them |
+| `steps/providers/stac-image.c` | photos from a STAC catalogue, joined where a scene lies on several sheets |
 | `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
 | `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
 | `core/src/coords/` | WGS84 to and from any EPSG code |
 | `core/src/lazperf/sparse_copc.cpp` | partial COPC reads (§6) |
+| `core/src/lazperf/points.cpp` | points of plain LAZ files, projected, in one container |
 | `apps/location-picker/src/countries.js` | basemaps and address search per country |
 
 The steps kept their names, parameters and outputs.
@@ -52,7 +56,8 @@ The steps kept their names, parameters and outputs.
 1. Check that the point cloud is COPC and that RGB and colour-infrared photos
    are available in one projected CRS in metres. Buildings and parcels are optional, and
    so is terrain: `driver_lidar_ground` computes it from the point cloud.
-   Zipped LAS and plain LAZ need a reader first (P6).
+   Plain LAZ can be read (`laz_points_*`), but no driver downloads such tiles yet; zipped LAS needs
+   a reader first.
 2. Write `steps/providers/<cc>-<survey>.c`: EPSG code, outline, sources, class map,
    credits. Add it to `registry.c` and `core/CMakeLists.txt`.
    Look first in the Open LiDAR Data archive (§12): a COPC copy may exist.
@@ -111,11 +116,13 @@ An operator whose pages embed older SDK versions should run with
 
 These produce, or would produce, a plausible but wrong scene, with no error.
 
-- **Shadow removal in the Americas and Asia (open).** The sun search covers 09:00–17:30 UTC.
-  In California that is roughly 01:00–10:00 local time, so the true photo time is
-  usually outside the window. The search must be centred on solar noon,
-  `12 h − lon / 15`. The March–October range also excludes the southern summer.
-  The Netherlands is fine as is. The existing window stays for IGN so results do not move.
+- **Shadow removal in the Americas and Asia (done, but for the south).** The sun search covers
+  09:00–17:30 UTC. In California that is roughly 01:00–10:00 local time. More than 30° from
+  Greenwich the window now moves with the solar noon. The March–October range still excludes the
+  southern summer.
+- **Overlap classes (done).** American surveys of about 2013 to 2015 give the points of overlapping
+  flight lines classes 17 and 18, which today mean bridge and high noise. When class 18 lies on the
+  ground, both are recoded.
 - **No-data in elevation (done).** `compute-scene-origin` ignores only `-99999`, so drivers
   normalise to it. The Dutch
   service marks no-data with the float maximum (3.4e38), which would have put the
@@ -166,7 +173,7 @@ IGN keeps whole-tile download. Moving it over is a separate decision.
 
 ## 7. Apps
 
-- **Location picker:** `countries: ['fr', 'nl', 'be', 'de', 'ee']` enables basemaps and address search per
+- **Location picker:** `countries: ['fr', 'nl', 'be', 'de', 'ee', 'us']` enables basemaps and address search per
   country. The default remains France.
 - **Viewer SDK:** neutral error texts, credits from `scene-credits`.
 - **Lab UI:** its map covers all of them.
@@ -180,7 +187,7 @@ requests (§10).
 |---|---|---|---|---|---|
 | **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
 | **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Not verified | Open, credit required [10] | Second; needs a LAS reader |
-| **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | Not verified | No national parcel map known; not verified | 3DEP on AWS: US public domain [12] | Large audience, most work |
+| **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | NAIP, RGB and infrared, 0.6 m | USA Structures; no national parcel map | 3DEP on AWS: US public domain [12] | Done, see §12 |
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
 | **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
 
@@ -216,7 +223,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P9 | `ee-maa` (Estonia), high noise left out | done: eight places inspected, four viewed; roofs at ten addresses, four small buildings without a model |
 | P10 | `de-sl` (Saarland) | done: eight places inspected, four viewed; roofs at all nine addresses |
 | P11 | `be-bru` (Brussels: UrbIS buildings, parcels, addresses) | done: three places inspected; roofs at three of six addresses, see below |
-| P12 | Next countries, from the archive where possible (§12) | open |
+| P12 | United States: `us-3dep-10` to `-19`, Entwine Point Tiles, STAC photos, solar time | done: 15 places inspected, three viewed; roofs of all 23 buildings at eleven addresses |
+| P13 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -394,3 +402,34 @@ Saaremaa and the island of Ruhnu. A first scene takes 32 to 44 s.
 - The agency writes its name, small, on the photos it serves.
 - Colour and infrared photos come from different flights, so tall buildings and trees lean differently.
 - Outside towns there are about 3 points per m²: enough for a scene, not for fine roofs.
+
+**The United States** publish 3DEP survey by survey, each with its own year, density and classes. The
+bucket `usgs-lidar-public` holds them as Entwine Point Tiles: one octree of small LAZ files per
+survey, in Web Mercator. The scene is computed in the UTM zone of the place, so there is one
+descriptor per zone, all alike but for the CRS. Among the surveys whose outline holds the scene, the
+one that covers most of it is taken, then the newest, if its index shows at least 1 point per m²
+there. A scene stops at the octree level that gives it 60 points per m² or 2.5 million points.
+
+The photos are those of NAIP, 0.6 m, one flight every two or three years. The image service of the
+USGS took 12 to 60 s per picture and often failed, so they come from Microsoft's Planetary Computer.
+Sheets overlap by a few hundred metres: a scene that lies on two is joined from both.
+
+**Checked in the United States** (2026-12-30): New York, Brooklyn, Washington, Miami Beach, Chicago
+(Evanston), Houston, Denver, Phoenix, Los Angeles, San Francisco, Seattle, Boston, Omaha, a wood in
+Iowa and a field in Ohio. A first scene takes 18 to 35 s; one of 200 m in San Francisco 82 s.
+
+**Known limits in the United States**
+
+- No parcels: there is no national map of them.
+- No Alaska, no Hawaii, and no scene where no survey is published (seen in Aspen).
+- The border is drawn by hand, to about 20 km along coasts and closer along rivers.
+- The photos are coarser than in Europe, and can be some years away from the survey.
+- The list of surveys and the photo service are run by third parties, Hobu and Microsoft.
+- Heights are trusted to be metres. They were in the 14 cities checked.
+- The address search of the picker is a list of buildings, without any address in California.
+
+**Set aside on 2026-12-30.** The servers of North Rhine-Westphalia and the photo server of Catalonia
+reset connections from our test machine, and the Spanish cadastre refuses its address. The server of
+Wallonia does not send its intermediate certificate, so a client that checks certificates cannot
+connect. Slovakia is in the archive for twelve areas only. The open survey of Finland has 0.5 points
+per m², too few for a scene.
