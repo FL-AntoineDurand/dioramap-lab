@@ -1,18 +1,18 @@
 {
   "generated": "2026-12-30T13:43:05.193Z",
-  "total": 229,
+  "total": 230,
   "categoryCounts": {
     "development": 86,
     "design": 17,
     "benchmark": 16,
     "bugfix": 28,
-    "experiment": 12,
+    "experiment": 13,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 190,
+    "concluded": 191,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -43,7 +43,7 @@
     "benchmark": 15,
     "export": 3,
     "large-buildings": 1,
-    "grow-refit-merge": 5,
+    "grow-refit-merge": 6,
     "tile-signals": 4,
     "hemisphere-segment": 3,
     "outlines": 7,
@@ -56,7 +56,7 @@
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "planes": 4,
+    "planes": 5,
     "closed-shape": 1,
     "corners": 3,
     "rows": 1,
@@ -539,7 +539,9 @@
     "false-roofs": 1,
     "clutter": 1,
     "closing": 1,
-    "contest": 1
+    "contest": 1,
+    "roofs": 1,
+    "rejected": 1
   },
   "milestones": [
     {
@@ -628,6 +630,24 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-nearly-equal-planes",
+      "date": "2026-12-30",
+      "title": "Nearly equal planes on one roof: left apart",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "roofs",
+        "planes",
+        "grow-refit-merge",
+        "rejected"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-price-of-a-corner"
+      ],
+      "path": "2026/12/2026-12-30-nearly-equal-planes.md"
+    },
     {
       "id": "2026-12-30-price-of-a-corner",
       "date": "2026-12-30",
