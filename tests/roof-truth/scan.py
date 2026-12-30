@@ -86,6 +86,9 @@ def scan(house, seed=1):
         lost = shapely.contains_xy(house.weak, pos[:, 0], pos[:, 1]) & (cls != GROUND)
         ok = ~lost | (rng.random(len(pos)) < patches[i, j])
         pos, cls, ang, strip = pos[ok], cls[ok], ang[ok], strip[ok]
+    if house.bare is not None:
+        ok = ~shapely.contains_xy(house.bare, pos[:, 0], pos[:, 1]) | (cls == GROUND)
+        pos, cls, ang, strip = pos[ok], cls[ok], ang[ok], strip[ok]
     return pos, cls, ang, strip
 
 
