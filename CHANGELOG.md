@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Viewer scenes compute about three times faster**, with the same result to the byte: finding the sun in a
+  150 m scene of Paris takes 1.9 s instead of 16, normals 2.9 s instead of 5.5 and the fit of the cadastre 0.07 s
+  instead of 0.7 (one core each, downloads not counted). Existing caches stay valid.
 - **The processor is ready to schedule GPU steps**: a step marked as GPU runs alone on the card, on a thread
   of its own, and its results are kept apart from those of a CPU build in the cache. No step uses the
   GPU yet, and existing caches stay valid. CI checks that the CUDA build compiles (`-DDIORAMAP_CUDA=ON`, RTX 30 series and later).

@@ -86,12 +86,35 @@ static int exec_fn(step_context_t* ctx) {
     edges_sobel_magnitude(lidar_mask, cols, rows, lid_edges);
     edges_adaptive_normalize(lid_edges, cells);
 
+    // Outlines cover few cells, and the others add nothing to the sums below: list
+    // the cells of the outlines, row by row.
+    size_t n_on = 0;
+    for (size_t i = 0; i < cells; i++) n_on += cad_edges[i] != 0;
+    uint32_t* on = safe_malloc_array(n_on + 1, sizeof(uint32_t));
+    size_t* on_row = safe_malloc_array((size_t)rows + 1, sizeof(size_t));
+    if (!on || !on_row) {
+        free(on);
+        free(on_row);
+        free(lid_edges);
+        return -1;
+    }
+    n_on = 0;
+    for (uint32_t r = 0; r < rows; r++) {
+        on_row[r] = n_on;
+        for (uint32_t c = 0; c < cols; c++) {
+            if (cad_edges[(size_t)r * cols + c] != 0) on[n_on++] = c;
+        }
+    }
+    on_row[rows] = n_on;
+
     int range_cells = (int)round(params.search_range_m / params.cell_size_m);
     if (range_cells < 1) range_cells = 1;
     int score_size = 2 * range_cells + 1;
     size_t map_cells = (size_t)score_size * score_size;
     double* score_map = safe_calloc_array(map_cells, sizeof(double));
     if (!score_map) {
+        free(on);
+        free(on_row);
         free(lid_edges);
         return -1;
     }
@@ -106,13 +129,13 @@ static int exec_fn(step_context_t* ctx) {
             int c0 = dx > 0 ? dx : 0;
             int c1 = dx < 0 ? (int)cols + dx : (int)cols;
             double s = 0;
-            size_t n = 0;
+            size_t n = r1 > r0 && c1 > c0 ? (size_t)(r1 - r0) * (size_t)(c1 - c0) : 0;
             for (int r = r0; r < r1; r++) {
-                size_t lRow = (size_t)r * cols;
-                size_t cRow = (size_t)(r - dy) * cols;
-                for (int c = c0; c < c1; c++) {
-                    s += (double)lid_edges[lRow + c] * (double)cad_edges[cRow + (c - dx)];
-                    n++;
+                const float* lid = &lid_edges[(size_t)r * cols];
+                const float* cad = &cad_edges[(size_t)(r - dy) * cols];
+                for (size_t i = on_row[r - dy]; i < on_row[r - dy + 1]; i++) {
+                    const int c = (int)on[i] + dx;
+                    if (c >= c0 && c < c1) s += (double)lid[c] * (double)cad[on[i]];
                 }
             }
             if (n > 0) s /= (double)n;
@@ -146,6 +169,8 @@ static int exec_fn(step_context_t* ctx) {
         if (fabs(denom) > 1e-9) sub_dy = (double)best_dy + (T - B) / (2.0 * denom);
     }
 
+    free(on);
+    free(on_row);
     free(lid_edges);
     free(score_map);
 

@@ -152,6 +152,7 @@ typedef struct best_t {
     double score;
     double sun_dx, sun_dy, sun_dz;
     int candidates_evaluated;
+    int out_of_memory;
 } best_t;
 
 // Returns 1 if a candidate was scored (and may have updated *best), 0 if
@@ -170,8 +171,11 @@ static int evaluate_candidate(int y, int mo, int d, int h, int mi,
     if (dir[2] <= p->altitude_floor) {
         return 0;
     }
-    cast_shadow_grid(maxZ, ceiling, cols, rows, dir[0], dir[1], dir[2],
-                     p->cell_size_m, p->epsilon_m, scratch);
+    if (cast_shadow_grid(maxZ, ceiling, cols, rows, dir[0], dir[1], dir[2],
+                         p->cell_size_m, p->epsilon_m, scratch) != 0) {
+        best->out_of_memory = 1;
+        return 0;
+    }
     double score = soft_precision(scratch, photo_mask, (size_t)cols * rows);
     if (score > best->score) {
         best->score = score;
@@ -295,8 +299,9 @@ static int exec_fn(step_context_t* ctx) {
     }
     float* fitted = raster_channel_ptr(fitted_buf, cols, rows, 0);
     if (best.score >= 0) {
-        cast_shadow_grid(maxZ, &ceiling, cols, rows, best.sun_dx, best.sun_dy, best.sun_dz,
-                         params.cell_size_m, params.epsilon_m, fitted);
+        if (cast_shadow_grid(maxZ, &ceiling, cols, rows, best.sun_dx, best.sun_dy, best.sun_dz,
+                             params.cell_size_m, params.epsilon_m, fitted) != 0)
+            best.out_of_memory = 1;
     } else {
         // Pathological scene: no daylight candidates above floor. Mark all
         // lit so downstream deshadow degrades to a no-op.
@@ -304,6 +309,10 @@ static int exec_fn(step_context_t* ctx) {
     }
     shadow_ceiling_free(&ceiling);
     free(scratch);
+    if (best.out_of_memory) {
+        free(fitted_buf);
+        return -1;
+    }
 
     if (step_write_output_owned(ctx, "fitted-shadow-mask", fitted_buf,
                                 raster_total_bytes(cols, rows, 1)) != 0) {

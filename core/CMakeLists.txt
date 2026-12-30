@@ -695,12 +695,9 @@ target_link_libraries(dioramap_steps_building_models PUBLIC
     dioramap_steps_buildings dioramap_steps_v7 dioramap_providers dioramap_coords dioramap_runner jansson m)
 endif() # DIORAMAP_V7 (dioramap_steps_v7)
 
-# B8a + B8b: shadow primitives + sun-fit + raster-domain deshadow. The
-# cast_shadow_kernel (used by both cast-shadows-from-dsm and the inner
-# loop of find-best-sun-time) lives in shadow-cast-kernel.h as a self-
-# contained inline function so a future .cu wrapper can dispatch it
-# 1-to-1 onto a CUDA grid (per GPU-canary pattern in PLAN-VIEWER-PORT
-# §11 / UNIFIED §7.6). sun-position.c is a pure SunCalc.js port (MIT,
+# B8a + B8b: shadow primitives + sun-fit + raster-domain deshadow. The ray
+# march (used by both cast-shadows-from-dsm and the inner loop of
+# find-best-sun-time) lives in shadow-cast-kernel.h. sun-position.c is a pure SunCalc.js port (MIT,
 # Vladimir Agafonkin) — only the getPosition path is vendored.
 set(SHADOW_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/shadow/shadow-steps.c

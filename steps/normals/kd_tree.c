@@ -7,9 +7,11 @@
 #include <string.h>
 
 // ----------------------------------------------------------------------------
-// Build: median-split with full sort by axis coordinate, recursive.
-// Matches bench-v2 lib/geometry/kd-tree.js behaviour exactly: at each node
-// the indices are sorted by the axis coord, and the index at len/2 is picked.
+// Build: median split, recursive. The median is that of a stable sort by the axis of
+// each level, applied to the order left by the level above (bench-v2
+// lib/geometry/kd-tree.js). Points with the same coordinate are therefore ordered by
+// the axis of the level above, then the one above it, then by index. Knowing this
+// total order, the median can be selected without sorting, and the tree is the same.
 // ----------------------------------------------------------------------------
 
 typedef struct build_ctx {
@@ -18,37 +20,78 @@ typedef struct build_ctx {
     int32_t next_node;       // next free slot in nodes[]
 } build_ctx_t;
 
-// Per-call sort key: cache the axis coordinate so qsort doesn't follow
-// pointers through positions[] for every comparison.
-typedef struct sort_entry {
-    int32_t idx;
+// The coordinate on the axis of the level is kept beside the index, so that most
+// comparisons do not go through positions[].
+typedef struct build_entry {
     double key;
-} sort_entry_t;
+    int32_t idx;
+} build_entry_t;
 
-static int cmp_sort_entry(const void* a, const void* b) {
-    double ka = ((const sort_entry_t*)a)->key;
-    double kb = ((const sort_entry_t*)b)->key;
-    if (ka < kb) {
-        return -1;
+static inline bool entry_less(const build_entry_t* a, const build_entry_t* b,
+                              const double* positions, int depth) {
+    if (a->key != b->key) {
+        return a->key < b->key;
     }
-    if (ka > kb) {
-        return 1;
+    const double* pa = &positions[(size_t)a->idx * 3];
+    const double* pb = &positions[(size_t)b->idx * 3];
+    for (int d = depth - 1; d >= 0 && d >= depth - 2; d--) {
+        if (pa[d % 3] != pb[d % 3]) {
+            return pa[d % 3] < pb[d % 3];
+        }
     }
-    return 0;
+    return a->idx < b->idx;
+}
+
+static inline void entry_swap(build_entry_t* a, build_entry_t* b) {
+    const build_entry_t t = *a;
+    *a = *b;
+    *b = t;
+}
+
+// Put the entry of rank `k` at its place, smaller ones before it, larger ones after.
+static void select_rank(build_entry_t* e, size_t n, size_t k, const double* positions,
+                        int depth) {
+    size_t lo = 0, hi = n - 1;
+    while (lo < hi) {
+        // Median of three as the pivot; e[lo] and e[hi] then stop both scans.
+        const size_t mid = lo + (hi - lo) / 2;
+        if (entry_less(&e[mid], &e[lo], positions, depth)) entry_swap(&e[mid], &e[lo]);
+        if (entry_less(&e[hi], &e[mid], positions, depth)) entry_swap(&e[hi], &e[mid]);
+        if (entry_less(&e[mid], &e[lo], positions, depth)) entry_swap(&e[mid], &e[lo]);
+        if (hi - lo < 3) {
+            return;
+        }
+        const build_entry_t pivot = e[mid];
+        size_t i = lo, j = hi;
+        for (;;) {
+            do { i++; } while (entry_less(&e[i], &pivot, positions, depth));
+            do { j--; } while (entry_less(&pivot, &e[j], positions, depth));
+            if (i >= j) {
+                break;
+            }
+            entry_swap(&e[i], &e[j]);
+        }
+        // e[lo..j] <= pivot <= e[j+1..hi]
+        if (k <= j) {
+            hi = j;
+        } else {
+            lo = j + 1;
+        }
+    }
 }
 
 // Frama-C 32+ requires an explicit `assigns` clause on recursive
 // functions to interpret the recursive call without warning "Generating
 // probably incomplete assigns to interpret the call" + aborting EVA.
 // build_node mutates: ctx->next_node, ctx->nodes[] (writes new nodes),
-// and reorders the indices[] slice it owns. It does not read or assign
+// and reorders the entries[] slice it owns. It does not read or assign
 // global state beyond what's reachable through ctx.
 /*@ requires \valid(ctx);
-    requires n == 0 || \valid(indices + (0 .. n - 1));
-    assigns ctx->next_node, ctx->nodes[..], indices[0 .. n - 1]
-        \from ctx->next_node, ctx->positions, indices[0 .. n - 1], n, depth;
+    requires n == 0 || \valid(entries + (0 .. n - 1));
+    assigns ctx->next_node, ctx->nodes[..], entries[0 .. n - 1]
+        \from ctx->next_node, ctx->positions, entries[0 .. n - 1], n, depth;
 */
-static int32_t build_node(build_ctx_t* ctx, int32_t* indices, size_t n, int depth) {
+static int32_t build_node(build_ctx_t* ctx, build_entry_t* entries, size_t n, int depth) {
     if (n == 0) {
         return -1;
     }
@@ -57,35 +100,24 @@ static int32_t build_node(build_ctx_t* ctx, int32_t* indices, size_t n, int dept
     node->axis = (uint8_t)(depth % 3);
 
     if (n == 1) {
-        node->point_idx = indices[0];
+        node->point_idx = entries[0].idx;
         node->left = -1;
         node->right = -1;
-        node->split_val = ctx->positions[indices[0] * 3 + node->axis];
+        node->split_val = ctx->positions[(size_t)entries[0].idx * 3 + node->axis];
         return node_id;
     }
 
-    // Sort indices by axis coordinate.
-    sort_entry_t* tmp = safe_malloc_array(n, sizeof(sort_entry_t));
-    if (!tmp) {
-        return -1;
-    }
-    int axis = node->axis;
+    const int axis = node->axis;
     for (size_t i = 0; i < n; i++) {
-        tmp[i].idx = indices[i];
-        tmp[i].key = ctx->positions[(size_t)indices[i] * 3 + axis];
+        entries[i].key = ctx->positions[(size_t)entries[i].idx * 3 + axis];
     }
-    qsort(tmp, n, sizeof(sort_entry_t), cmp_sort_entry);
-    for (size_t i = 0; i < n; i++) {
-        indices[i] = tmp[i].idx;
-    }
-    free(tmp);
-
     size_t mid = n >> 1;
-    node->point_idx = indices[mid];
-    node->split_val = ctx->positions[(size_t)indices[mid] * 3 + axis];
+    select_rank(entries, n, mid, ctx->positions, depth);
+    node->point_idx = entries[mid].idx;
+    node->split_val = entries[mid].key;
 
-    node->left = build_node(ctx, indices, mid, depth + 1);
-    node->right = build_node(ctx, indices + mid + 1, n - mid - 1, depth + 1);
+    node->left = build_node(ctx, entries, mid, depth + 1);
+    node->right = build_node(ctx, entries + mid + 1, n - mid - 1, depth + 1);
     return node_id;
 }
 
@@ -95,7 +127,7 @@ int kd_build(kd_tree_t* out, const double* positions, size_t n_points) {
     }
     // Frama-C audit finding NORM-1: indices are int32_t but `i` is size_t.
     // For n_points > INT32_MAX the (int32_t)i cast in the index-fill loop
-    // wraps to negative and the later `(size_t)indices[i]` reads OOB.
+    // wraps to negative and later reads through it go OOB.
     // Cap up-front so the loop is provably safe.
     if (n_points > INT32_MAX) {
         return -1;
@@ -113,29 +145,19 @@ int kd_build(kd_tree_t* out, const double* positions, size_t n_points) {
         return -1;
     }
     out->nodes_owned = true;
-    // NORM-2: overflow guard on malloc. n_points ≤ INT32_MAX after the
-    // cap above, so n_points * sizeof(int32_t) ≤ 2^31 * 4 = 2^33 — safely
-    // within size_t on any platform Frama-C audits. Keep the guard for
-    // defense-in-depth so future cap changes don't reintroduce the wrap.
-    if (n_points > SIZE_MAX / sizeof(int32_t)) {
-        free(out->nodes);
-        out->nodes = NULL;
-        out->nodes_owned = false;
-        return -1;
-    }
-    int32_t* indices = safe_malloc_array(n_points, sizeof(int32_t));
-    if (!indices) {
+    build_entry_t* entries = safe_malloc_array(n_points, sizeof(build_entry_t));
+    if (!entries) {
         free(out->nodes);
         out->nodes = NULL;
         out->nodes_owned = false;
         return -1;
     }
     for (size_t i = 0; i < n_points; i++) {
-        indices[i] = (int32_t)i;
+        entries[i].idx = (int32_t)i;
     }
     build_ctx_t ctx = {.positions = positions, .nodes = out->nodes, .next_node = 0};
-    out->root = build_node(&ctx, indices, n_points, 0);
-    free(indices);
+    out->root = build_node(&ctx, entries, n_points, 0);
+    free(entries);
     return out->root >= 0 ? 0 : -1;
 }
 
@@ -191,6 +213,16 @@ int kd_deserialize(kd_tree_t* out, const double* positions, size_t n_points,
     out->nodes_owned = false;
     out->root = 0; // build_node always assigns the root id 0
     return 0;
+}
+
+void kd_lay_out(kd_tree_t* t, double* positions, int32_t* original) {
+    for (size_t i = 0; i < t->n_points; i++) {
+        const int32_t p = t->nodes[i].point_idx;
+        original[i] = p;
+        memcpy(&positions[i * 3], &t->positions[(size_t)p * 3], 3 * sizeof(double));
+        t->nodes[i].point_idx = (int32_t)i;
+    }
+    t->positions = positions;
 }
 
 void kd_free(kd_tree_t* t) {
@@ -277,51 +309,46 @@ static void knn_consider(knn_state_t* s, int32_t point_idx, double dist_sq) {
     }
 }
 
-// Second recursive function in this TU; Frama-C 32 needs the same
-// explicit assigns clause build_node has (see above). knn_search mutates
-// the heap state inside *s and reads through s->tree's nodes + positions.
-/*@ requires \valid(s);
-    requires \valid(s->tree);
-    assigns *s, s->heap[..]
-        \from *s, *(s->tree), node_id;
-*/
-static void knn_search(knn_state_t* s, int32_t node_id) {
-    if (node_id < 0) {
-        return;
-    }
-    const kd_node_t* node = &s->tree->nodes[node_id];
-    const double* p = &s->tree->positions[node->point_idx * 3];
-    double dx = p[0] - s->qx;
-    double dy = p[1] - s->qy;
-    double dz = p[2] - s->qz;
-    double dist_sq = dx * dx + dy * dy + dz * dz;
-    knn_consider(s, node->point_idx, dist_sq);
+// Near side first, then the far side if it can still hold a better candidate: that
+// is decided when the near side is finished. The far sides wait on a stack. A level
+// halves the points, and there are at most INT32_MAX of them.
+enum { KD_MAX_DEPTH = 32 };
 
-    double q_axis;
-    switch (node->axis) {
-        case 0: q_axis = s->qx; break;
-        case 1: q_axis = s->qy; break;
-        default: q_axis = s->qz; break;
+static void knn_search(knn_state_t* s) {
+    struct {
+        int32_t node;
+        double diff_sq;
+    } stack[KD_MAX_DEPTH];
+    int top = 0;
+    const kd_node_t* const nodes = s->tree->nodes;
+    const double* const positions = s->tree->positions;
+    const double q[3] = {s->qx, s->qy, s->qz};
+    int32_t id = s->tree->root;
+    for (;;) {
+        while (id >= 0) {
+            const kd_node_t* node = &nodes[id];
+            const double* p = &positions[(size_t)node->point_idx * 3];
+            const double dx = p[0] - q[0];
+            const double dy = p[1] - q[1];
+            const double dz = p[2] - q[2];
+            knn_consider(s, node->point_idx, dx * dx + dy * dy + dz * dz);
+            const double diff = q[node->axis] - node->split_val;
+            const int32_t far = diff < 0 ? node->right : node->left;
+            id = diff < 0 ? node->left : node->right;
+            if (far >= 0) {
+                stack[top].node = far;
+                stack[top].diff_sq = diff * diff;
+                top++;
+            }
+        }
+        do {
+            if (top == 0) {
+                return;
+            }
+            top--;
+        } while (s->heap_n >= s->k && !(stack[top].diff_sq < s->worst_dist_sq));
+        id = stack[top].node;
     }
-    double diff = q_axis - node->split_val;
-    int32_t near = (diff < 0) ? node->left : node->right;
-    int32_t far = (diff < 0) ? node->right : node->left;
-    knn_search(s, near);
-    if (s->heap_n < s->k || diff * diff < s->worst_dist_sq) {
-        knn_search(s, far);
-    }
-}
-
-static int cmp_neighbor_asc(const void* a, const void* b) {
-    double da = ((const kd_neighbor_t*)a)->dist_sq;
-    double db = ((const kd_neighbor_t*)b)->dist_sq;
-    if (da < db) {
-        return -1;
-    }
-    if (da > db) {
-        return 1;
-    }
-    return 0;
 }
 
 int kd_knn(const kd_tree_t* t, const double query[3], int k, kd_neighbor_t* out,
@@ -343,8 +370,15 @@ int kd_knn(const kd_tree_t* t, const double query[3], int k, kd_neighbor_t* out,
         .heap_n = 0,
         .worst_dist_sq = 1e308,
     };
-    knn_search(&s, t->root);
-    qsort(out, s.heap_n, sizeof(kd_neighbor_t), cmp_neighbor_asc);
+    knn_search(&s);
+    // Stable, like the merge sort that glibc's qsort uses, and much faster on so few.
+    for (int i = 1; i < s.heap_n; i++) {
+        const kd_neighbor_t v = out[i];
+        int j = i;
+        for (; j > 0 && out[j - 1].dist_sq > v.dist_sq; j--)
+            out[j] = out[j - 1];
+        out[j] = v;
+    }
     *out_count = s.heap_n;
     return 0;
 }
@@ -366,51 +400,40 @@ typedef struct radius_state {
     int total;    // total in-radius matches (may exceed cap)
 } radius_state_t;
 
-// Same Frama-C-32 requirement as build_node / knn_search above: recursive
-// functions need an explicit `assigns … \from …` clause or Eva bails with
-// "Recursive call to radius_search_recurse without assigns clause" /
-// "Generating probably incomplete assigns to interpret the call" and the
-// analysis returns rc=1 instead of producing a clean alarm CSV (see
-// v7_grm_impl rerun where this surfaced once seed_indices was wired up
-// and Eva could finally reach the v7-normal-cascade-seed call into
-// kd_radius_search). Pattern matches knn_search above.
-/*@ requires \valid(s);
-    requires \valid(s->tree);
-    assigns *s, s->out[..]
-        \from *s, *(s->tree), node_id;
-*/
-static void radius_search_recurse(radius_state_t* s, int32_t node_id) {
-    if (node_id < 0) {
-        return;
-    }
-    const kd_node_t* node = &s->tree->nodes[node_id];
-    const double* p = &s->tree->positions[node->point_idx * 3];
-    const double dx = p[0] - s->qx;
-    const double dy = p[1] - s->qy;
-    const double dz = p[2] - s->qz;
-    const double dist_sq = dx * dx + dy * dy + dz * dz;
-
-    if (dist_sq <= s->radius_sq) {
-        if (s->n < s->cap) {
-            s->out[s->n].idx = node->point_idx;
-            s->out[s->n].dist_sq = dist_sq;
-            s->n++;
+static void radius_search(radius_state_t* s) {
+    int32_t stack[KD_MAX_DEPTH]; // far sides to visit once the near side is done
+    int top = 0;
+    const kd_node_t* const nodes = s->tree->nodes;
+    const double* const positions = s->tree->positions;
+    const double q[3] = {s->qx, s->qy, s->qz};
+    int32_t id = s->tree->root;
+    for (;;) {
+        while (id >= 0) {
+            const kd_node_t* node = &nodes[id];
+            const double* p = &positions[(size_t)node->point_idx * 3];
+            const double dx = p[0] - q[0];
+            const double dy = p[1] - q[1];
+            const double dz = p[2] - q[2];
+            const double dist_sq = dx * dx + dy * dy + dz * dz;
+            if (dist_sq <= s->radius_sq) {
+                if (s->n < s->cap) {
+                    s->out[s->n].idx = node->point_idx;
+                    s->out[s->n].dist_sq = dist_sq;
+                    s->n++;
+                }
+                s->total++;
+            }
+            const double diff = q[node->axis] - node->split_val;
+            const int32_t far = diff < 0 ? node->right : node->left;
+            id = diff < 0 ? node->left : node->right;
+            if (far >= 0 && diff * diff <= s->radius_sq) {
+                stack[top++] = far;
+            }
         }
-        s->total++;
-    }
-
-    double q_axis;
-    switch (node->axis) {
-        case 0: q_axis = s->qx; break;
-        case 1: q_axis = s->qy; break;
-        default: q_axis = s->qz; break;
-    }
-    const double diff = q_axis - node->split_val;
-    const int32_t near = (diff < 0) ? node->left : node->right;
-    const int32_t far  = (diff < 0) ? node->right : node->left;
-    radius_search_recurse(s, near);
-    if (diff * diff <= s->radius_sq) {
-        radius_search_recurse(s, far);
+        if (top == 0) {
+            return;
+        }
+        id = stack[--top];
     }
 }
 
@@ -429,7 +452,7 @@ int kd_radius_search(const kd_tree_t* t, const double query[3], double radius,
         .radius_sq = radius * radius,
         .out = out, .cap = cap, .n = 0, .total = 0,
     };
-    radius_search_recurse(&s, t->root);
+    radius_search(&s);
     *out_count = s.total;   // caller may detect cap overflow when total > cap
     return 0;
 }

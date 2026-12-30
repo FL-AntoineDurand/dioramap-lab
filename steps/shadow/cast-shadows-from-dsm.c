@@ -20,10 +20,8 @@
 //
 // Direct port of bench-v2 viewer/backend/preprocess/shadow-cast.js
 // castShadowsFromDSM. This is the algorithmic hot loop the doc flagged as
-// the first GPU-canary candidate (PLAN-VIEWER-PORT §11 B8). The inner
-// `cast_shadow_kernel` is kept as a single self-contained function with
-// no allocations or runtime branches so a future .cu wrapper can dispatch
-// it 1-to-1 onto a CUDA kernel without restructuring.
+// the first GPU-canary candidate (PLAN-VIEWER-PORT §11 B8). The
+// march itself is in shadow-cast-kernel.h.
 
 #include <jansson.h>
 #include <stdint.h>
@@ -109,10 +107,14 @@ static int exec_fn(step_context_t* ctx) {
         free(buf);
         return -1;
     }
-    cast_shadow_grid(max_z, &ceiling, cols, rows,
-                     params.sun_dx, params.sun_dy, params.sun_dz,
-                     params.cell_size_m, params.epsilon_m, out);
+    const int rc = cast_shadow_grid(max_z, &ceiling, cols, rows,
+                                    params.sun_dx, params.sun_dy, params.sun_dz,
+                                    params.cell_size_m, params.epsilon_m, out);
     shadow_ceiling_free(&ceiling);
+    if (rc != 0) {
+        free(buf);
+        return -1;
+    }
 
     return step_write_output_owned(ctx, "synth-shadow-mask", buf,
                                    raster_total_bytes(cols, rows, 1));

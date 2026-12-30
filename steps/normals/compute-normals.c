@@ -121,19 +121,30 @@ static int exec_fn(step_context_t* ctx) {
     }
 
     kd_neighbor_t* neighbors = malloc((size_t)k * sizeof(kd_neighbor_t));
-    if (!neighbors) {
+    double* laid_out = safe_malloc_array(N, 3 * sizeof(double));
+    int32_t* original = safe_malloc_array(N, sizeof(int32_t));
+    if (!neighbors || !laid_out || !original) {
+        free(neighbors);
+        free(laid_out);
+        free(original);
         kd_free(&tree);
         free(normals);
         free(spacing);
         return -1;
     }
 
+    // Points are taken in the order of the tree: most of the time goes to memory
+    // otherwise.
+    kd_lay_out(&tree, laid_out, original);
+    positions = laid_out;
+
     // Median index in the sorted-ascending neighbour list. Matches the
     // legacy SDK's `Math.floor(k / 2)`.
     const int median_idx = k / 2;
 
-    for (size_t i = 0; i < N; i++) {
-        double q[3] = {positions[i * 3 + 0], positions[i * 3 + 1], positions[i * 3 + 2]};
+    for (size_t t = 0; t < N; t++) {
+        const size_t i = (size_t)original[t];
+        double q[3] = {positions[t * 3 + 0], positions[t * 3 + 1], positions[t * 3 + 2]};
         int n_nbrs = 0;
         if (kd_knn(&tree, q, k, neighbors, &n_nbrs) != 0 || n_nbrs < min_neighbors) {
             normals[i * 3 + 0] = 0.0f;
@@ -202,6 +213,8 @@ static int exec_fn(step_context_t* ctx) {
     }
 
     free(neighbors);
+    free(laid_out);
+    free(original);
     kd_free(&tree);
 
     if (step_write_output_owned(ctx, "lidar-normals", (uint8_t*)normals,
