@@ -17,14 +17,16 @@
 int copc_read_ranges(fetch_client_t* client, const char* url, const double bbox[4],
                      double max_spacing_m, uint8_t** out, size_t* out_len, bool* bad_file);
 
-// The points of a plain LAZ file, alone or in a zip archive, that lie inside
-// `bbox`, as a point container (laz_points_pack). The whole file is downloaded
-// and kept in the store. `size` is its length in bytes.
+// The points of a plain LAS or LAZ file, alone or in a zip archive, that lie
+// inside `bbox`, as a point container (laz_points_pack). The whole file is
+// downloaded and kept in the store. `size` is its length in bytes, `suffix` the
+// end of its name in the archive.
 int laz_file_read(step_context_t* ctx, fetch_client_t* client, const char* url, uint64_t size,
-                  const double bbox[4], uint8_t** out, size_t* out_len, bool* bad_file);
+                  const char* suffix, const double bbox[4], uint8_t** out, size_t* out_len,
+                  bool* bad_file);
 
 // The same for an element of copc-tile-urls, whatever its format: "ept" is a
-// whole survey (ept.h), "laz" a plain LAZ file, otherwise a COPC file.
+// whole survey (ept.h), "laz" or "las" a plain file, otherwise a COPC file.
 int tile_read_part(step_context_t* ctx, fetch_client_t* client, json_t* item, const double bbox[4],
                    double max_spacing_m, uint8_t** out, size_t* out_len, bool* bad_file);
 

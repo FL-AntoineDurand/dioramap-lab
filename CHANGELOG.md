@@ -4,7 +4,11 @@
 
 - **Roof models compute about four times faster**, with the same result to the byte: 32 buildings of the LoD2 contest take
   42 s instead of 173, and a block in Caen 1.2 s instead of 3.4 (4 cores, downloads not counted). Closing a very
-  large building takes a minute instead of five. Existing caches stay valid.
+  large building takes a minute instead of five.
+- **Roofs end at the ridge, also where the laser saw nothing** (`v7-close-shape` v10): a slope beside a bare
+  place could run past the ridge or hip, over the other slope, and corners nearby went missing. Each roof
+  now keeps to the side of the ridge its laser points are on, and the edge of a bare place gets no wall when another
+  roof goes on behind it. On new synthetic houses with bare places walls go from 82 to 85, other houses stay the same.
 - **Roof outlines are drawn as whole sides** (new step `v7-roof-outlines`): corners are where two sides
   meet, and are no longer searched for one by one. It takes the place of `v7-boundary-signals`,
   `-corners`, `-polygons-2`, `-regularize` and `-classify` in the bundled pipelines; a pipeline of your
@@ -154,6 +158,11 @@
 - New shared driver for photos published as large JPEG 2000 files: it reads the pieces of 3 MB that
   show the scene instead of the 220 MB file. New build dependency: OpenJPEG (`libopenjp2-7-dev`).
 - Terrain tiles can also be GeoTIFF files, and tiles can have the year of the survey in their name.
+- **Switzerland** and Liechtenstein (`ch-swisstopo`): swisstopo's survey, 10 cm photos, terrain model, building outlines and
+  parcels; roofs too. Picker entry `'ch'`. The first scene downloads the building outlines of half the country (about 400 MB, kept for the next ones).
+- Countries that publish no infrared photos can use the greenness of the colour ones to find leaves and grass (`driver_greenness`).
+- Laser files can also be plain or zipped LAS, and building outlines one file inside a zip archive of several GB,
+  of which only that file is downloaded.
 - New shared driver for polygons published as whole shapefiles, one per district.
 - Terrain files that write -9999 for "no height" no longer pull the ground down at the edge of lakes
   and borders.

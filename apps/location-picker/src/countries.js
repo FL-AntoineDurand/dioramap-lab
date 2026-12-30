@@ -83,6 +83,14 @@ const palatinateWms = (layer) => `https://geo4.service24.rlp.de/wms/${layer}.fcg
   `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
   '&FORMAT=image/png&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
 
+// "Bundesplatz 3 <b>3011 Bern</b>" → the text alone.
+const htmlText = (s) => new DOMParser().parseFromString(s, 'text/html').body.textContent;
+
+// Transparent far from the border.
+const swissWms = (layer) => 'https://wms.geo.admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap' +
+  `&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png&TRANSPARENT=true` +
+  '&BBOX={bbox-epsg-3857}';
+
 // "Hauptstr. 12a, 01445 Radebeul" → street, number and town. The Saxon service
 // is the land register: it takes seconds without a house number.
 export function saxonQuery(query) {
@@ -698,6 +706,42 @@ export const COUNTRIES = {
     geocode: (q, limit) => germanSearch(q, limit, (p) => new RegExp('^(51598|53(4|5[0-7])|5[46]|' +
       '55(?!246|252)|57[56]|65(391|558|582|62[3-9])|66(4[89]|50|8[4-9]|9)|67|76(7[2-9]|8))')
       .test(p.postcode)),
+  },
+
+  // Switzerland and Liechtenstein
+  ch: {
+    center: [8.23, 46.8],
+    zoom: 7,
+    extent: [5.95, 45.81, 10.5, 47.81],
+    plan: {
+      type: 'raster',
+      tiles: [swissWms('ch.swisstopo.pixelkarte-farbe')],
+      tileSize: 512,
+      minzoom: 5,
+      // Beyond, a more detailed map takes over, blank across the border.
+      maxzoom: 15,
+      bounds: [5.95, 45.81, 10.5, 47.81],
+      attribution: '&copy; swisstopo',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [swissWms('ch.swisstopo.swissimage-product')],
+      tileSize: 512,
+      minzoom: 7,
+      maxzoom: 20,
+      bounds: [5.95, 45.81, 10.5, 47.81],
+      attribution: '&copy; swisstopo',
+    },
+    geocode: (q, limit) => ({
+      url: 'https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&sr=4326' +
+           `&origins=address,zipcode,gg25&limit=${limit}&searchText=${encodeURIComponent(q)}`,
+      // "fuzzy": nothing matches, and these are guesses, however far off.
+      parse: (json) => (json.fuzzy ? [] : json.results ?? []).map(({ attrs }) => ({
+        label: htmlText(attrs.label).replace(' # ', ' '),
+        lon: attrs.lon,
+        lat: attrs.lat,
+      })),
+    }),
   },
 };
 

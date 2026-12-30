@@ -38,4 +38,20 @@ int dated_tile_find(fetch_client_t* client, const char* pattern, long x, long y,
 int whole_file_fetch(step_context_t* ctx, fetch_client_t* client, const char* url, uint64_t size,
                      const whole_file_kind_t* kind, hash_t* out, bool* bad_file);
 
+// One deflated file inside a remote zip archive that is too large to download.
+typedef struct zip_member {
+    uint64_t at;     // where its data starts in the archive
+    uint64_t packed; // length there
+    uint64_t size;   // length once unpacked
+} zip_member_t;
+
+// The first file whose name ends in `suffix`, in lower case. Reads the end of
+// the archive only. Returns -1 with *bad_file as above.
+int zip_member_find(fetch_client_t* client, const char* url, const char* suffix, zip_member_t* out,
+                    bool* bad_file);
+
+// Store hash of its bytes as they are in the archive, still deflated.
+int zip_member_fetch(step_context_t* ctx, fetch_client_t* client, const char* url,
+                     const zip_member_t* m, hash_t* out);
+
 #endif

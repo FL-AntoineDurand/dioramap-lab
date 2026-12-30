@@ -22,7 +22,7 @@ import numpy as np
 import render
 import watertight
 from graph import read_buildings
-from houses import House, catalogue, flat, gable, random_houses, random_patchy, random_rows, random_wings
+from houses import House, catalogue, flat, gable, random_bare, random_houses, random_patchy, random_rows, random_wings
 from scan import scan, write_case
 from score import score
 from straight import jags
@@ -220,6 +220,7 @@ def main():
     ap.add_argument("--patchy", action="store_true", help="with --random: bent rows with bare patches in the scan")
     ap.add_argument("--wings", action="store_true", help="with --random: houses with wings and round towers at several heights")
     ap.add_argument("--rows", action="store_true", help="with --random: rows of three to five houses, each with a model of its own")
+    ap.add_argument("--bare", action="store_true", help="with --random: N plain houses and N with wings, with bare places along ridges, hips and valleys")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--save-baseline", action="store_true")
@@ -229,11 +230,12 @@ def main():
         return self_test()
     if not args.bin or not args.out:
         ap.error("--bin and --out are required")
-    if (args.patchy or args.wings or args.rows) and not args.random:
-        ap.error("--patchy, --wings and --rows go with --random")
+    if (args.patchy or args.wings or args.rows or args.bare) and not args.random:
+        ap.error("--patchy, --wings, --rows and --bare go with --random")
     if args.random and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
-    make = random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows else random_houses
+    make = (random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows
+            else random_bare if args.bare else random_houses)
     houses = make(args.random, args.seed) if args.random else catalogue()
     names = args.only.split(",") if args.only else list(houses)
     unknown = set(names) - set(houses)

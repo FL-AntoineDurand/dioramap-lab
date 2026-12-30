@@ -150,10 +150,10 @@
   "jags": 0
  },
  "patchy-roof": {
-  "roof": 99.9,
-  "wall": 95.1,
+  "roof": 100.0,
+  "wall": 98.3,
   "crossing_m": 0.0,
-  "jags": 1
+  "jags": 2
  },
  "eave-dormer": {
   "roof": 100.0,
@@ -168,10 +168,10 @@
   "jags": 1
  },
  "hip-wings": {
-  "roof": 99.2,
+  "roof": 99.3,
   "wall": 97.9,
   "crossing_m": 0.3,
-  "jags": 7
+  "jags": 8
  },
  "round-tower": {
   "roof": 100.0,
@@ -262,5 +262,11 @@
   "wall": 100.0,
   "crossing_m": 0.0,
   "jags": 0
+ },
+ "bare-hip": {
+  "roof": 99.5,
+  "wall": 100.0,
+  "crossing_m": 0.0,
+  "jags": 1
  }
 }

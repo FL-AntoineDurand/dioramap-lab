@@ -22,6 +22,7 @@
 #define EAVE_MAX_M      1.7    // a roof edge at most this far outside a wall is its eave
 #define GAP_M           0.60   // gaps between outlines up to this width are filled
 #define NEAR_M          0.50   // two roofs this close in plan can meet
+#define BARE_REACH_M    2.0    // ... or this close, where the laser saw nothing
 #define MIN_EDGE_M      0.50   // shorter outline edges do not get a line of their own
 #define LONG_EDGE_M     1.5    // shorter edges must be parallel or square to a longer one
 #define NARROW_M        0.35   // thinner roof outlines are noise between two real roofs
@@ -51,6 +52,11 @@
 #define SEEN_BIN_M      0.25   // plan grid used to look up laser points
 #define SEEN_REACH_M    0.60   // laser points this close show which roof is here
 #define BELOW_ROOF_M    1.0    // a point this far below the roofs around shows that there is no roof
+#define ASTRAY_POINTS   0.05   // a roof keeps to one side of a line when fewer of its points are on the other
+#define MEETING_POINTS  5      // points a roof needs beside the line to tell
+#define ON_CREASE_M     0.15   // points this close to the line where two roofs meet are on neither side
+#define MEETING_PAST_M  1.0    // points this far past the ends of the line are asked too
+#define MEETING_REACH_M 3.0    // the line goes on while one roof lies on it and the other is this close
 #define UNSEEN_REACH_M  4.0    // widest gap between two outlines that can be a roof nobody saw
 #define UNSEEN_AXES     3      // of 8 directions across the gap, how many must meet a roof at both ends
 #define UNSEEN_WEIGHT   0.1    // vote for "nothing" where the laser saw nothing
@@ -76,6 +82,13 @@ typedef struct wall {
     double bottom[2][3];
 } wall_t;
 
+// Two roofs that meet along a line, each on its own side of it: a ridge, a hip or a valley.
+typedef struct meeting {
+    int    roof[2];
+    double a, b, c;         // a*x + b*y > c on the side of roof[0]
+    double from, to;        // where along the line, as b*x - a*y
+} meeting_t;
+
 typedef struct shape {
     roof_t* roofs;  int n_roofs;
     wall_t* walls;  int n_walls;
@@ -87,6 +100,7 @@ typedef struct shape {
     int*     top_roof;      // per plan bin: the roof that point belongs to, or NOTHING
     int      bins[2];
     double   bin0[2];
+    meeting_t* meetings; int n_meetings;
     double*  unseen;        // per cell: area in a gap between roofs where the laser saw nothing
     double*  body;          // per cell and roof, then nothing: area in favour (n_roofs + 1 columns)
     double*  eave;          // per cell and roof: area under the overhang of that roof
@@ -251,25 +265,45 @@ static int add_line(shape_t* s, double a, double b, double c) {
     return 0;
 }
 
-// Where the planes of two roofs meet, if that is near both outlines.
-static int add_crease(shape_t* s, const roof_t* r, const roof_t* q) {
+// True where the laser saw nothing around a plan spot.
+static bool is_bare(const shape_t* s, double x, double y) {
+    if (!s->top_point) return false;
+    const int bx = (int)((x - s->bin0[0]) / SEEN_BIN_M), by = (int)((y - s->bin0[1]) / SEEN_BIN_M);
+    for (int j = by - 1; j <= by + 1; j++)
+        for (int i = bx - 1; i <= bx + 1; i++)
+            if (i >= 0 && j >= 0 && i < s->bins[0] && j < s->bins[1] &&
+                s->top_point[(size_t)j * (size_t)s->bins[0] + (size_t)i] != NO_POINT) return false;
+    return true;
+}
+
+// Where the planes of two roofs meet, if that is near both outlines. Where the
+// laser saw nothing, one of the outlines can end further off.
+static bool find_crease(const shape_t* s, const roof_t* r, const roof_t* q, meeting_t* m) {
     for (int k = 0; k < 2; k++)
-        if (r->lo[k] > q->hi[k] + NEAR_M || q->lo[k] > r->hi[k] + NEAR_M) return 0;
+        if (r->lo[k] > q->hi[k] + BARE_REACH_M || q->lo[k] > r->hi[k] + BARE_REACH_M) return false;
     double a = r->px - q->px, b = r->py - q->py, c = q->p0 - r->p0;
     const double n = hypot(a, b);
-    if (n < 0.02) return 0;
+    if (n < 0.02) return false;
     a /= n; b /= n; c /= n;
     const double mx = 0.5 * (r->lo[0] + r->hi[0]), my = 0.5 * (r->lo[1] + r->hi[1]);
-    const double reach = 0.5 * hypot(r->hi[0] - r->lo[0], r->hi[1] - r->lo[1]) + NEAR_M;
+    const double reach = 0.5 * hypot(r->hi[0] - r->lo[0], r->hi[1] - r->lo[1]) + BARE_REACH_M;
     const double off = a * mx + b * my - c;
-    if (fabs(off) > reach) return 0;
+    if (fabs(off) > reach) return false;
     int run = 0;
+    bool found = false;
     for (double t = -reach; t <= reach; t += 0.1) {
-        const double x = mx - off * a - t * b, y = my - off * b + t * a;
-        run = plan_dist(r, x, y) < NEAR_M && plan_dist(q, x, y) < NEAR_M ? run + 1 : 0;
-        if (run >= 5) return add_line(s, a, b, c);
+        const double x = mx - off * a + t * b, y = my - off * b - t * a;
+        const double dr = plan_dist(r, x, y), dq = plan_dist(q, x, y), far = fmax(dr, dq);
+        const bool meet = far < NEAR_M || (far < BARE_REACH_M && fmin(dr, dq) < NEAR_M && is_bare(s, x, y));
+        run = meet ? run + 1 : 0;
+        if (run < 5) continue;
+        const double at = b * x - a * y;
+        if (!found) m->from = at - 0.4;
+        m->to = at;
+        found = true;
     }
-    return 0;
+    m->a = a; m->b = b; m->c = c;
+    return found;
 }
 
 // The wall under edge i of roof r, or -1.
@@ -288,6 +322,71 @@ static int wall_of_edge(const shape_t* s, int r, int i) {
         if (off > -0.25 && off < EAVE_MAX_M && t > -0.5 * len && t < w->len + 0.5 * len) return k;
     }
     return -1;
+}
+
+// Lowest and highest laser point of every plan bin, and the roof of the highest one.
+static int bin_points(shape_t* s, const double* pts, const int* planes_of, size_t n_pts,
+                      const double lo[2], const double hi[2]) {
+    if (!pts || !n_pts) return 0;
+    for (int k = 0; k < 2; k++) {
+        s->bin0[k] = lo[k];
+        s->bins[k] = (int)((hi[k] - lo[k]) / SEEN_BIN_M) + 1;
+    }
+    const size_t n = (size_t)s->bins[0] * (size_t)s->bins[1];
+    s->points = pts;
+    s->lowest = (double*)safe_malloc_array(n, sizeof(double));
+    s->top_point = (size_t*)safe_malloc_array(n, sizeof(size_t));
+    s->top_roof = (int*)safe_malloc_array(n, sizeof(int));
+    if (!s->lowest || !s->top_point || !s->top_roof) return -1;
+    for (size_t i = 0; i < n; i++) {
+        s->lowest[i] = INFINITY;
+        s->top_point[i] = NO_POINT;
+        s->top_roof[i] = NOTHING;
+    }
+    for (size_t i = 0; i < n_pts; i++) {
+        const double fx = (pts[3 * i] - lo[0]) / SEEN_BIN_M, fy = (pts[3 * i + 1] - lo[1]) / SEEN_BIN_M;
+        if (!(fx >= 0.0 && fy >= 0.0 && fx < s->bins[0] && fy < s->bins[1])) continue;
+        const size_t bin = (size_t)fy * (size_t)s->bins[0] + (size_t)fx;
+        s->lowest[bin] = fmin(s->lowest[bin], pts[3 * i + 2]);
+        if (s->top_point[bin] == NO_POINT || pts[3 * i + 2] > pts[3 * s->top_point[bin] + 2]) s->top_point[bin] = i;
+    }
+    for (size_t i = 0; i < n && planes_of; i++)
+        for (int r = 0; r < s->n_roofs && s->top_point[i] != NO_POINT; r++)
+            if ((int64_t)s->roofs[r].plane->id == planes_of[s->top_point[i]]) { s->top_roof[i] = r; break; }
+    return 0;
+}
+
+// True where the laser saw nothing beyond wall k, straight on from a spot at `t`
+// along it, up to another roof that does not lie lower at the wall.
+static bool roof_goes_on(const shape_t* s, int k, double t) {
+    const wall_t* w = &s->walls[k];
+    const double x0 = w->ax + t * w->tx, y0 = w->ay + t * w->ty;
+    double own = 0.0;      // how far out the points of the roof itself go
+    for (double off = 0.0; off <= UNSEEN_REACH_M; off += 0.5 * SEEN_BIN_M) {
+        const double x = x0 + off * w->nx, y = y0 + off * w->ny;
+        const int bx = (int)((x - s->bin0[0]) / SEEN_BIN_M), by = (int)((y - s->bin0[1]) / SEEN_BIN_M);
+        if (x < s->bin0[0] || y < s->bin0[1] || bx >= s->bins[0] || by >= s->bins[1]) return false;
+        const size_t bin = (size_t)by * (size_t)s->bins[0] + (size_t)bx;
+        const int next = s->top_roof[bin];
+        if (next == w->roof) own = off;
+        if (s->top_point[bin] == NO_POINT || next == w->roof) continue;
+        return off - own > SEEN_REACH_M && next != NOTHING && roof_z(&s->roofs[next], x0, y0) > roof_z(&s->roofs[w->roof], x0, y0) - STEP_MIN_M;
+    }
+    return false;
+}
+
+// Take out the walls that stand at the edge of a bare place in the middle of a
+// building: a wall carries the end of a roof, and here another roof goes on.
+static void drop_inner_walls(shape_t* s) {
+    if (!s->top_roof) return;
+    for (int k = s->n_walls - 1; k >= 0; k--) {
+        const int n = (int)ceil(s->walls[k].len / SEEN_BIN_M);
+        int on = 0;
+        for (int i = 0; i < n; i++) on += roof_goes_on(s, k, (i + 0.5) * s->walls[k].len / n);
+        if (2 * on <= n) continue;
+        memmove(&s->walls[k], &s->walls[k + 1], (size_t)(s->n_walls - k - 1) * sizeof(*s->walls));
+        s->n_walls--;
+    }
 }
 
 // Where a roof ends at a round part, the points of that part are missing, and
@@ -349,9 +448,10 @@ static int find_lines(shape_t* s) {
     for (int i = 0; i < s->n_roofs; i++) n_edges += s->roofs[i].n;
     segment_t* seg = (segment_t*)safe_malloc_array((size_t)(n_edges + s->n_walls + 1), sizeof(*seg));
     if (!seg) return -1;
+    meeting_t m;
     for (int i = 0; i < s->n_roofs; i++)
         for (int j = i + 1; j < s->n_roofs; j++)
-            if (add_crease(s, &s->roofs[i], &s->roofs[j]) != 0) goto done;
+            if (find_crease(s, &s->roofs[i], &s->roofs[j], &m) && add_line(s, m.a, m.b, m.c) != 0) goto done;
     int n = 0;
     for (int i = 0; i < s->n_walls; i++) {
         const wall_t* w = &s->walls[i];
@@ -451,38 +551,6 @@ static double gap_to(const shape_t* s, int r, double x, double y, bool under_eav
     return best;
 }
 
-// Lowest and highest laser point of every plan bin, and the roof of the highest one.
-static int bin_points(shape_t* s, const double* pts, const int* planes_of, size_t n_pts,
-                      const double lo[2], const double hi[2]) {
-    if (!pts || !n_pts) return 0;
-    for (int k = 0; k < 2; k++) {
-        s->bin0[k] = lo[k];
-        s->bins[k] = (int)((hi[k] - lo[k]) / SEEN_BIN_M) + 1;
-    }
-    const size_t n = (size_t)s->bins[0] * (size_t)s->bins[1];
-    s->points = pts;
-    s->lowest = (double*)safe_malloc_array(n, sizeof(double));
-    s->top_point = (size_t*)safe_malloc_array(n, sizeof(size_t));
-    s->top_roof = (int*)safe_malloc_array(n, sizeof(int));
-    if (!s->lowest || !s->top_point || !s->top_roof) return -1;
-    for (size_t i = 0; i < n; i++) {
-        s->lowest[i] = INFINITY;
-        s->top_point[i] = NO_POINT;
-        s->top_roof[i] = NOTHING;
-    }
-    for (size_t i = 0; i < n_pts; i++) {
-        const double fx = (pts[3 * i] - lo[0]) / SEEN_BIN_M, fy = (pts[3 * i + 1] - lo[1]) / SEEN_BIN_M;
-        if (!(fx >= 0.0 && fy >= 0.0 && fx < s->bins[0] && fy < s->bins[1])) continue;
-        const size_t bin = (size_t)fy * (size_t)s->bins[0] + (size_t)fx;
-        s->lowest[bin] = fmin(s->lowest[bin], pts[3 * i + 2]);
-        if (s->top_point[bin] == NO_POINT || pts[3 * i + 2] > pts[3 * s->top_point[bin] + 2]) s->top_point[bin] = i;
-    }
-    for (size_t i = 0; i < n && planes_of; i++)
-        for (int r = 0; r < s->n_roofs && s->top_point[i] != NO_POINT; r++)
-            if ((int64_t)s->roofs[r].plane->id == planes_of[s->top_point[i]]) { s->top_roof[i] = r; break; }
-    return 0;
-}
-
 // The roof that most laser points around a plan spot belong to, the close ones
 // counting more. NOTHING when there is no point, or most are on something else.
 static int roof_seen(const shape_t* s, double x, double y) {
@@ -508,6 +576,77 @@ static int roof_seen(const shape_t* s, double x, double y) {
     for (int k = 0; k < n; k++)
         if (best < 0 || weights[k] > weights[best]) best = k;
     return best < 0 ? NOTHING : roofs[best];
+}
+
+// True where one of the two roofs lies on the line where they meet, and the
+// other one is not far.
+static bool on_line(const shape_t* s, const meeting_t* m, double t) {
+    const double x = m->a * m->c + m->b * t, y = m->b * m->c - m->a * t;
+    const double d0 = plan_dist(&s->roofs[m->roof[0]], x, y), d1 = plan_dist(&s->roofs[m->roof[1]], x, y);
+    return fmin(d0, d1) <= 0.0 && fmax(d0, d1) < MEETING_REACH_M;
+}
+
+// On which side of the line the points of the first roof are, or -1 when they
+// are not all on one side, with those of the second one on the other.
+static int sides_apart(const shape_t* s, const meeting_t* m, size_t bins) {
+    int on[2][2] = {{0}};      // points of each roof, on each side
+    for (size_t k = 0; k < bins; k++) {
+        if (s->top_roof[k] != m->roof[0] && s->top_roof[k] != m->roof[1]) continue;
+        const double* p = s->points + 3 * s->top_point[k];
+        const double off = m->a * p[0] + m->b * p[1] - m->c, t = m->b * p[0] - m->a * p[1];
+        if (t < m->from - MEETING_PAST_M || t > m->to + MEETING_PAST_M || fabs(off) < ON_CREASE_M) continue;
+        on[s->top_roof[k] == m->roof[1]][off > 0.0]++;
+    }
+    const int side = on[0][1] > on[0][0];
+    for (int r = 0; r < 2; r++) {
+        const int own = on[r][r ? !side : side], astray = on[r][r ? side : !side];
+        if (own < MEETING_POINTS || astray > ASTRAY_POINTS * own) return -1;
+    }
+    return side;
+}
+
+// Find the lines where two roof planes meet and the laser points of each roof
+// keep to their own side. Outlines can run past such a line where the laser saw
+// little; the roof cannot, because the other one takes over there.
+static int find_meetings(shape_t* s) {
+    if (!s->top_roof) return 0;
+    const size_t n = (size_t)s->n_roofs, bins = (size_t)s->bins[0] * (size_t)s->bins[1];
+    s->meetings = (meeting_t*)safe_malloc_array(n * n / 2 + 1, sizeof(meeting_t));
+    if (!s->meetings) return -1;
+    for (int i = 0; i < s->n_roofs; i++)
+        for (int j = i + 1; j < s->n_roofs; j++) {
+            meeting_t m = {.roof = {i, j}};
+            if (!find_crease(s, &s->roofs[i], &s->roofs[j], &m)) continue;
+            // The line goes on for as long as one of the two roofs lies on it, unless
+            // the points say that a roof has both sides further on.
+            const meeting_t near = m;
+            while (on_line(s, &m, m.from - 0.1)) m.from -= 0.1;
+            while (on_line(s, &m, m.to + 0.1)) m.to += 0.1;
+            int side = sides_apart(s, &m, bins);
+            if (side < 0) { m = near; side = sides_apart(s, &m, bins); }
+            if (side < 0) continue;
+            if (!side) { m.a = -m.a; m.b = -m.b; m.c = -m.c; const double f = m.from; m.from = -m.to; m.to = -f; }
+            s->meetings[s->n_meetings++] = m;
+        }
+    return 0;
+}
+
+// The roof that takes over from `roof` at a spot past the line where they meet.
+static int own_side(const shape_t* s, int roof, double x, double y) {
+    for (int turns = 0; turns < 3; turns++) {
+        int next = roof;
+        for (int k = 0; k < s->n_meetings && next == roof; k++) {
+            const meeting_t* m = &s->meetings[k];
+            if (m->roof[0] != roof && m->roof[1] != roof) continue;
+            const double off = m->a * x + m->b * y - m->c, t = m->b * x - m->a * y;
+            if (t < m->from || t > m->to) continue;
+            const int here = m->roof[off < 0.0];
+            if (here != roof && !past_wall(s, here, x, y)) next = here;
+        }
+        if (next == roof) break;
+        roof = next;
+    }
+    return roof;
 }
 
 // True in a gap between roof outlines where the laser saw nothing below the
@@ -549,8 +688,9 @@ typedef struct vote { double* body; double* over; double* unseen; } vote_t;   //
 static void vote_at(const shape_t* s, double x, double y, double weight, const vote_t* v) {
     int top = NOTHING, eave = NOTHING;
     double top_z = -INFINITY, eave_z = -INFINITY;
-    for (int r = 0; r < s->n_roofs; r++) {
-        if (!covers(&s->roofs[r], x, y)) continue;
+    for (int k = 0; k < s->n_roofs; k++) {
+        if (!covers(&s->roofs[k], x, y)) continue;
+        const int r = own_side(s, k, x, y);
         const double z = roof_z(&s->roofs[r], x, y);
         if (past_wall(s, r, x, y)) {
             v->over[r] += weight;
@@ -2527,13 +2667,6 @@ int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
             else if (add_roof(&s, planes, (int)k, &polygons[i]) != 0) goto done;
         }
     if (s.n_roofs == 0 && !n_parts) { rc = 0; goto done; }
-    drop_walls_at(&s, parts, n_parts);
-    for (int r = 0; r < s.n_roofs; r++)
-        for (int i = 0; i < s.roofs[r].n; i++) s.roofs[r].edge_wall[i] = wall_of_edge(&s, r, i);
-    if (s.n_roofs && find_blocks(&s) != 0) goto done;
-    for (int i = 0; i < s.n_roofs; i++)
-        if (s.roofs[i].block == i) find_floor(&s, i, planes, n_planes);
-
     double lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
     for (int i = 0; i < s.n_roofs; i++)
         for (int k = 0; k < 2; k++) {
@@ -2546,13 +2679,22 @@ int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
             lo[k] = fmin(lo[k], at - reach);
             hi[k] = fmax(hi[k], at + reach);
         }
+    if (bin_points(&s, points, planes_of, n_points, lo, hi) != 0) goto done;
+    drop_inner_walls(&s);
+    drop_walls_at(&s, parts, n_parts);
+    for (int r = 0; r < s.n_roofs; r++)
+        for (int i = 0; i < s.roofs[r].n; i++) s.roofs[r].edge_wall[i] = wall_of_edge(&s, r, i);
+    if (s.n_roofs && find_blocks(&s) != 0) goto done;
+    for (int i = 0; i < s.n_roofs; i++)
+        if (s.roofs[i].block == i) find_floor(&s, i, planes, n_planes);
+
     if (find_lines(&s) != 0 || v7_pc_init(&s.cells, lo[0], lo[1], hi[0], hi[1]) != 0) goto done;
     for (int i = 0; i < s.n_lines; i++)
         if (v7_pc_cut(&s.cells, s.lines[i]) != 0) goto done;
     // The border of the plan is made of lines too, for a roof that reaches it.
     for (int k = 0; k < 2; k++)
         if (add_line(&s, k == 0, k == 1, lo[k]) != 0 || add_line(&s, k == 0, k == 1, hi[k]) != 0) goto done;
-    if (bin_points(&s, points, planes_of, n_points, lo, hi) != 0) goto done;
+    if (find_meetings(&s) != 0) goto done;
     if (label_cells(&s) != 0 || v7_pc_edges(&s.cells, &edges, &n_edges) != 0) goto done;
     before = (int*)safe_malloc_array((size_t)s.cells.n_cells, sizeof(int));
     if (!before) goto done;
@@ -2598,6 +2740,7 @@ done:
     free(s.lowest);
     free(s.top_point);
     free(s.top_roof);
+    free(s.meetings);
     free(s.unseen);
     free(s.body);
     free(s.eave);

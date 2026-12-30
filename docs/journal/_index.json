@@ -1,31 +1,35 @@
 {
-  "generated": "2026-12-30T12:31:49.694Z",
-  "total": 219,
+  "generated": "2026-12-30T12:32:24.659Z",
+  "total": 220,
   "categoryCounts": {
+    "development": 82,
     "design": 17,
     "benchmark": 14,
     "bugfix": 27,
-    "development": 81,
     "experiment": 10,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 180,
+    "concluded": 181,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
+    "close-shape": 13,
+    "ridges": 1,
+    "walls": 9,
+    "synthetic": 21,
+    "v7": 62,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
     "real-data": 5,
-    "v7": 61,
     "performance": 5,
     "profiling": 2,
     "shadow": 2,
@@ -37,7 +41,6 @@
     "benchmark": 14,
     "export": 2,
     "large-buildings": 1,
-    "close-shape": 12,
     "grow-refit-merge": 5,
     "tile-signals": 4,
     "hemisphere-segment": 3,
@@ -45,11 +48,9 @@
     "regularize": 4,
     "determinism": 1,
     "random": 1,
-    "synthetic": 20,
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "walls": 8,
     "wings": 1,
     "closed-shape": 1,
     "outlines": 4,
@@ -617,6 +618,26 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-bare-ridges",
+      "date": "2026-12-30",
+      "title": "Roofs end at the ridge, also where the laser saw nothing",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "close-shape",
+        "ridges",
+        "walls",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-whole-sides",
+        "2026-12-29-laser-points-choose-the-roof"
+      ],
+      "path": "2026/12/2026-12-30-bare-ridges.md"
+    },
     {
       "id": "2026-12-30-building-models-in-the-viewer",
       "date": "2026-12-30",

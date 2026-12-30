@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria and Rhineland-Palatinate (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria and Rhineland-Palatinate. The United States are the first country outside Europe.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -32,7 +32,7 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `ch-swisstopo.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
@@ -40,8 +40,10 @@ acquisition steps, so a country added here is available to both.
 | `steps/providers/lidar-ground.c` | terrain from the ground points of the LiDAR tiles |
 | `steps/providers/copc-range.c` | partial reads of a remote COPC file |
 | `steps/providers/ept.c` | surveys published as Entwine Point Tiles, and the choice among them |
+| `steps/providers/stac-sheets.c` | point clouds listed by a STAC catalogue, one item per sheet and survey |
+| `steps/providers/greenness.c` | a stand-in for infrared photos, made from the colour ones |
 | `steps/providers/laz-grid.c` | plain LAZ files on a regular grid of tiles, zipped or not: found by their address, downloaded whole |
-| `steps/providers/shapefile.c` | polygons published as whole zipped shapefiles, one per district |
+| `steps/providers/shapefile.c` | polygons published as zipped shapefiles, one per district, or one file of a larger archive |
 | `steps/providers/whole-file.c` | download of a large file over four connections, unpacked and kept in the store |
 | `steps/providers/stac-image.c` | photos from a STAC catalogue, joined where a scene lies on several sheets |
 | `steps/providers/jp2-tiles.c` | photos published as large JPEG 2000 files, read in part |
@@ -50,7 +52,7 @@ acquisition steps, so a country added here is available to both.
 | `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
 | `core/src/coords/` | WGS84 to and from any EPSG code |
 | `core/src/lazperf/sparse_copc.cpp` | partial COPC reads (§6) |
-| `core/src/lazperf/points.cpp` | points of plain LAZ files, projected, in one container |
+| `core/src/lazperf/points.cpp` | points of plain LAS and LAZ files, projected, in one container |
 | `apps/location-picker/src/countries.js` | basemaps and address search per country |
 
 The steps kept their names, parameters and outputs.
@@ -60,8 +62,10 @@ The steps kept their names, parameters and outputs.
 1. Check that the point cloud is COPC and that RGB and colour-infrared photos
    are available in one projected CRS in metres. Buildings and parcels are optional, and
    so is terrain: `driver_lidar_ground` computes it from the point cloud.
-   Plain LAZ on a regular grid of tiles works too (`driver_laz_grid`), more slowly; LAS that is not
-   compressed needs a reader first.
+   Plain LAZ on a regular grid of tiles works too (`driver_laz_grid`), more slowly, and so does LAS.
+   Without infrared photos, `driver_greenness` may do: measure first, on two or more photo years, how many of
+   the survey's tree and roof points it calls green, and set `leaf_green` from that. It worked in Switzerland, and
+   failed on trials in Delft, Saarbrücken and Mainz.
 2. Write `steps/providers/<cc>-<survey>.c`: EPSG code, outline, sources, class map,
    credits. Add it to `registry.c`, after its neighbours, and to `core/CMakeLists.txt`.
    Look first in the Open LiDAR Data archive (§12): a COPC copy may exist.
@@ -190,7 +194,7 @@ requests (§10).
 | | Point cloud | Photos | Buildings and parcels | Licence | Fit |
 |---|---|---|---|---|---|
 | **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
-| **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Not verified | Open, credit required [10] | Second; needs a LAS reader |
+| **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Building outlines and parcels, open | Open, credit required [10] | Done, see §12 |
 | **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | NAIP, RGB and infrared, 0.6 m | USA Structures; no national parcel map | 3DEP on AWS: US public domain [12] | Done, see §12 |
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
 | **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
@@ -231,7 +235,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P13 | `de-bb` (Brandenburg), plain LAZ tiles | done: eight places inspected, two viewed; roofs of all 28 buildings at eight addresses |
 | P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of all 44 buildings at eight addresses |
 | P15 | `de-rp` (Rhineland-Palatinate), photos from partial reads of JPEG 2000 files | done: eleven places inspected, two viewed; roofs of all 35 buildings at seven addresses |
-| P16 | Next countries, from the archive where possible (§12) | open |
+| P16 | `ch-swisstopo` (Switzerland, Liechtenstein), LAS files, greenness instead of infrared | done: twelve places inspected, two viewed; roofs of all 43 buildings at nine addresses |
+| P17 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -282,7 +287,7 @@ Run on 2026-12-28, mostly on the centre of Delft.
   shifts the disc, because all layers share the native CRS.
 
 **Switzerland.** The STAC API works. All sheets listed in Bern, and the 2017 and 2018 sheets
-in St. Gallen, are zipped LAS. The 2024 sheets in St. Gallen are COPC.
+in St. Gallen, are zipped LAS. The 2024 sheets in St. Gallen are COPC. More in §12.
 
 ## 11. Sources
 
@@ -318,7 +323,7 @@ index files:
 | Saxony 2015–2023 | all | 4–24 pts/m² | a terrain service, not needed: done |
 | Estonia 2020–2023 | all | about 27 pts/m² in towns, 3 elsewhere | a terrain service, not needed: done |
 | Saarland 2025 | all | about 4 pts/m² | a terrain service, not needed: done |
-| Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | open infrared photos (§8) |
+| Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | read from swisstopo instead, which is newer and complete: done |
 | Slovenia | all | 22–49 pts/m² | its map services did not answer from our test machine |
 | Poland | about 60% of the area, all 18 cities checked | not measured | its map services reset connections from our test machine, but answer from an ordinary one; no key needed |
 | Denmark | all | not measured | photos need a token |
@@ -434,6 +439,29 @@ A first scene takes 20 to 73 s.
 - Everything above ground is one class (20).
 - The agency tones its infrared photos flight by flight. In Bernkastel roofs look as bright as leaves, so
   the edges of some roofs are marked as trees.
+
+**Switzerland** lists its survey in a STAC catalogue, one item per square kilometre and year. `driver_stac_sheets` takes the
+newest: a COPC file since 2024, read in part, or a zipped LAS file before, downloaded whole. The survey tells
+ground, vegetation, buildings, water and bridges apart; since 2024 walls are class 26, mapped to building.
+The outlines of buildings are two files inside an archive of 3.6 GB. The engine reads the directory at the end of the archive, then
+downloads the one file that covers the scene (about 400 MB, kept in the store), and keeps the shapes of the 5 km around for the next scenes.
+
+There are no open infrared photos, so `driver_greenness` makes a picture whose vegetation index is the greenness of the
+colour photo, averaged over 1 m. Lakes and rivers are green as well, but bluish: what blue has over red counts against a place.
+Measured on 1 m cells whose laser points are nearly all of one class, in the twelve places: 2% of the roofs, 3% of the water and 99% of green
+lawns count as green. Trees are the weak side: about a third do, because many photos are taken before the leaves are out or show forests in the shade. That
+matters little, since the engine tells tall trees from the scatter of their points.
+
+**Checked in Switzerland** (2026-12-30): Bern, Zurich, Geneva, Basel, Lucerne, St. Gallen, Lugano, Zermatt, Vaduz, a farm in the
+Emmental, a wood in the Jura and a field where the two outline files meet. A scene takes 4 to 12 s, the first one
+in each half of the country some 10 s more for the outlines.
+
+**Known limits in Switzerland**
+
+- Low bushes and hedges without leaves on the photo are not marked as vegetation.
+- Artificial lawns are green, and marked as grass.
+- The outlines are of one edition of the map (February 2026), named in the descriptor: move it when a newer one is out.
+- Heights are those of the national levelling network (LN02).
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

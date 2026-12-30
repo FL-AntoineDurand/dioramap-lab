@@ -49,34 +49,50 @@ static bool entry_ends_with(const uint8_t* e, size_t room, const char* suffix) {
     return true;
 }
 
-char* zip_read_file(const uint8_t* zip, size_t len, const char* suffix, size_t max_len,
-                    size_t* out_len) {
-    enum { END_LEN = 22, ENTRY_LEN = 46, LOCAL_LEN = 30, MAX_COMMENT = 65535 };
-    enum { STORED = 0, DEFLATED = 8 };
+size_t zip_directory(const uint8_t* zip, size_t len, uint32_t* at, uint32_t* size) {
+    enum { END_LEN = 22, MAX_COMMENT = 65535 };
     if (!zip || len < END_LEN)
-        return NULL;
-    // The sizes in front of the data may be blank; the directory has them. It
-    // is found from the end-of-archive record, which a comment can follow.
+        return 0;
     size_t end = len - END_LEN;
     const size_t stop = end > MAX_COMMENT ? end - MAX_COMMENT : 0;
     while (le32(zip + end) != 0x06054b50) {
         if (end == stop)
-            return NULL;
+            return 0;
         end--;
     }
-    size_t entry = le32(zip + end + 16);
+    *size = le32(zip + end + 12);
+    *at = le32(zip + end + 16);
+    return end;
+}
+
+bool zip_find_entry(const uint8_t* dir, size_t len, const char* suffix, zip_entry_t* out) {
+    enum { ENTRY_LEN = 46 };
+    size_t entry = 0;
     for (;;) {
-        if (entry > len || len - entry < ENTRY_LEN || le32(zip + entry) != 0x02014b50)
-            return NULL;
-        if (entry_ends_with(zip + entry, len - entry, suffix))
+        if (entry > len || len - entry < ENTRY_LEN || le32(dir + entry) != 0x02014b50)
+            return false;
+        if (entry_ends_with(dir + entry, len - entry, suffix))
             break;
-        entry += ENTRY_LEN + le16(zip + entry + 28) + le16(zip + entry + 30) +
-                 le16(zip + entry + 32); // name, extra field, comment
+        entry += ENTRY_LEN + le16(dir + entry + 28) + le16(dir + entry + 30) +
+                 le16(dir + entry + 32); // name, extra field, comment
     }
-    const uint32_t method = le16(zip + entry + 10);
-    const size_t packed = le32(zip + entry + 20);
-    const size_t size = le32(zip + entry + 24);
-    const size_t local = le32(zip + entry + 42);
+    *out = (zip_entry_t){.method = le16(dir + entry + 10),
+                         .packed = le32(dir + entry + 20),
+                         .size = le32(dir + entry + 24),
+                         .local = le32(dir + entry + 42)};
+    return true;
+}
+
+char* zip_read_file(const uint8_t* zip, size_t len, const char* suffix, size_t max_len,
+                    size_t* out_len) {
+    enum { LOCAL_LEN = 30 };
+    // The sizes in front of the data may be blank; the directory has them.
+    uint32_t dir = 0, dir_len = 0;
+    zip_entry_t e;
+    if (zip_directory(zip, len, &dir, &dir_len) == 0 || dir > len ||
+        !zip_find_entry(zip + dir, len - dir, suffix, &e))
+        return NULL;
+    const size_t packed = e.packed, size = e.size, local = e.local;
     if (local > len || len - local < LOCAL_LEN || le32(zip + local) != 0x04034b50)
         return NULL;
     const size_t data = local + LOCAL_LEN + le16(zip + local + 26) + le16(zip + local + 28);
@@ -87,10 +103,10 @@ char* zip_read_file(const uint8_t* zip, size_t len, const char* suffix, size_t m
     if (!out)
         return NULL;
     bool ok = false;
-    if (method == STORED && packed == size) {
+    if (e.method == ZIP_STORED && packed == size) {
         memcpy(out, zip + data, size);
         ok = true;
-    } else if (method == DEFLATED) {
+    } else if (e.method == ZIP_DEFLATED) {
         z_stream z = {.next_in = (z_const Bytef*)(uintptr_t)(zip + data),
                       .avail_in = (uInt)packed,
                       .next_out = (Bytef*)out,
