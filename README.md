@@ -5,10 +5,10 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 <p align="center">
-  <a href="docs/gallery/README.md"><img src="docs/gallery/img/fr-chambord.jpg" width="820"
-     alt="3D scene of the Château de Chambord built from IGN LiDAR HD: towers, roofs, trees and gardens"></a><br>
-  <sub>Chambord, built from open data only: IGN LiDAR HD, BD ORTHO and the cadastre, drawn by the embeddable viewer.
-  <a href="docs/assets/scene-3d.mp4">Video, with the sun moving</a>. <a href="docs/gallery/README.md">Gallery: 39 places in 6 countries</a>.</sub>
+  <a href="docs/gallery/README.md"><img src="docs/gallery/img/fr-mont-saint-michel.jpg" width="820"
+     alt="3D scene of Mont Saint-Michel built from IGN LiDAR HD: the abbey, the village below and the sands around"></a><br>
+  <sub>Mont Saint-Michel, built from open data only: IGN LiDAR HD, BD ORTHO and the cadastre, drawn by the embeddable viewer.
+  <a href="docs/assets/scene-3d.mp4">Video of Chambord, with the sun moving</a>. <a href="docs/gallery/README.md">Gallery by country</a>.</sub>
 </p>
 
 **Dioramap Lab** is a C engine and browser lab that turns **open aerial LiDAR point clouds** into:

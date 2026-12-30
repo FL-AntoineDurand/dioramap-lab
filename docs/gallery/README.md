@@ -2,14 +2,14 @@
 
 # Gallery
 
-50 places, each built from open data with `viewer-full` and drawn by the viewer as it comes, without
+51 places, each built from open data with `viewer-full` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings, trees and ground are laser points coloured by the aerial photo. The area around the scene is the
 photo laid over a coarse terrain.
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="france.md"><img src="img/fr-chambord.jpg" alt="France: Château de Chambord"></a><br><sub><b><a href="france.md">France</a></b> (6 places)<br>Château de Chambord</sub></td>
+<td width="50%" valign="top"><a href="france.md"><img src="img/fr-mont-saint-michel.jpg" alt="France: Mont Saint-Michel"></a><br><sub><b><a href="france.md">France</a></b> (7 places)<br>Mont Saint-Michel</sub></td>
 <td width="50%" valign="top"><a href="netherlands.md"><img src="img/nl-delft.jpg" alt="The Netherlands: Delft, the market square and the New Church"></a><br><sub><b><a href="netherlands.md">The Netherlands</a></b> (4 places)<br>Delft, the market square and the New Church</sub></td>
 </tr>
 <tr>
