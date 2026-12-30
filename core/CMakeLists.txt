@@ -689,7 +689,7 @@ add_library(dioramap_steps_building_models STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/building-model-format.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/missing-outlines.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/model-buildings.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/flag-modelled-points.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/buildings/modelled-points.c
 )
 target_link_libraries(dioramap_steps_building_models PUBLIC
     dioramap_steps_buildings dioramap_steps_v7 dioramap_providers dioramap_coords dioramap_runner jansson m)

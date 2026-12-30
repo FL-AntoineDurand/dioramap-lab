@@ -33,6 +33,8 @@ typedef struct runner_callbacks {
     // `final = true`; `hash` is non-NULL only on that final chunk and
     // points to the artifact's content hash. The `bytes`/`len` view is
     // valid only for the duration of the callback.
+    // Also fires per `step_send_preview` call: then no chunk is final, and the
+    // artifact comes with on_artifact_ready.
     void (*on_stream_chunk)(void* ctx, const char* run_id, const char* artifact_name,
                             uint32_t seq, bool final, const void* bytes, size_t len,
                             const hash_t* hash);

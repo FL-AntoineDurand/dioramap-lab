@@ -184,6 +184,22 @@ int step_write_output_owned(step_context_t* ctx, const char* name, uint8_t* byte
 int step_write_output_stream(step_context_t* ctx, const char* name, const void* bytes, size_t len,
                              bool final);
 
+// Show a client a piece of an output before the output is ready. The bytes go to
+// the runner's on_stream_chunk callback with final=false and are not kept: the
+// step still writes the whole artifact with one of the helpers above, and it can
+// do so in an order that does not depend on which piece was ready first. What a
+// piece looks like is up to the artifact. A cached result has no previews.
+//
+// `name` is a declared write that is not streaming and not written yet. One
+// thread at a time per context. A step works the same when nobody listens.
+/*@ requires \valid(ctx);
+    requires valid_read_string(name);
+    requires len == 0 || \valid_read(((char*)bytes) + (0 .. len - 1));
+    assigns indirect:*ctx;
+    ensures \result == 0 || \result == -1;
+*/
+int step_send_preview(step_context_t* ctx, const char* name, const void* bytes, size_t len);
+
 // Report WHY the step is failing (docs/ERRORS.md). Always returns -1 so a
 // step can write `return step_fail(ctx, V3_ERR_NO_DATA, "...", ...);`.
 // The message is free text shown to end users and developers — say what

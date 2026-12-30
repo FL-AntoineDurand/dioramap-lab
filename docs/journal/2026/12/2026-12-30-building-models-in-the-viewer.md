@@ -42,4 +42,11 @@ Keeping every in-between artifact, the way `v7-from-address` does, took 8.2 GB f
 
 ## Still wrong
 
-Large blocks stay points, chimneys vanish, and nothing shows before the last building is ready.
+Large blocks stay points, and chimneys vanish.
+
+## Buildings one by one
+
+Nothing showed before the last building was ready. Now each one is sent when it is done, together with the points it
+replaces. Rejected: the engine's streaming writes, which store the pieces in the order they were ready, so that the same scene would give
+other bytes each time; and letting the viewer work out which points to hide, which would need the test for points on a model twice, in C and in JavaScript.
+First model in Delft: after 52 s of 143, where all came at the end before.

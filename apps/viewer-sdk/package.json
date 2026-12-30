@@ -9,7 +9,8 @@
     "dev": "vite --port 5183 --host 0.0.0.0",
     "build": "vite build",
     "check:bundle-size": "node scripts/check-bundle-size.js",
-    "check": "npm run build && npm run check:bundle-size"
+    "test": "node test/previews.test.js",
+    "check": "npm test && npm run build && npm run check:bundle-size"
   },
   "devDependencies": {
     "vite": "^6.4.6"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// model-buildings and flag-modelled-points on a made-up village, and
+// model-buildings on a made-up village, and
 // step_run_nested through them. Only the acquisition and the roof chain are
 // replaced: the first by a village of boxes, the second by a step that puts a
 // box on a building. Cutting out the buildings is the real extract-buildings.
@@ -200,7 +200,16 @@ static step_def_t g_box = {.name = "fake-box", .version = 1, .reads = box_reads,
 
 // ── Running a scene ───────────────────────────────────────────────
 
-typedef struct scene { bool ok; hash_t models, flags, positions; } scene_t;
+typedef struct scene {
+    bool ok;
+    hash_t models, flags, positions;
+    _Alignas(8) uint8_t preview[16384]; // records sent before the end, back to back
+    size_t preview_len;
+    size_t n_preview;
+    uint32_t preview_seq, ids[20000];
+    size_t n_ids;             // points sent before the end
+    bool in_order;            // the points of a building come before its record
+} scene_t;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void on_artifact(void* ctx, const char* run, const char* name, const hash_t* h) {
@@ -211,6 +220,25 @@ static void on_artifact(void* ctx, const char* run, const char* name, const hash
     if (!strcmp(name, "modelled-flags")) s->flags = *h;
     if (!strcmp(name, "lidar-positions")) s->positions = *h;
     pthread_mutex_unlock(&g_lock);
+}
+
+static void on_chunk(void* ctx, const char* run, const char* name, uint32_t seq, bool final, const void* bytes,
+                     size_t len, const hash_t* hash) {
+    (void)run;
+    scene_t* s = ctx;
+    CHECK(!final && !hash);
+    if (!strcmp(name, "modelled-flags")) {
+        CHECK(seq == s->preview_seq++);
+        if (s->n_ids + len / 4 <= 20000) memcpy(s->ids + s->n_ids, bytes, len);
+        s->n_ids += len / 4;
+    } else {
+        CHECK(!strcmp(name, "building-models") && seq == s->n_preview);
+        if (seq + 1 != s->preview_seq) s->in_order = false;
+        CHECK(s->preview_len + len <= sizeof(s->preview));
+        if (s->preview_len + len <= sizeof(s->preview)) memcpy(s->preview + s->preview_len, bytes, len);
+        s->preview_len += len;
+        s->n_preview++;
+    }
 }
 
 typedef struct world { char root[64]; store_t* store; intent_map_t* im; runner_t* runner; } world_t;
@@ -252,10 +280,9 @@ static scene_t run_scene(world_t* w, double x, double y, double r, const char* m
     CHECK(pipeline_add_step(p, "fake-location", NULL) == 0);
     CHECK(pipeline_add_step(p, "fake-village", NULL) == 0);
     CHECK(pipeline_add_step(p, "model-buildings", params) == 0);
-    CHECK(pipeline_add_step(p, "flag-modelled-points", NULL) == 0);
     const char* want[] = {"building-models", "modelled-flags", "lidar-positions"};
-    scene_t s = {0};
-    const runner_callbacks_t cb = {.ctx = &s, .on_artifact_ready = on_artifact};
+    scene_t s = {.in_order = true};
+    const runner_callbacks_t cb = {.ctx = &s, .on_artifact_ready = on_artifact, .on_stream_chunk = on_chunk};
     s.ok = runner_run(w->runner, p, input, strlen(input), want, 3, &cb) == 0;
     pipeline_free(p);
     return s;
@@ -348,6 +375,68 @@ static void test_flags(void) {
     CHECK(flagged > 500);
     store_release(w.store, &f);
     store_release(w.store, &p);
+    close_world(&w);
+}
+
+// Each building is sent when it is ready, and what is sent agrees with the end.
+static void test_previews(void) {
+    world_t w = open_world();
+    scene_t s = run_scene(&w, 140, 150, 60, "fake-box");
+    CHECK(s.ok && s.in_order);
+    CHECK(s.n_preview == 4); // PLAIN, NO_OUTLINE, NEIGHBOUR, LEFT_ONLY; the others have no model
+    size_t cursor = 0, last = 0, n = 0;
+    const uint8_t* rec;
+    while (bm_next(s.preview, s.preview_len, &cursor, &rec) == 1) {
+        for (int k = 0; k < N_HOUSES; k++) {
+            const double* o = ((const bm_header_t*)(const void*)rec)->origin;
+            if (hypot(o[0] - X0 - HOUSES[k].x, o[1] - Y0 - HOUSES[k].y) >= 1.0) continue;
+            const uint8_t* end = find(&w, &s, k, NULL);
+            CHECK(end && memcmp(rec, end, cursor - last) == 0);
+            n++;
+        }
+        last = cursor;
+    }
+    CHECK(n == s.n_preview);
+    store_handle_t f;
+    CHECK(store_lookup(w.store, &s.flags, &f) == 0);
+    size_t missing = 0, flagged = 0, sent = 0;
+    uint8_t* seen = calloc(f.len + 1, 1); // a point can be on two models
+    for (size_t i = 0; i < f.len; i++) flagged += f.bytes[i];
+    for (size_t i = 0; i < s.n_ids; i++) {
+        if (s.ids[i] >= f.len || !f.bytes[s.ids[i]]) { missing++; continue; }
+        sent += !seen[s.ids[i]];
+        seen[s.ids[i]] = 1;
+    }
+    free(seen);
+    CHECK(missing == 0);
+    // At the end the chimney of 1 m2 goes too.
+    CHECK(s.n_ids < 20000 && sent > 500 && sent < flagged && flagged - sent < 10);
+    store_release(w.store, &f);
+
+    // Another scene: the buildings are known, and still sent one by one.
+    scene_t b = run_scene(&w, 141, 150, 60, "fake-box");
+    CHECK(b.ok && b.n_preview == 4);
+    // The same scene: the whole result at once.
+    scene_t c = run_scene(&w, 140, 150, 60, "fake-box");
+    CHECK(c.ok && c.n_preview == 0 && hash_eq(&c.models, &s.models));
+    close_world(&w);
+}
+
+static void test_nearest_first(void) {
+    world_t w = open_world();
+    scene_t s = run_scene(&w, 140, 150, 60, "fake-box");
+    store_handle_t h;
+    CHECK(store_lookup(w.store, &s.models, &h) == 0);
+    size_t cursor = 0;
+    const uint8_t* rec;
+    double before = 0;
+    while (bm_next(h.bytes, h.len, &cursor, &rec) == 1) {
+        const double* o = ((const bm_header_t*)(const void*)rec)->origin;
+        const double d = hypot(o[0] - X0 - 140, o[1] - Y0 - 150);
+        CHECK(d >= before - 1.0); // the origin is not quite the middle of the outline
+        before = d;
+    }
+    store_release(w.store, &h);
     close_world(&w);
 }
 
@@ -459,6 +548,8 @@ int main(void) {
     test_missing_outlines();
     test_scene_and_overlap();
     test_flags();
+    test_previews();
+    test_nearest_first();
     test_reruns();
     test_private_run_leaves_nothing();
     printf("%d checks, %d failed\n", g_checks, g_failed);

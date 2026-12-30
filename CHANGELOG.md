@@ -5,11 +5,12 @@
 - **The processor is ready to schedule GPU steps**: a step marked as GPU runs alone on the card, on a thread
   of its own, and its results are kept apart from those of a CPU build in the cache. No step uses the
   GPU yet, and existing caches stay valid. CI checks that the CUDA build compiles (`-DDIORAMAP_CUDA=ON`, RTX 30 series and later).
-- **Buildings as textured models** (new pipeline `viewer-buildings`, new steps `model-buildings` and
-  `flag-modelled-points`): the scene of `viewer-full` plus a closed model of each building, which the viewer
+- **Buildings as textured models** (new pipeline `viewer-buildings`, new step `model-buildings`): the
+  scene of `viewer-full` plus a closed model of each building, which the viewer
   draws with the aerial photo in place of the laser points (`buildings: true`, off by default). Each building is
   cached by its own laser points, so scenes that overlap share the work, with or without a cadastre.
-  A step can run other steps of its own (`step_run_nested`). See `docs/plan/PLAN-BUILDING-MODELS.md`.
+  Each building is sent when it is ready, nearest to the middle first. A step can run other steps of its own
+  (`step_run_nested`) and show pieces of its output early (`step_send_preview`). See `docs/plan/PLAN-BUILDING-MODELS.md`.
 - **The same building always gets the same model** (`v7-boundary-regularize` v21): its random moves
   no longer depend on what else the processor computes. A building computed alone stays the same to the byte.
 - **Wings are no longer pinched where they meet the main roof** (`v7-close-shape` v8): a guessed wall

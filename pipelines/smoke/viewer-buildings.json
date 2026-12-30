@@ -81,7 +81,6 @@
         {"step": "v7-wall-detect", "params": {"overhangCapM": 1.5, "defaultOverhangM": 0.3, "mergeAngleDeg": 10.0, "wallTiltMinDeg": 72.0}},
         {"step": "v7-close-shape"}
       ]}
-    } },
-    { "step": "flag-modelled-points" }
+    } }
   ]
 }

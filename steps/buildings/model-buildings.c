@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // model-buildings
-// Reads:  canonical-location
+// Reads:  canonical-location, lidar-positions, lidar-classifications
 // Params: { "cell_m":     100  side of the squares that buildings are cut out in,
 //           "margin_m":   50   data read around a square, so that its buildings are whole,
 //           "max_points": 40000  a building with more laser points gets no model,
 //           "min_explained": 0.6  nor does one whose model misses more points than this,
 //           "threads":    4,
 //           "cell", "split", "model": three pipelines, see below }
-// Writes: building-models (building-model-format.h)
+// Writes: building-models — the records of building-model-format.h, nearest to the
+//             middle of the scene first
+//         modelled-flags — U8 per laser point, 1 = a model stands in for it
+//             (modelled-points.c)
+//
+// Buildings take minutes on a first visit, so each model is also sent as a preview
+// when it is ready: on modelled-flags the U32 ids of the points it replaces, then on
+// building-models its record. The artifacts at the end replace the previews.
 //
 // Models the buildings of a scene so that another scene that shows the same
 // building finds it in the cache (docs/plan/PLAN-BUILDING-MODELS.md).
@@ -42,6 +49,7 @@
 #include "building-model-format.h"
 #include "building-models-steps.h"
 #include "missing-outlines.h"
+#include "modelled-points.h"
 #include "provider.h"
 #include "v3/artifact.h"
 #include "v3/blob.h"
@@ -698,7 +706,14 @@ typedef struct place { // one square, then its buildings in the scene
     size_t  n_units;
 } place_t;
 
-typedef struct building { size_t cell, unit; uint8_t* record; size_t len; } building_t;
+typedef struct building {
+    size_t cell, unit;
+    double from_middle; // of the scene, m
+    uint8_t* record;
+    size_t len;
+    uint32_t* points;   // the laser points of the scene that the model stands for
+    size_t n_points;
+} building_t;
 
 typedef struct crew {
     const job_t* job;
@@ -711,6 +726,9 @@ typedef struct crew {
     char message[V3_ERROR_MSG_MAX];
     place_t* cells;
     building_t* buildings;
+    const double* xyz;     // laser points of the scene
+    const uint8_t* cls;
+    size_t n_points;
 } crew_t;
 
 static void* crew_member(void* arg) {
@@ -763,8 +781,7 @@ static int read_cell(place_t* p) {
 
 static int work_cell(crew_t* c, size_t i) { return read_cell(&c->cells[i]); }
 
-static int work_building(crew_t* c, size_t i) {
-    building_t* b = &c->buildings[i];
+static int make_record(crew_t* c, building_t* b) {
     const job_t* job = c->job;
     unit_t u = c->cells[b->cell].units[b->unit];
     if (u.n_points > job->max_points) return empty_record(&u, BM_TOO_LARGE, 0.0f, &b->record, &b->len);
@@ -794,6 +811,26 @@ static int work_building(crew_t* c, size_t i) {
     return 0;
 }
 
+static int work_building(crew_t* c, size_t i) {
+    building_t* b = &c->buildings[i];
+    if (make_record(c, b) != 0 ||
+        modelled_points_of(b->record, c->xyz, c->cls, c->n_points, &b->points, &b->n_points) != 0) return -1;
+    if (((const bm_header_t*)(const void*)b->record)->status != BM_OK) return 0;
+    // For who is watching: the building at once, and which points it replaces.
+    pthread_mutex_lock(&c->lock);
+    int rc = step_send_preview(c->job->ctx, "modelled-flags", b->points, b->n_points * sizeof(uint32_t));
+    if (rc == 0) rc = step_send_preview(c->job->ctx, "building-models", b->record, b->len);
+    pthread_mutex_unlock(&c->lock);
+    return rc;
+}
+
+static int nearest_first(const void* a, const void* b) {
+    const building_t *p = (const building_t*)a, *q = (const building_t*)b;
+    if (p->from_middle != q->from_middle) return p->from_middle < q->from_middle ? -1 : 1;
+    if (p->cell != q->cell) return p->cell < q->cell ? -1 : 1;
+    return (p->unit > q->unit) - (p->unit < q->unit);
+}
+
 static pipeline_t* load_pipeline(step_context_t* ctx, json_t* params, const char* key) {
     char* text = json_dumps(json_object_get(params, key), JSON_COMPACT | JSON_SORT_KEYS);
     char err[256] = "missing";
@@ -812,8 +849,12 @@ static double number(json_t* params, const char* key, double lo, double hi, doub
 static int exec_fn(step_context_t* ctx) {
     provider_location_t loc;
     if (provider_read_location(ctx, &loc) != 0) return -1;
-    size_t scene_len = 0;
+    size_t scene_len = 0, xyz_len = 0, n_points = 0;
     const char* scene = (const char*)step_read(ctx, "canonical-location", &scene_len);
+    const double* xyz = (const double*)step_read(ctx, "lidar-positions", &xyz_len);
+    const uint8_t* cls = (const uint8_t*)step_read(ctx, "lidar-classifications", &n_points);
+    if (xyz_len != n_points * 3 * sizeof(double))
+        return step_fail(ctx, V3_ERR_INTERNAL, "%zu points but %zu classes", xyz_len / (3 * sizeof(double)), n_points);
     const char* text = step_get_params(ctx);
     json_t* params = text ? json_loads(text, 0, NULL) : NULL;
     job_t job = {.ctx = ctx, .store = step_runner_store(ctx), .im = step_runner_intent_map(ctx),
@@ -822,7 +863,8 @@ static int exec_fn(step_context_t* ctx) {
                  .max_points = (uint32_t)number(params, "max_points", 0, 1e8, 40000),
                  .threads = (int)number(params, "threads", 1, MAX_THREADS, 4), .epsg = loc.provider->epsg};
     int rc = -1;
-    crew_t crew = {.job = &job};
+    crew_t crew = {.job = &job, .xyz = xyz, .cls = cls, .n_points = n_points};
+    uint8_t* flags = NULL;
     size_t n_cells = 0, n_buildings = 0;
     blob_t out = {0};
     if (pthread_mutex_init(&crew.lock, NULL) != 0) { json_decref(params); return -1; }
@@ -854,9 +896,10 @@ static int exec_fn(step_context_t* ctx) {
     for (size_t i = 0; i < n_cells; i++)
         for (size_t k = 0; k < crew.cells[i].n_units; k++) {
             const double* m = crew.cells[i].units[k].middle;
-            if (hypot(m[0] - loc.center[0], m[1] - loc.center[1]) <= r)
-                crew.buildings[n_buildings++] = (building_t){.cell = i, .unit = k};
+            const double d = hypot(m[0] - loc.center[0], m[1] - loc.center[1]);
+            if (d <= r) crew.buildings[n_buildings++] = (building_t){.cell = i, .unit = k, .from_middle = d};
         }
+    qsort(crew.buildings, n_buildings, sizeof(building_t), nearest_first);
     if (run_crew(&crew, n_buildings, work_building) != 0) goto done;
 
     size_t total = 0;
@@ -866,10 +909,20 @@ static int exec_fn(step_context_t* ctx) {
         memcpy(out.bytes + out.len, crew.buildings[i].record, crew.buildings[i].len);
         out.len += crew.buildings[i].len;
     }
+    flags = (uint8_t*)calloc(n_points + 1, 1);
+    if (!flags) goto done;
+    for (size_t i = 0; i < n_buildings; i++)
+        for (size_t k = 0; k < crew.buildings[i].n_points; k++) flags[crew.buildings[i].points[k]] = 1;
+    if (modelled_points_flag_small(xyz, cls, n_points, flags) != 0) goto done;
     rc = step_write_output(ctx, "building-models", out.bytes, out.len);
+    if (rc == 0) rc = step_write_output(ctx, "modelled-flags", flags, n_points);
 done:
+    free(flags);
     blob_free(&out);
-    for (size_t i = 0; i < n_buildings; i++) free(crew.buildings[i].record);
+    for (size_t i = 0; i < n_buildings; i++) {
+        free(crew.buildings[i].record);
+        free(crew.buildings[i].points);
+    }
     for (size_t i = 0; i < n_cells; i++) free(crew.cells[i].units);
     free(crew.buildings);
     free(crew.cells);
@@ -882,18 +935,20 @@ done:
     return rc;
 }
 
-static const step_read_t reads_arr[] = {{.name = "canonical-location"}};
+static const step_read_t reads_arr[] = {
+    {.name = "canonical-location"}, {.name = "lidar-positions"}, {.name = "lidar-classifications"}};
 static const step_write_t writes_arr[] = {
     {.name = "building-models", .kind = AK_POLYGONS_3D, .visibility = STEP_VIS_PUBLIC},
+    {.name = "modelled-flags", .kind = AK_POINT_COLUMN, .visibility = STEP_VIS_PUBLIC},
 };
 
 const step_def_t model_buildings_def = {
     .name = "model-buildings",
     .version = 1,
     .reads = reads_arr,
-    .n_reads = 1,
+    .n_reads = 3,
     .writes = writes_arr,
-    .n_writes = 1,
+    .n_writes = 2,
     .compute_location = STEP_CL_CPU,
     .streaming = false,
     .exec = exec_fn,

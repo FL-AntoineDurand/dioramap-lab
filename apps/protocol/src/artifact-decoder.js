@@ -110,6 +110,16 @@ export function decodeArtifact(kind, name, buffer) {
   }
 }
 
+/**
+ * One piece of an artifact that a step sends before the artifact is ready
+ * (step_send_preview in the engine): a STREAM_CHUNK that is never final.
+ */
+export function decodePreview(kind, name, bytes) {
+  // Not a flag per point as in the artifact, but the points that get one.
+  if (name === 'modelled-flags') return { kind, ids: new Uint32Array(bytes) };
+  return decodeArtifact(kind, name, bytes);
+}
+
 // Roof-graph TLV — name-routed; the consumer (lab-ui renderer) calls
 // pickRoofGraph(decoded) which knows how to decode .bytes or .items[idx]
 // via its statically-imported decodeRoofGraph. We deliberately keep this

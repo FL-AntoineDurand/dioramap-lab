@@ -769,6 +769,7 @@ Binary WS frames carry artifact bytes; text WS frames carry JSON control message
 
 **Not yet emitted (documented for future land):**
 
+- `STREAM_CHUNK` with `final: false` only — previews (`step_send_preview`): pieces of an artifact that takes long, in a form that is up to the artifact. No chunk is final; the `ARTIFACT_HEADER` replaces them. First user: `model-buildings`, one building at a time.
 - `STREAM_CHUNK` — ✅ landed in B9 (runner `step_write_output_stream` + in-process accumulator + WS plumbing). First consumer: `laz-extract-disc` streams `lidar-positions` in 20k-point chunks. See PLAN-RUNNER T14 and PLAN-VIEWER-PORT §7.
 - `PROGRESS` (in-step percentage updates) — reserved for long-running algorithmic steps; lands alongside the first step that actually wants it.
 - `SUBSCRIBE_DENIED` — not used: a public-only connection asking for a debug artifact gets `ERROR FORBIDDEN_ARTIFACT` (§8.4).

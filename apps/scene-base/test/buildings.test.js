@@ -4,9 +4,9 @@
 
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { decodeArtifact } from '../../protocol/src/artifact-decoder.js';
+import { decodeArtifact, decodePreview } from '../../protocol/src/artifact-decoder.js';
 import { registerPointMesh, setReplacedPoints } from '../src/scene/replaced-points.js';
-import { buildGeometry, lightenGain } from '../src/viz/buildings.viz.js';
+import { buildGeometry, flagsOf, lightenGain } from '../src/viz/buildings.viz.js';
 
 // One record of building-model-format.h.
 function record({ status = 0, corners = [], rings = [], origin = [0, 0, 0] }) {
@@ -72,6 +72,12 @@ new DataView(broken.buffer).setUint32(4, 2, true);
 assert.throws(() => decodeArtifact(4, 'building-models', broken.buffer), /version 2/);
 assert.equal(decodeArtifact(10, 'modelled-flags', new Uint8Array([0, 1, 1]).buffer).n_items, 3);
 
+// Pieces sent before the end: records as they are, and ids instead of flags
+assert.equal(decodePreview(4, 'building-models', house.slice().buffer).models[0].status, 'ok');
+const pieces = [[5, 1], [], [1, 2]].map((ids) => decodePreview(10, 'modelled-flags', new Uint32Array(ids).buffer).ids);
+assert.deepEqual([...flagsOf(pieces)], [0, 1, 1, 0, 0, 1]);
+assert.equal(flagsOf([]).length, 0);
+
 // Geometry: areas, side that faces out, place in the photo
 const g = buildGeometry(decoded.models, { x: 990, y: 1990, z: 40 }, [900, 1900, 1100, 2100], [1, -2]);
 const [roofArea, up] = area(g, g.groups[0]);
@@ -113,6 +119,8 @@ for (const meshFirst of [true, false]) {
   assert.deepEqual(shown(), points);
   setReplacedPoints(viewer, flags);
   assert.deepEqual(shown(), [2, 4, 7]);
+  setReplacedPoints(viewer, new Uint8Array([0, 1, 1])); // shorter than the points: the rest stays
+  assert.deepEqual(shown(), [4, 5, 7]);
   setReplacedPoints(viewer, new Uint8Array(8).fill(1));
   assert.equal(mesh.count, 0);
   forget();

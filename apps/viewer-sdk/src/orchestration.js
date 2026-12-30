@@ -13,6 +13,12 @@
 //     chunks; the trailing dual-delivery ARTIFACT_HEADER is suppressed
 //     (the composer already consumed all bytes via chunks).
 //
+//   - For composers with `meta.previews` and preview(): these artifacts take
+//     minutes, and the processor sends pieces of them on the way (chunks that
+//     are never final). The pieces so far go to composer.preview(ctx, decoded,
+//     pieces) at most every PREVIEW_MS, once the other requirements are there.
+//     The whole artifacts then go to render() with the same ctx.
+//
 // Single-pass: this keeps each composer alive until `dispose()`. Re-runs
 // of the same SDK session would need explicit reset (V8 polish).
 //
@@ -31,8 +37,10 @@
 // on the blue preview cloud — composers like discs/canopy never saw
 // `lidar-positions` in `_decoded` and never fired their render.
 
-import { decodeArtifact } from '@dioramap/protocol';
+import { decodeArtifact, decodePreview } from '@dioramap/protocol';
 import { BaseRenderContext } from '@dioramap/scene-base';
+
+const PREVIEW_MS = 500; // each one sorts and uploads all points of the scene
 
 export class Orchestration {
   /**
@@ -57,6 +65,8 @@ export class Orchestration {
         rendered: false,       // one-shot composer fired
         streaming: false,      // begin/append/finalize triplet active
         finalised: false,      // streaming sequence completed
+        pieces: null,          // artifact → decoded pieces, see meta.previews
+        timer: null,           // next preview()
       });
     }
   }
@@ -96,6 +106,7 @@ export class Orchestration {
     const { artifact, seq, final, n_items_total } = header;
     const kind = this._kindByName.get(artifact);
     if (kind == null) return;
+    if (this._keepPiece(kind, artifact, seq, bytes)) return;
 
     // Find the streaming composer (if any) that requires this artifact.
     const target = this._findStreamingComposerFor(artifact);
@@ -139,6 +150,7 @@ export class Orchestration {
 
   dispose() {
     for (const st of this._composerState.values()) {
+      clearTimeout(st.timer);
       try { st.ctx?.dispose?.(); } catch { /* best-effort */ }
     }
     this._composerState.clear();
@@ -147,13 +159,44 @@ export class Orchestration {
 
   // ─── Internals ──────────────────────────────────────────────────────
 
+  _keepPiece(kind, artifact, seq, bytes) {
+    const c = this.composers.find((x) => x.mod.meta?.previews?.includes(artifact));
+    if (!c) return false;
+    const st = this._composerState.get(c.id);
+    if (st.rendered) return true;
+    let piece;
+    try { piece = decodePreview(kind, artifact, bytes); }
+    catch (err) { console.warn('[viewer-sdk] preview decode failed for', artifact, err); return true; }
+    st.pieces ??= {};
+    if (seq === 0) st.pieces[artifact] = []; // a new run after a failed one
+    (st.pieces[artifact] ??= []).push(piece);
+    st.timer ??= setTimeout(() => this._preview(c, st), PREVIEW_MS);
+    return true;
+  }
+
+  _preview(c, st) {
+    st.timer = null;
+    if (st.rendered) return;
+    const reqs = c.mod.meta.requires.filter((r) => !c.mod.meta.previews.includes(r));
+    // Not yet: what is missing arrives through _maybeRenderReadyComposers.
+    if (!reqs.every((r) => this._decoded.has(r))) return;
+    st.ctx ??= this._buildCtx(c);
+    Promise.resolve()
+      .then(() => c.mod.preview(st.ctx, this._gather(reqs), st.pieces))
+      .catch((err) => console.warn('[viewer-sdk] preview', c.id, err));
+  }
+
   _maybeRenderReadyComposers() {
     for (const c of this.composers) {
       const st = this._composerState.get(c.id);
       if (st.rendered || st.streaming) continue;
       const reqs = c.mod.meta?.requires ?? [];
       const ready = reqs.every((r) => this._decoded.has(r));
-      if (!ready) continue;
+      if (!ready) {
+        if (st.pieces) st.timer ??= setTimeout(() => this._preview(c, st), PREVIEW_MS);
+        continue;
+      }
+      clearTimeout(st.timer);
       // If the composer also has a streaming triplet AND its key artifact is
       // in flight (chunked), let the streaming path handle it. We detect
       // "key artifact" as the first entry in `requires` by convention.
@@ -165,7 +208,7 @@ export class Orchestration {
         // gates it.
       }
       const decodedView = this._gather(reqs);
-      const ctx = this._buildCtx(c);
+      const ctx = st.ctx ?? this._buildCtx(c);
       try { c.mod.render(ctx, decodedView); }
       catch (err) { console.warn('[viewer-sdk] render', c.id, err); continue; }
       st.ctx = ctx;

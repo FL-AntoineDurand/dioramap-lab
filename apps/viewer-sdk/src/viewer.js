@@ -58,7 +58,7 @@ const PIPELINE = 'viewer-full';
 const BUILDINGS_PIPELINE = 'viewer-buildings';
 const BUILDINGS_ARTIFACTS = ['building-models', 'modelled-flags', 'ortho-rgb-jpeg', 'coreg-offset'];
 // A first visit models each building, long after the rest of the scene is there.
-const BUILDINGS_STEPS = new Set(['model-buildings', 'flag-modelled-points']);
+const BUILDINGS_STEPS = new Set(['model-buildings']);
 
 // PLAN-VIEWER-SDK-PORT §5.4 — frozen subscription set.
 //
