@@ -40,6 +40,15 @@ MATCH = 0.2         # overlap in plan (shared / joint area) from which a box is 
 BLUR = 0.08, 0.10    # flight strips do not match exactly, and a pulse is 20 to 50 cm wide on the roof. Small objects suffer
 
 
+def with_trees(house, seed):
+    """One to three trees that hang over the edge of the roof."""
+    rng = np.random.default_rng(seed)
+    for _ in range(int(rng.integers(1, 4))):
+        edge = house.outline.exterior.interpolate(rng.random(), normalized=True)
+        r = rng.uniform(1.2, 2.5)
+        house.things.append(Tree((edge.x, edge.y, rng.uniform(5, 9)), (r, r, rng.uniform(1.2, 2.5)), VEGETATION))
+
+
 # ── houses ───────────────────────────────────────────────────────────────────
 
 def with_things(house, rng):

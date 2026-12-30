@@ -64,8 +64,17 @@ static void sample(plan_fn plan) {
         }
 }
 
+// The roof lies level at height 0. What is around it lies lower, higher or is a tree, and
+// is seen along beams that all lean the same way.
+#define TREE (-3)
+static double         low = 0.0;                    // height of what is numbered -1
+static float          lean_y = 0.0f;                // how far a beam moves along y per metre down
+static double         xyz[3 * MOST];
+static float          dir[3 * MOST];
+static uint8_t        cls[MOST];
+
 static int draw(double angle, const v7_ro_disc_t* towers, size_t n_towers) {
-    v7_ro_scan_t scan;
+    v7_ro_scan_t scan, at;
     free(out);
     out = NULL;
     if (v7_ro_scan_init(&scan, all, owner, n_all) != 0) return -1;
@@ -75,7 +84,19 @@ static int draw(double angle, const v7_ro_disc_t* towers, size_t n_towers) {
         house[2 * scan.n_house] = all[2 * i];
         house[2 * scan.n_house++ + 1] = all[2 * i + 1];
     }
-    const int rc = v7_ro_outline(roof, n_roof, angle, ROOF, &scan, towers, n_towers, &out, &n_out);
+    for (size_t i = 0; i < n_all; i++) {
+        xyz[3 * i] = all[2 * i];
+        xyz[3 * i + 1] = all[2 * i + 1];
+        xyz[3 * i + 2] = owner[i] == ROOF ? 0.0 : owner[i] == -1 ? low : 3.0;
+        dir[3 * i + 1] = lean_y / hypotf(1.0f, lean_y);
+        dir[3 * i + 2] = -1.0f / hypotf(1.0f, lean_y);
+        cls[i] = owner[i] == TREE ? 5 : 1;
+    }
+    const v7_ro_beams_t beams = {.xyz = xyz, .dir = dir, .cls = cls, .n = n_all};
+    const double plane[4] = {0.0, 0.0, 1.0, 0.0};
+    int rc = v7_ro_scan_at_roof(&at, &scan, &beams, plane, roof, n_roof, ROOF);
+    if (rc == 0) rc = v7_ro_outline(roof, n_roof, angle, ROOF, &at, towers, n_towers, &out, &n_out);
+    v7_ro_scan_free(&at);
     v7_ro_scan_free(&scan);
     return rc;
 }
@@ -113,11 +134,15 @@ static int bare_end(double x, double y) {
     if (x > 10 && x < 13 && y > 0 && y < 6) return 3;
     return in_box(x, y) && y > 3 ? 2 : box(x, y);
 }
-// A higher house beside it, and nothing seen from the ground in the corner between them.
+// A higher house beside it, and nothing seen from the ground in the shadow of the wall.
 static int shadow(double x, double y) {
     if (x > 10 && x < 14 && y > 0 && y < 11) return 2;
     return x > 0 && x < 10 && y > 6 && y < 8 ? NOTHING : box(x, y);
 }
+// A tree hangs over a corner and hides it.
+static int tree_corner(double x, double y) { return hypot(x - 10, y - 6) < 2.0 ? TREE : box(x, y); }
+// Nothing seen beyond the slanting end of the points, and no other roof to go on to.
+static int bare_slant(double x, double y) { return y > 0 && y < 6 && x > 4 + y ? NOTHING : box(x, y); }
 static const v7_ro_disc_t TOWER = {10.0, 6.0, 1.8};
 static int tower_corner(double x, double y) { return hypot(x - TOWER.x, y - TOWER.y) < TOWER.r ? 3 : box(x, y); }
 
@@ -172,9 +197,28 @@ static void test_bare_places_beside(void) {
     sample(bare_end);                         // on to the end of the house, not past its other sides
     CHECK(draw(1.5707963, NULL, 0) == 0);
     CHECK(n_out == 4 && has_corner(10, 0, 0.8) && has_corner(10, 3, 0.8));
-    sample(shadow);                           // a straight edge is an edge, whatever is beyond
+    sample(shadow);                           // the beams to the ground beyond came down at the eave
+    low = -8.0;
+    lean_y = 0.25f;
     CHECK(draw(1.5707963, NULL, 0) == 0);
-    CHECK(n_out == 4 && stays_below(6.2));
+    CHECK(n_out == 4 && stays_below(6.3));
+    low = 0.0;
+    lean_y = 0.0f;
+}
+
+static void test_trees(void) {
+    sample(tree_corner);                      // a tree over the roof does not end it
+    CHECK(draw(0.0, NULL, 0) == 0);
+    CHECK(n_out == 4 && has_corner(10, 6, 0.4));
+}
+
+static void test_hidden_end(void) {
+    sample(bare_slant);                       // the end is beyond the last points, straight across
+    CHECK(draw(0.0, NULL, 0) == 0);
+    CHECK(n_out == 4 && has_corner(0, 0, 0.3) && has_corner(0, 6, 0.3));
+    double x0 = INFINITY, x1 = -INFINITY;
+    for (size_t i = 0; i < n_out; i++) if (out[2 * i] > 2.0) { x0 = fmin(x0, out[2 * i]); x1 = fmax(x1, out[2 * i]); }
+    CHECK(x0 > 9.0 && x1 - x0 < 0.05);
 }
 
 static void test_stray_point(void) {
@@ -204,6 +248,8 @@ int main(void) {
     test_shapes();
     test_unseen();
     test_bare_places_beside();
+    test_trees();
+    test_hidden_end();
     test_stray_point();
     test_too_little();
     free(out);

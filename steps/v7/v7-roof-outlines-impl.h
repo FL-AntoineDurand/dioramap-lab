@@ -18,8 +18,11 @@
 //   5. Bare places beside the roof: the laser sees something everywhere, so the
 //      roof ends where it saw something else, not where its points stop. The
 //      outline is drawn again with the bare places it reaches between the roofs
-//      of its building, without crossing a side that is known: one with something
-//      seen beyond it, or one that is straight (the shadow of a wall is bare too).
+//      of its building, without crossing a side with something seen beyond it.
+//
+// What the laser saw shows more than where it is: its beam came down through the
+// height of the roof somewhere, and where it did, there is no roof. That is why
+// the scan is looked at in the plane of each roof (v7_ro_scan_at_roof).
 //
 // Frame: metres, x and y in plan.
 
@@ -46,10 +49,29 @@ typedef struct v7_ro_scan {
     uint32_t*     idx;
     const double* house;    // points of all roofs of the building, n_house of them, or NULL
     size_t        n_house;
+    double*       held_xy;      // arrays of its own, or NULL
+    int*          held_owner;
 } v7_ro_scan_t;
+
+// The laser points behind the first n points of a scan.
+typedef struct v7_ro_beams {
+    const double*  xyz;
+    const float*   dir;         // unit direction of each beam, going down, or NULL when not known
+    const uint8_t* cls;         // class of each point, or NULL
+    size_t         n;
+} v7_ro_beams_t;
 
 int  v7_ro_scan_init(v7_ro_scan_t* s, const double* xy, const int* owner, size_t n);
 void v7_ro_scan_free(v7_ro_scan_t* s);
+
+// The scan as the roof `own` sees it, whose points are xy (n of them), on the
+// plane a x + b y + c z + d = 0 with c not 0. A point under the plane goes to
+// where its beam crossed the plane: beside a wall, the ground is only seen
+// further out, but the beam came down close to the eave. Trees above the plane are left
+// out: they say nothing about the roof under them. Only holds what is near the
+// roof. Free it with v7_ro_scan_free. Returns 0, or -1 when out of memory.
+int v7_ro_scan_at_roof(v7_ro_scan_t* s, const v7_ro_scan_t* scan, const v7_ro_beams_t* beams, const double plane[4],
+                       const double* xy, size_t n, int own);
 
 // Outline of the roof `own`, whose points are xy (n of them), counter-clockwise.
 // `angle` is the direction of its slope in plan; a flat roof takes the main

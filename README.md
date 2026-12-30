@@ -186,7 +186,7 @@ The steps, in execution order:
 | 10 | `v7-density-voids-2` | Find point-density holes (LiDAR dropout, glass, dark roofing) and propose "ghost" plane seeds there |
 | 11 | `v7-grow-refit-merge` | Iterate: grow planes, refit them per flight strip, merge coplanar neighbours, until stable |
 | 12 | `v7-boundary-topology` | Build the roof graph skeleton: planes, ridges (hips, valleys, eaves) and ridge lines |
-| 13 | `v7-roof-outlines` | Draw each roof's outline as whole straight sides around its points; the corners are where the sides meet. Only edges with something seen beyond them count |
+| 13 | `v7-roof-outlines` | Draw each roof's outline as whole straight sides around its points; the corners are where the sides meet. Only edges with something seen beyond them count, looked up along the laser beams |
 | 14 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
 | 15 | `v7-close-shape` | Join roofs, walls, floor and round parts into one closed shape, without gaps and without walls that cross |
 | 16 | `v7-rooftop-objects` | Put a box around each chimney, air conditioning unit and the like, from the laser points above the finished roof |

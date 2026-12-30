@@ -31,11 +31,12 @@
 #define EDGE_M         0.3     // from there to the first thing seen, at least
 #define EDGE_SURE      0.1     // how much the edge of such a place counts
 #define LIMIT_M        1.0     // a side seen over this length is not crossed
-#define STRAIGHT_M     2.0     // nor is one this long without anything seen beyond it,
-#define STRAIGHT_OFF_M 0.08    // when it is this straight and runs along or across the slope
 #define LIMIT_SLACK_M  0.2     // by more than this
 #define MAX_LAID       40000.0 // points at most, further apart on a very large roof
 #define NEAR_M         0.4     // the contour counts this close to a point of the roof
+#define BESIDE_M       15.0    // points this far from a roof are looked at: beams slant under it
+#define UNDER_M        0.02    // a point this far under the plane of a roof: its beam went through it
+#define TREE_M         0.3     // plants this far above it hang over the roof
 #define TOWER_EDGE_M   0.1     // points this far outside a tower are still on it
 #define MIN_SEEN_M     0.5     // shortest piece of edge that counts, and shortest seen part of a side over a gap
 #define SIGMA_M        0.10    // expected distance between a side and the contour
@@ -86,6 +87,8 @@ int v7_ro_scan_init(v7_ro_scan_t* s, const double* xy, const int* owner, size_t 
 void v7_ro_scan_free(v7_ro_scan_t* s) {
     free(s->start);
     free(s->idx);
+    free(s->held_xy);
+    free(s->held_owner);
     memset(s, 0, sizeof(*s));
 }
 
@@ -100,6 +103,52 @@ static span_t cells_near(const v7_ro_scan_t* s, vec_t p, double r) {
     if (c.x1 >= s->nx) c.x1 = s->nx - 1;
     if (c.y1 >= s->ny) c.y1 = s->ny - 1;
     return c;
+}
+
+int v7_ro_scan_at_roof(v7_ro_scan_t* s, const v7_ro_scan_t* scan, const v7_ro_beams_t* beams, const double plane[4],
+                       const double* xy, size_t n, int own) {
+    memset(s, 0, sizeof(*s));
+    if (n == 0 || scan->n == 0) return 0;
+    double x0 = INFINITY, x1 = -INFINITY, y0 = INFINITY, y1 = -INFINITY;
+    for (size_t i = 0; i < n; i++) {
+        x0 = fmin(x0, xy[2 * i]); x1 = fmax(x1, xy[2 * i]);
+        y0 = fmin(y0, xy[2 * i + 1]); y1 = fmax(y1, xy[2 * i + 1]);
+    }
+    const vec_t mid = {0.5 * (x0 + x1), 0.5 * (y0 + y1)};
+    const span_t c = cells_near(scan, mid, 0.5 * fmax(x1 - x0, y1 - y0) + BESIDE_M);
+    size_t room = 0, m = 0;
+    for (int y = c.y0; y <= c.y1; y++)
+        if (c.x0 <= c.x1) room += scan->start[(size_t)y * (size_t)scan->nx + (size_t)c.x1 + 1] - scan->start[(size_t)y * (size_t)scan->nx + (size_t)c.x0];
+    double* at = (double*)safe_malloc_array(room + 1, 2 * sizeof(double));
+    int* owner = (int*)safe_malloc_array(room + 1, sizeof(int));
+    if (!at || !owner) { free(at); free(owner); return -1; }
+    const double up = plane[2] < 0.0 ? -1.0 : 1.0;
+    for (int y = c.y0; y <= c.y1 && c.x0 <= c.x1; y++)
+        for (uint32_t i = scan->start[(size_t)y * (size_t)scan->nx + (size_t)c.x0]; i < scan->start[(size_t)y * (size_t)scan->nx + (size_t)c.x1 + 1]; i++) {
+            const uint32_t j = scan->idx[i];
+            double px = scan->xy[2 * j], py = scan->xy[2 * j + 1];
+            if (px < x0 - BESIDE_M || px > x1 + BESIDE_M || py < y0 - BESIDE_M || py > y1 + BESIDE_M) continue;
+            if (j < beams->n && scan->owner[j] != own) {
+                const double above = up * (plane[0] * px + plane[1] * py + plane[2] * beams->xyz[3 * (size_t)j + 2] + plane[3]);
+                if (above > TREE_M && beams->cls && beams->cls[j] >= 3 && beams->cls[j] <= 5) continue;
+                const float* b = beams->dir ? beams->dir + 3 * (size_t)j : NULL;
+                const double fall = b ? up * (plane[0] * b[0] + plane[1] * b[1] + plane[2] * b[2]) : 0.0;
+                if (above < -UNDER_M && fabs(fall) > 0.1) {
+                    px -= above / fall * b[0];
+                    py -= above / fall * b[1];
+                }
+            }
+            at[2 * m] = px;
+            at[2 * m + 1] = py;
+            owner[m++] = scan->owner[j];
+        }
+    const int rc = v7_ro_scan_init(s, at, owner, m);
+    if (rc != 0) { free(at); free(owner); return rc; }
+    s->held_xy = at;
+    s->held_owner = owner;
+    s->house = scan->house;
+    s->n_house = scan->n_house;
+    return 0;
 }
 
 // What a roof is drawn against: the scan, and the towers that hide parts of it.
@@ -409,8 +458,31 @@ static int untangle(vec_t* p, int n, vec_t* buf) {
     return n;
 }
 
-// Corners from the sides. p has n samples. Returns how many; out has room for 2 per side.
-static int meet(side_t* g, int n_sides, const vec_t* p, int n, double* buf, vec_t* out) {
+// Two sides run opposite ways and nothing shows the end between them. The roof
+// has a point there at least as far as its own go: the end is a side across,
+// just beyond them. own holds the n_own points of the roof.
+static void close_end(const side_t* a, const side_t* b, const vec_t* own, size_t n_own, vec_t out[2]) {
+    const vec_t d = sub(a->dir, b->dir);
+    const double len = hypot(d.x, d.y);
+    const vec_t u = {d.x / len, d.y / len};
+    double far[3] = {-INFINITY, -INFINITY, -INFINITY};      // the furthest two may be strays
+    for (size_t i = 0; i < n_own; i++) {
+        if (dot(own[i], a->out) > a->off + SIGMA_M || dot(own[i], b->out) > b->off + SIGMA_M) continue;
+        double t = dot(own[i], u);
+        for (int k = 0; k < 3; k++)
+            if (t > far[k]) { const double v = far[k]; far[k] = t; t = v; }
+    }
+    const double end = fmax(far[2], fmax(dot(a->b, u), dot(b->a, u)));
+    const side_t* s[2] = {a, b};
+    for (int k = 0; k < 2; k++) {
+        const double t = (end - s[k]->off * dot(s[k]->out, u)) / dot(s[k]->dir, u);
+        out[k] = (vec_t){s[k]->off * s[k]->out.x + t * s[k]->dir.x, s[k]->off * s[k]->out.y + t * s[k]->dir.y};
+    }
+}
+
+// Corners from the sides. p has n samples, own the n_own points of the roof.
+// Returns how many; out has room for 2 per side.
+static int meet(side_t* g, int n_sides, const vec_t* p, int n, const vec_t* own, size_t n_own, double* buf, vec_t* out) {
     // Two sides in one line are one side.
     for (int k = 0; n_sides > 3 && k < n_sides;) {
         const int l = (k + n_sides - 1) % n_sides;
@@ -433,6 +505,11 @@ static int meet(side_t* g, int n_sides, const vec_t* p, int n, double* buf, vec_
         if (fabs(c) > 0.25) {
             const vec_t x = {(a->off * b->out.y - b->off * a->out.y) / c, (a->out.x * b->off - b->out.x * a->off) / c};
             if (dist(x, a->b) < REACH_M + fmax(a->hid1, b->hid0)) { out[m++] = x; continue; }
+        }
+        if (dot(a->dir, b->dir) < -0.5 && fmax(a->hid1, b->hid0) > 0.0) {
+            close_end(a, b, own, n_own, &out[m]);
+            m += 2;
+            continue;
         }
         const double da = a->off - dot(a->b, a->out), db = b->off - dot(a->b, b->out);
         out[m++] = (vec_t){a->b.x + da * a->out.x, a->b.y + da * a->out.y};
@@ -776,19 +853,12 @@ static int draw(const vec_t* all, size_t n, size_t n_all, bool carried, double a
         if (!*limits) goto done;
         *n_limits = 0;
         for (int k = 0; k < n_sides; k++) {
-            double seen = 0.0, sum = 0.0, sum2 = 0.0;
-            const int from_k = side[k].from, n_k = side[k].to - from_k + 1;
-            for (int i = from_k; i < from_k + n_k - 1; i++) seen += h * best_sure[i];
-            for (int i = from_k; i < from_k + n_k; i++) {
-                const double d = dot(best_p[i % m], side[k].out) - side[k].off;
-                sum += d / n_k;
-                sum2 += d * d / n_k;
-            }
-            const bool along = fabs(sin(2.0 * (ang[room + (size_t)k] - angle))) < 1e-6;
-            if (w->scan ? seen >= LIMIT_M : along && seen >= STRAIGHT_M && sum2 - sum * sum <= STRAIGHT_OFF_M * STRAIGHT_OFF_M) (*limits)[(*n_limits)++] = (limit_t){side[k].out, side[k].off};
+            double seen = 0.0;
+            for (int i = side[k].from; i < side[k].to; i++) seen += h * best_sure[i];
+            if (seen >= LIMIT_M) (*limits)[(*n_limits)++] = (limit_t){side[k].out, side[k].off};
         }
     }
-    int n_corners = n_sides >= 2 ? meet(side, n_sides, best_p, m, buf, corner) : 0;
+    int n_corners = n_sides >= 2 ? meet(side, n_sides, best_p, m, all, n, buf, corner) : 0;
     n_corners = untangle(corner, n_corners, corner + 2 * room);
     if (n_corners < 3 || ring_area(corner, n_corners) < MIN_AREA_M2) {    // no straight sides: the contour itself
         n_corners = n_ring < n_even ? n_ring : n_even;
@@ -824,32 +894,13 @@ int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro
     int rc = -1, h = 0, n_limits = 0;
     size_t n_laid = 0;
     vec_t *hull = NULL, *more = NULL, *both = NULL;
-    limit_t *limits = NULL, *straight = NULL, *both_limits = NULL;
+    limit_t* limits = NULL;
     vec_t* all = gather(xy, &n, &w, &n_laid, &hull, &h);
     if (!all) goto done;
     if (n < MIN_POINTS) { rc = 0; goto done; }
     if (draw(all, n, n + n_laid, false, angle, &w, out, n_out, &limits, &n_limits) != 0) goto done;
     int n_more = *n_out ? carry_on(hull, h, &w, limits, n_limits, &more) : 0;
     if (n_more < 0) goto done;
-    if (n_more) {
-        // The place may also lie in the shadow of a wall. Then the points of the
-        // roof stop in a straight line along or across its slope, which they
-        // hardly ever do at a bare place.
-        const around_t alone = {NULL, own, hidden, n_hidden};
-        double* unused = NULL;
-        size_t n_unused = 0;
-        int n_straight = 0;
-        const int bad = draw(all, n, n, false, angle, &alone, &unused, &n_unused, &straight, &n_straight);
-        free(unused);
-        free(more);
-        more = NULL;
-        both_limits = (limit_t*)safe_malloc_array((size_t)(n_limits + n_straight) + 1, sizeof(*both_limits));
-        if (bad || !both_limits) goto done;
-        memcpy(both_limits, limits, (size_t)n_limits * sizeof(*limits));
-        memcpy(both_limits + n_limits, straight, (size_t)n_straight * sizeof(*limits));
-        n_more = carry_on(hull, h, &w, both_limits, n_limits + n_straight, &more);
-        if (n_more < 0) goto done;
-    }
     if (n_more) {               // again, with the bare places beside it
         both = (vec_t*)safe_malloc_array(n + (size_t)n_more, sizeof(*both));
         if (!both) goto done;
@@ -867,8 +918,6 @@ done:
     free(more);
     free(both);
     free(limits);
-    free(straight);
-    free(both_limits);
     if (rc != 0) { free(*out); *out = NULL; *n_out = 0; }
     return rc;
 }
