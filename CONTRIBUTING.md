@@ -21,12 +21,14 @@ best-effort basis, so responses may take a while.
 3. Keep `-Werror` clean. Format C with `clang-format` (`.clang-format` at the root).
 4. New or changed algorithms: bump the step's `version`, update its `*.doc.json`,
    and add or adjust tests under `core/tests/`.
-5. Research findings and design decisions go in `docs/journal/YYYY/MM/` (see
+5. New country or region: [how to add one](docs/plan/PLAN-PROVIDERS.md#adding-a-country), and its
+   pictures: [tools/gallery](tools/gallery/README.md).
+6. Research findings and design decisions go in `docs/journal/YYYY/MM/` (see
    `docs/journal/README.md` for the entry format).
 
 ## Working with an AI assistant
 
-The research journal (`docs/journal/`, ~190 entries) records what was tried,
+The research journal (`docs/journal/`, over 200 entries) records what was tried,
 measured and decided. `tools/rag/` is a local, CPU-only search over it and the
 rest of the docs, meant to be queried by your coding assistant before it
 re-derives a past decision:

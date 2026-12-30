@@ -282,7 +282,7 @@ store_stats_t store_stats(store_t*);  // size, count, hit rate, evictions
 - `intent_map` compaction: startup rewrite prunes superseded and tombstoned entries; atomic via rename.
 - Validate-on-use recovery: force-evict a leaf, rerun pipeline, verify the producing step re-executes and the downstream completes successfully.
 - Graceful shutdown drain: all hot entries demoted to warm before process exit; restart preserves the cache.
-- **Integration matrix coverage** (per [docs/quality/README.md](docs/quality/README.md), 2026-05-04): store hot/warm interaction exercised end-to-end by `batch_demo_chain_warm` (cold/warm dedup), `serve_all_cache_hit_burst` (100 RUNs hammer `store_lookup` hot path), `serve_rehydrate_run` (REHYDRATE walks `store_lookup` per artifact + pins survive the grace window), `serve_invalidate_then_rerun` (`store_put` dedup proves deterministic re-execution produces identical content hashes → downstream cache-hits).  All scenarios use per-scenario tmp `store_root`; no collision with dev/prod stores. TSan-clean on prod 2026-05-04.
+- **Integration matrix coverage** (per [docs/quality/README.md](../quality/README.md), 2026-05-04): store hot/warm interaction exercised end-to-end by `batch_demo_chain_warm` (cold/warm dedup), `serve_all_cache_hit_burst` (100 RUNs hammer `store_lookup` hot path), `serve_rehydrate_run` (REHYDRATE walks `store_lookup` per artifact + pins survive the grace window), `serve_invalidate_then_rerun` (`store_put` dedup proves deterministic re-execution produces identical content hashes → downstream cache-hits).  All scenarios use per-scenario tmp `store_root`; no collision with dev/prod stores. TSan-clean on prod 2026-05-04.
 
 ## Open questions
 

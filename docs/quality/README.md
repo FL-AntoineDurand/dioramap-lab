@@ -8,7 +8,7 @@ matrix locally, what each layer attests, what's not yet covered.
 Three commands cover every loop:
 
 ```bash
-# One-time on a fresh clone — fetches third-party deps into v3/third_party/
+# One-time on a fresh clone — fetches third-party deps into third_party/
 ./scripts/fetch-third-party.sh
 
 # Fast tier (~30 s on a warm box): release + asan ctest, 4 essential scenarios

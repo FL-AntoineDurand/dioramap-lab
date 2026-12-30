@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Gallery by country** ([docs/gallery](docs/gallery/README.md)): real places in every covered country, with pictures taken from
+  the viewer. One list of places makes the pages and the pictures (`tools/gallery`), so a new country is one entry. The README is
+  rewritten around what the engine does today, `docs/README.md` lists the documents, and the location picker has a page of
+  its own.
 - **Roof outlines are drawn as whole sides** (new step `v7-roof-outlines`): corners are where two sides
   meet, and are no longer searched for one by one. It takes the place of `v7-boundary-signals`,
   `-corners`, `-polygons-2`, `-regularize` and `-classify` in the bundled pipelines; a pipeline of your

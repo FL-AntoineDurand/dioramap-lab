@@ -20,7 +20,8 @@ Requires Node.js 20+.
 
 The **Run** panel:
 - pick a pipeline;
-- give its input JSON, or use **Map** to choose a place in France, the Netherlands, Flanders, Brussels, Berlin, Brandenburg, Saxony, Saarland, Bavaria, Estonia or the United States;
+- give its input JSON, or use **Map** to choose a place in any
+  [covered country](../../README.md#coverage);
 - choose which artifacts to subscribe to (`PUBLIC` or `DEBUG`);
 - override step parameters.
 
@@ -33,7 +34,7 @@ The **Renders** column shows each artifact's visualizer output: charts, 2D grids
 a JSON inspector.
 
 The **3D view** has:
-- the point cloud and per-step layers (seeds, grown planes, roof graph, corners, edges…);
+- the point cloud and per-step layers (seeds, grown planes, roof outlines, walls, the closed building, rooftop objects…);
 - projection, sun and display controls.
 
 **History** lists previous runs.

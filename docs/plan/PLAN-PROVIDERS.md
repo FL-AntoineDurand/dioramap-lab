@@ -337,6 +337,14 @@ a lake, Tempelhof field, Karl-Marx-Allee and a forest at the state border. A fir
 40 s. The terrain comes in 2 km tiles of about 17 MB, which is most of that time; the decoded tile is
 cached.
 
+**Known limits in France**
+
+- On some coasts the scene comes out empty: only sky. The terrain service blends its no-data value (-99999) with real heights
+  along the shore, and `compute-scene-origin` takes the result for a height (seen in Étretat, 49.7069, 0.1935: the scene
+  is placed 50 km underground).
+- Tiles are downloaded whole. When that takes more than five minutes the viewer says that the server stopped
+  responding, although it is still working; trying again later finds the tiles in the cache.
+
 **Known limits in Berlin**
 
 - The photos stop at the state border, so the surroundings of a scene near it are white there.

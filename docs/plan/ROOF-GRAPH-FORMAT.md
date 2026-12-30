@@ -2,10 +2,11 @@
 
 **Status:** locked schema, one per section, no versioning.
 **Container:** Type-Length-Value (TLV) with section directory.
-**Producer:** every v7-boundary-* step emits the SAME container kind
+**Producer:** `v7-boundary-topology`, `v7-roof-outlines`, `v7-wall-detect` and `v7-close-shape` (and the older
+v7-boundary-* steps, which the bundled pipelines no longer use) emit the SAME container kind
 (`AK_OPAQUE_BLOB`, name `<step>-roof-graph`). Each step writes the
 sections it owns + passes through every section it doesn't.
-**Consumer:** downstream boundary steps read the sections they need;
+**Consumer:** downstream steps read the sections they need;
 the lab-ui visualizer reads any subset present.
 
 ## 0. Why TLV, and why no versioning

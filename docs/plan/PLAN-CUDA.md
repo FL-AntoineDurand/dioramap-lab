@@ -2,6 +2,10 @@
 
 *Companion to [UNIFIED-ARCHITECTURE.md](../UNIFIED-ARCHITECTURE.md). GPU runtime and the `gpu-smoke` canary step.*
 
+> Written before the code. Built so far: the CUDA build (compiled in CI, never run on a card there), `gpu-smoke`, and a runner that gives
+> GPU steps one thread and cache entries of their own, one step at a time. Not built: GPU memory in the store, and
+> any processing step on the GPU.
+
 ## Scope
 
 - **CMake CUDA integration** behind `-DDIORAMAP_CUDA=ON`.
@@ -242,7 +246,7 @@ Only the gpu-smoke canary (commit `bd00bc5`) shipped. All other GPU runtime infr
 - `cuda_init` failure modes tested: no GPU (process exits loudly), OOM during pool init (logs + exits).
 - Concurrent multi-thread stream use is TSan-clean.
 - Process shutdown releases all CUDA resources cleanly (no leaks reported by `cuda-memcheck`).
-- **Integration matrix coverage** (per [docs/quality/README.md](docs/quality/README.md)): no dedicated GPU scenarios in the matrix today (out of scope for the WSL2 dev box and the CPU-only prod TSan validation).  When the CUDA workstream resumes, mirror the existing `serve_concurrent_clients` shape with a CUDA-pipeline equivalent and add it under a new `gpu-cuda` build variant.  Until then, `cuda-memcheck` runs are gated on the dedicated GPU CI runner (docs/quality/README.md doesn't list it because the matrix focuses on CPU-side concurrency / memory).
+- **Integration matrix coverage** (per [docs/quality/README.md](../quality/README.md)): no dedicated GPU scenarios in the matrix today (out of scope for the WSL2 dev box and the CPU-only prod TSan validation).  When the CUDA workstream resumes, mirror the existing `serve_concurrent_clients` shape with a CUDA-pipeline equivalent and add it under a new `gpu-cuda` build variant.  Until then, `cuda-memcheck` runs are gated on the dedicated GPU CI runner (docs/quality/README.md doesn't list it because the matrix focuses on CPU-side concurrency / memory).
 
 ## Open questions
 

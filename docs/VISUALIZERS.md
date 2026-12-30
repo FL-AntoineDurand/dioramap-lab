@@ -21,7 +21,7 @@ one of three locations:
 | Subtype | On-disk location | Loaded by | Audience |
 |---|---|---|---|
 | **builtin-visualizer** | `apps/lab-ui/src/renderers/builtin/<kind>.js` | lab-ui — static import, kind-dispatched | lab-ui only |
-| **step-visualizer** | `v3/steps/<step>/viz/<artifact>.viz.js` | lab-ui — dynamic-import on artifact arrival | lab-ui only |
+| **step-visualizer** | `steps/<step>/viz/<artifact>.viz.js` | lab-ui — dynamic-import on artifact arrival | lab-ui only |
 | **composite-visualizer** | `apps/scene-base/src/viz/<name>.viz.js` | lab-ui via Vite glob (`vizCatalog`); SDK via explicit closed allow-list | lab-ui **and** SDK |
 
 These three subtypes share the same module contract (§3) and surface API
@@ -133,7 +133,7 @@ imported by the SDK. This keeps visualizer code identical across hosts.
 | Subtype | Trigger | Notes |
 |---|---|---|
 | **builtin** | Automatically when its kind-dispatched artifact arrives | One per artifact-kind. Falls through to a `null` placeholder if the kind is unknown. |
-| **step** | Automatically when its named artifact arrives — overrides the builtin for that artifact | Resolution order: step-visualizer (if a `.viz.js` exists at `v3/steps/<producer>/viz/<artifact>.viz.js`) → fall back to the builtin for the artifact's kind. |
+| **step** | Automatically when its named artifact arrives — overrides the builtin for that artifact | Resolution order: step-visualizer (if a `.viz.js` exists at `steps/<producer>/viz/<artifact>.viz.js`) → fall back to the builtin for the artifact's kind. |
 | **composite** | In **lab-ui**: only when its toggle is on in the composite-views panel. `meta.default: true` entries are toggled on at session start. In the **SDK**: always on, for every entry in the closed `ORCHESTRATION` allow-list. | A composite-visualizer with all `meta.requires` already in the buffer fires immediately when toggled on. Streaming composites use the triplet (begin/append/finalize) so the first chunk paints in <1 s. |
 
 Streaming composites have one extra rule: when the trailing
@@ -200,7 +200,7 @@ made for this artifact. Clicking a row scrolls to its render blocks.
 
 For each artifact, lab-ui resolves a single visualizer module:
 
-1. If `v3/steps/<producer>/viz/<artifact>.viz.js` exists → **step-visualizer**.
+1. If `steps/<producer>/viz/<artifact>.viz.js` exists → **step-visualizer**.
 2. Else → **builtin-visualizer** keyed on the artifact's kind.
 
 Either fires on artifact arrival. Output is the per-artifact inspector
@@ -252,7 +252,7 @@ surface methods on the RenderContext are no-ops (§4).
 
 | | builtin-visualizer | step-visualizer | composite-visualizer |
 |---|---|---|---|
-| **On disk** | `apps/lab-ui/src/renderers/builtin/` | `v3/steps/<step>/viz/` | `apps/scene-base/src/viz/` |
+| **On disk** | `apps/lab-ui/src/renderers/builtin/` | `steps/<step>/viz/` | `apps/scene-base/src/viz/` |
 | **Discovery in lab-ui** | static import, kind-dispatched | dynamic-import by artifact name | Vite glob → `vizCatalog`, filtered by `meta.requires` |
 | **Discovery in SDK** | (never) | (never) | explicit closed allow-list |
 | **Reads** | one artifact (kind-typed) | one artifact (named) | 1..N artifacts (named via `meta.requires`) |
@@ -279,28 +279,28 @@ surface methods on the RenderContext are no-ops (§4).
   — one module per kind.
 
 ### step-visualizer
-- `v3/steps/copc/viz/lidar-classifications.viz.js`,
-  `v3/steps/copc/viz/lidar-intensities.viz.js`,
-  `v3/steps/copc/viz/lidar-num-returns.viz.js`,
-  `v3/steps/normals/viz/lidar-spacing.viz.js` — Chart.js histograms +
+- `steps/copc/viz/lidar-classifications.viz.js`,
+  `steps/copc/viz/lidar-intensities.viz.js`,
+  `steps/copc/viz/lidar-num-returns.viz.js`,
+  `steps/normals/viz/lidar-spacing.viz.js` — Chart.js histograms +
   JSON stats for scalar point columns.
-- `v3/steps/normals/viz/lidar-normals.viz.js` — 3D points coloured by
+- `steps/normals/viz/lidar-normals.viz.js` — 3D points coloured by
   `|nx|,|ny|,|nz|`, sourced from sibling `lidar-positions` via
   `ctx.getSiblingDecoded`. Hides the sibling's default cloud via
   `ctx.removeSibling3DLayer` so we don't paint two overlapping clouds.
-- `v3/steps/copc/viz/lidar-positions.viz.js` — JSON stats + a
+- `steps/copc/viz/lidar-positions.viz.js` — JSON stats + a
   streaming-progress overlay line. Deliberately emits **no** 3D layer:
   the `lidar-positions` 3D cloud is the composite-visualizer's job
   (see below). Avoiding the duplicate is the canonical example of how
   step-visualizer and composite-visualizer divide work for an artifact
   that has both: composite paints the production scene, step-viz adds
   inspector-only metadata/charts.
-- `v3/steps/boundary-3d/viz/boundary-3d.viz.js` (planned) — will render
+- `steps/boundary-3d/viz/boundary-3d.viz.js` (planned) — will render
   the `boundary-3d` artifact as 147 visibility-tree leaves (4-level
   hierarchy: category / subcategory / group / leaf) plus a JSON
   inspector summary. No composite counterpart, so this one will paint
   3D directly.
-- `v3/steps/buildings/viz/per-building-records.viz.js` (also used for
+- `steps/buildings/viz/per-building-records.viz.js` (also used for
   `extracted-buildings`) — renders every
   cadastre-derived building footprint as a closed line ring + the
   inlier point cluster, color-coded per building (golden-angle hue
@@ -313,7 +313,7 @@ surface methods on the RenderContext are no-ops (§4).
 > which is evaluated once at dev-server startup. New `.viz.js` files
 > appear in the loader registry only after a lab-ui restart — Vite's
 > HMR does not re-evaluate eager globs. Workflow:
-> `kill $(pgrep -f 'vite.*5181'); cd v3/apps/lab-ui; nohup npm run dev &`
+> `kill $(pgrep -f 'vite.*5181'); cd apps/lab-ui; nohup npm run dev &`
 
 ### composite-visualizer
 - `apps/scene-base/src/viz/lidar-positions.viz.js` — single-artifact,
@@ -366,13 +366,13 @@ schema that every step writing `per-building-records` follows.
 Visibility-tree grouping is by convention: all 13
 `v7-tile-signals` outputs use `path: ['Tile Signals']` so they
 appear under one collapsible group in the 3D scene panel. The
-group label lives in `v3/steps/v7/viz/_layer-path.js` (single
+group label lives in `steps/v7/viz/_layer-path.js` (single
 source of truth for renames).
 
 Concrete usage — every v7-tile-signals viz is the same shape:
 
 ```js
-// v3/steps/v7/viz/planarity.viz.js
+// steps/v7/viz/planarity.viz.js
 import { renderScalarGradientCloud } from
   '../../../apps/lab-ui/src/renderers/_helpers/scalar-gradient-cloud.js';
 import { TILE_SIGNALS_PATH } from './_layer-path.js';

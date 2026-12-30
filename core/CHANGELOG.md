@@ -1,12 +1,12 @@
 # dioramap-processor changelog
 
 Versioning: semver matching `project(... VERSION X.Y.Z)` in
-`v3/core/CMakeLists.txt`. Changes that alter the WS protocol message
+`core/CMakeLists.txt`. Changes that alter the WS protocol message
 shapes or pipeline JSON schema in incompatible ways require a MAJOR
 bump (none expected pre-1.0).
 
-Releases are tagged in the `lidar-algos` repo as `processor-vX.Y.Z`.
-Deploy mechanics live in `v3/deploy/README.md`.
+Releases are the `vX.Y.Z` tags of this repository; the processor has its own version number.
+What a change means for scenes and models is in the main [CHANGELOG.md](../CHANGELOG.md).
 
 ## Unreleased
 
@@ -19,6 +19,9 @@ Deploy mechanics live in `v3/deploy/README.md`.
 - Providers `us-3dep-10` to `us-3dep-19`. `--providers` accepts the beginning of an id: `us`, `de`.
 - `laz_points_*`: points of plain LAS/LAZ files, projected, in a container that `laz_extract_*` and
   `laz_ground_sums` accept in place of a tile.
+- GPU steps run one at a time on a thread of their own, with their own cache entries; `-DDIORAMAP_CUDA=ON` compiles in CI.
+- `step_run_nested` (a step runs other steps) and `step_send_preview` (shows pieces of its output early).
+- `pool_parallel_for`: idle threads help a running step.
 - `find-best-sun-time` and `cast-shadows-from-dsm`: faster, same output.
 - Providers `be-vlg` and `be-bru`.
 - Provider `de-sn`. `laz_build_sparse` takes the largest point spacing wanted (0 for every level),

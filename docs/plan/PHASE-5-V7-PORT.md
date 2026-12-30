@@ -5,7 +5,7 @@
 **Scope**: port the **useful path** of bench-v2's V7 pipeline to v3, step
 by step, with output validated against v2 references at every stage.
 This is Phase 5 of the umbrella roof-recon evaluation tracked in
-[`PLAN-THIRD-PARTY-RESEARCH.md`](PLAN-THIRD-PARTY-RESEARCH.md), and
+`PLAN-THIRD-PARTY-RESEARCH.md` (not published), and
 unlike the third-party tracks (PolyFit, KSR, Roofer) it ports
 *our own* algorithms — so the goal is faithful re-implementation,
 not just wrapping a vendored library.
