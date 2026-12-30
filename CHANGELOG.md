@@ -11,6 +11,8 @@
   under it. It is at least 1.8 m above the ground, and no narrow strip in front of a wall. On 160 new synthetic
   houses with such things beside them false roofs go from 106 to 8, and roofs from 98.1 to 99.4. Other houses stay the
   same. New: `bench.py --clutter`, and the plane type `other` in the roof graph.
+- **No building without walls** (`v7-close-shape` v11): a steep roof near the ground was run on into the ground, and the
+  floor of the whole building was lowered to pass under it. The viewer then left out its walls.
 - **Small slopes get a plane of their own** (`v7-grow-refit-merge` v15): a flat patch of points counts as a roof when
   its points show its slope to within 2 degrees and the laser sees nothing under it, no longer from a fixed size on.
   On new synthetic houses with bare places walls go from 93.9 to 94.2, other houses stay the same, and fewer

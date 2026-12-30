@@ -63,6 +63,25 @@ No house of the new seeds gets noticeably worse. One of those scanned from one s
 because its walls, which the laser did not hit, move by about 0.4 m, close to the tolerance of the score.
 Seeds 11, 13 and 17 served to choose the rules.
 
+## A building without walls
+
+After v15 of `v7-grow-refit-merge` a large building in the viewer (48.7145, 2.2457) had no walls and no floor. The
+chain of causes:
+
+- A small steep plane of about 2 m2 at its side had become a roof.
+- Under an eave the laser sees nothing, so `v7-close-shape` runs a lower roof on to the wall, up to 1.5 m. At 70
+  degrees that is 4 m down: 4.6 m under the ground.
+- The step then lowered the floor of the whole building so that it passes under that roof.
+- `model-buildings` leaves out faces that reach more than 2 m past the laser points: here every wall and the floor.
+
+The room rule removes this plane, but any steep roof near the ground could do the same. So now no roof is run on
+into the ground (`v7-close-shape` v11): it stops 0.3 m above the floor, on a line of the plan. The walls are back with
+either change alone: 1,940 m2 before v15, 120 m2 with it, 1,889 m2 with this change, 1,930 m2 with both. A unit test covers it.
+
+The line is needed: without it, the cells that lie partly under the ground still lower the floor, by 0.9 m here.
+On nine sets of synthetic houses and the contest buildings scores stay the same, except one house scanned from one
+side (clutter-random-61-01, 2.8 lower on roofs), where a false roof from a tree gets 4 m2 larger.
+
 ## Tried
 
 - Rejecting these planes like vegetation: the same false roofs go, but two houses lose 27 and 40 on walls. The points

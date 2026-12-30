@@ -373,7 +373,7 @@ static const step_write_t v7_close_shape_writes[] = {
 
 const step_def_t v7_close_shape_def = {
     .name             = "v7-close-shape",
-    .version          = 11,  // v11: planes typed OTHER are no part of the shape; v10: a roof does not go past the line where another one takes over; v9: walls are no longer checked for cut corners (v8), v7-roof-outlines draws none; v7: round parts
+    .version          = 11,  // v11: planes typed OTHER are no part of the shape, no roof is run on into the ground; v10: a roof does not go past the line where another one takes over; v9: walls are no longer checked for cut corners (v8), v7-roof-outlines draws none; v7: round parts
     .reads            = v7_close_shape_reads,
     .n_reads          = sizeof(v7_close_shape_reads) / sizeof(v7_close_shape_reads[0]),
     .writes           = v7_close_shape_writes,
