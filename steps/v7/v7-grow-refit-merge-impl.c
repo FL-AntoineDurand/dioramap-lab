@@ -46,6 +46,7 @@ void v7_grm_params_default(v7_grm_params_t* p) {
     p->redundancy_tau       = 0.5;      // dissolve planes a neighbour fits ~as well
     p->redundancy_far       = 1.0;
     p->find_lost_sides      = true;
+    p->pool                 = NULL;
     p->ground               = NULL;
     p->up_axis              = 1;        // bench frame
 }
@@ -255,6 +256,79 @@ static int radius_search_grow(const kd_tree_t* tree, const double q[3], double R
     }
 }
 
+// The neighbours of every point within its own search radius. That radius stays
+// the same all along, and every pass and iteration asks for the same lists.
+enum { NEAR_PART = 512 };
+
+typedef struct near_part {
+    int32_t* idx;
+    size_t   n, cap;
+    bool     failed;
+} near_part_t;
+
+typedef struct near {
+    const double*          positions;
+    const float*           weights;
+    const kd_tree_t*       tree;
+    const v7_grm_params_t* params;
+    size_t                 n_pts, n_parts;
+    near_part_t*           parts;   // the lists of NEAR_PART points each
+    size_t*                first;   // per point: where its list starts in its part
+    uint32_t*              count;
+} near_t;
+
+static void near_fill(void* arg, size_t k) {
+    const near_t* w = (const near_t*)arg;
+    near_part_t* part = &w->parts[k];
+    const v7_grm_params_t* p = w->params;
+    const double inv_sqrt_density = 1.0 / sqrt(p->density);
+    const size_t last = (k + 1) * NEAR_PART < w->n_pts ? (k + 1) * NEAR_PART : w->n_pts;
+    int cap = 64;
+    kd_neighbor_t* nbrs = (kd_neighbor_t*)malloc((size_t)cap * sizeof(*nbrs));
+    part->failed = !nbrs;
+    for (size_t i = k * NEAR_PART; i < last && !part->failed; i++) {
+        double q[3]; query_pt(w->positions, (uint32_t)i, q);
+        const double R = search_radius(w->weights, (uint32_t)i, p->search_radius_scale, p->search_radius_max, inv_sqrt_density);
+        int found = 0;
+        if (radius_search_grow(w->tree, q, R, &nbrs, &cap, &found) != 0) { part->failed = true; break; }
+        if (part->n + (size_t)found > part->cap) {
+            const size_t more = 2 * part->cap + (size_t)found + 16 * NEAR_PART;
+            int32_t* idx = (int32_t*)safe_realloc_array(part->idx, more, sizeof(int32_t));
+            if (!idx) { part->failed = true; break; }
+            part->idx = idx;
+            part->cap = more;
+        }
+        w->first[i] = part->n;
+        w->count[i] = (uint32_t)found;
+        for (int j = 0; j < found; j++) part->idx[part->n++] = nbrs[j].idx;
+    }
+    free(nbrs);
+}
+
+static void near_free(near_t* w) {
+    for (size_t k = 0; k < w->n_parts && w->parts; k++) free(w->parts[k].idx);
+    free(w->parts); free(w->first); free(w->count);
+}
+
+static int near_init(near_t* w, const double* positions, const float* weights, size_t n_pts,
+                     const kd_tree_t* tree, const v7_grm_params_t* params) {
+    *w = (near_t){.positions = positions, .weights = weights, .tree = tree, .params = params, .n_pts = n_pts,
+                  .n_parts = (n_pts + NEAR_PART - 1) / NEAR_PART};
+    w->parts = (near_part_t*)safe_calloc_array(w->n_parts + 1, sizeof(near_part_t));
+    w->first = (size_t*)safe_calloc_array(n_pts + 1, sizeof(size_t));
+    w->count = (uint32_t*)safe_calloc_array(n_pts + 1, sizeof(uint32_t));
+    if (!w->parts || !w->first || !w->count) return -1;
+    pool_parallel_for(params->pool, w->n_parts, near_fill, w);
+    for (size_t k = 0; k < w->n_parts; k++)
+        if (w->parts[k].failed) return -1;
+    return 0;
+}
+
+static const int32_t* near_of(const near_t* w, uint32_t gi, int* n) {
+    *n = (int)w->count[gi];
+    return w->parts[gi / NEAR_PART].idx ? w->parts[gi / NEAR_PART].idx + w->first[gi] : NULL;
+}
+
 // Does the merged plane fit the points this plane owned, not just the average
 // over both? A small roof side disappears in the average of a large roof.
 static bool fits_own_points(const double* positions, const v7_plane_fit_t* merged,
@@ -429,13 +503,10 @@ static int grm_pass(const double* positions,
                    const uint16_t* psids,
                    size_t n_pts,
                    const uint32_t* pool_indices, size_t n_pool,
-                   const kd_tree_t* tree,
+                   const near_t* near,
                    const v7_grm_input_seed_t* seeds, size_t K,
                    const v7_grm_params_t* params,
                    v7_grm_outputs_t* out) {
-    if (!out || !positions || !pool_indices || !tree || !params) return -1;
-    // point_weights is REQUIRED — see v7-plane-fit.h. No silent fallback.
-    if (!point_weights) return -1;
     v7_grm_outputs_init(out);
     out->n_pts = n_pts;
 
@@ -457,9 +528,6 @@ static int grm_pass(const double* positions,
     const double max_degradation    = params->max_degradation;
     const int    max_iters          = params->max_iterations;
     const double stable_threshold   = params->stable_threshold;
-    const double radius_scale       = params->search_radius_scale;
-    const double radius_max         = params->search_radius_max;
-    const double inv_sqrt_density   = 1.0 / sqrt(params->density);
     const double merge_angle_cos    = cos(params->merge_angle_deg     * V7_PI / 180.0);
     const double merge_wall_cos     = cos(params->merge_wall_angle_deg * V7_PI / 180.0);
     const double merge_offset_max   = params->merge_offset_scale * dist_threshold;
@@ -541,21 +609,17 @@ static int grm_pass(const double* positions,
               K, K - (size_t)n_ghost, n_ghost, dist_threshold, max_degradation);
 
     // Reusable scratch buffers.
-    int radius_cap = 64;
-    kd_neighbor_t* nbrs = (kd_neighbor_t*)malloc((size_t)radius_cap * sizeof(kd_neighbor_t));
-    if (!nbrs) goto oom_state;
-
     // Mini-resolve scratch, sized to global N.
     int32_t* best_owner = (int32_t*)safe_malloc_array(n_pts, sizeof(int32_t));
     float*   best_res   = (float*)  safe_malloc_array(n_pts, sizeof(float));
     if (!best_owner || !best_res) {
-        free(nbrs); free(best_owner); free(best_res); goto oom_state;
+        free(best_owner); free(best_res); goto oom_state;
     }
 
     // Frontier stack (LIFO — matches JS frontier.pop()).
     uint32_t* frontier = (uint32_t*)safe_malloc_array(n_pool, sizeof(uint32_t));
     if (!frontier) {
-        free(nbrs); free(best_owner); free(best_res); goto oom_state;
+        free(best_owner); free(best_res); goto oom_state;
     }
 
     int iter_done = 0;
@@ -600,27 +664,16 @@ static int grm_pass(const double* positions,
             const size_t bm_bytes = (n_pts + 7) / 8;
             uint8_t* visited = (uint8_t*)malloc(bm_bytes);
             if (!visited) {
-                free(frontier); free(nbrs); free(best_owner); free(best_res);
+                free(frontier); free(best_owner); free(best_res);
                 goto oom_state;
             }
             memcpy(visited, claims[pi].bitmap, bm_bytes);
             while (f_top > 0) {
                 const uint32_t gi = frontier[--f_top];
-                const double R = search_radius(point_weights, gi,
-                                                radius_scale, radius_max, inv_sqrt_density);
-                double q[3]; query_pt(positions, gi, q);
-                int n_count = 0;
-                for (;;) {
-                    if (kd_radius_search(tree, q, R, nbrs, radius_cap, &n_count) != 0) break;
-                    if (n_count <= radius_cap) break;
-                    radius_cap = n_count + 16;
-                    kd_neighbor_t* p = (kd_neighbor_t*)realloc(nbrs, (size_t)radius_cap * sizeof(kd_neighbor_t));
-                    if (!p) { free(visited); free(frontier); free(nbrs); free(best_owner); free(best_res); goto oom_state; }
-                    nbrs = p;
-                }
-                const int n_use = n_count < radius_cap ? n_count : radius_cap;
+                int n_use = 0;
+                const int32_t* nbrs = near_of(near, gi, &n_use);
                 for (int j = 0; j < n_use; j++) {
-                    const uint32_t nb = (uint32_t)nbrs[j].idx;
+                    const uint32_t nb = (uint32_t)nbrs[j];
                     const size_t byte = nb >> 3;
                     const uint8_t mask = (uint8_t)(1u << (nb & 7));
                     if (visited[byte] & mask) continue;
@@ -742,21 +795,10 @@ static int grm_pass(const double* positions,
                 for (size_t k = 0; k < claims[j].n_members && shared < merge_min_shared; k++) {
                     const uint32_t gj = claims[j].members[k];
                     if (!claim_has(&claims[j], gj)) continue;
-                    const double R = search_radius(point_weights, gj,
-                                                    radius_scale, radius_max, inv_sqrt_density);
-                    double q[3]; query_pt(positions, gj, q);
-                    int n_count = 0;
-                    for (;;) {
-                        if (kd_radius_search(tree, q, R, nbrs, radius_cap, &n_count) != 0) break;
-                        if (n_count <= radius_cap) break;
-                        radius_cap = n_count + 16;
-                        kd_neighbor_t* p = (kd_neighbor_t*)realloc(nbrs, (size_t)radius_cap * sizeof(kd_neighbor_t));
-                        if (!p) { free(frontier); free(nbrs); free(best_owner); free(best_res); goto oom_state; }
-                        nbrs = p;
-                    }
-                    const int n_use = n_count < radius_cap ? n_count : radius_cap;
+                    int n_use = 0;
+                    const int32_t* nbrs = near_of(near, gj, &n_use);
                     for (int q2 = 0; q2 < n_use; q2++) {
-                        if (claim_has(&claims[i], (uint32_t)nbrs[q2].idx)) { shared++; break; }
+                        if (claim_has(&claims[i], (uint32_t)nbrs[q2])) { shared++; break; }
                     }
                 }
                 if (shared < merge_min_shared) continue;
@@ -764,7 +806,7 @@ static int grm_pass(const double* positions,
                 // Try LSQ on union (i first in insertion order, then j).
                 size_t nu = claims[i].n_active + claims[j].n_active;
                 uint32_t* uarr = (uint32_t*)safe_malloc_array(nu, sizeof(uint32_t));
-                if (!uarr) { free(frontier); free(nbrs); free(best_owner); free(best_res); goto oom_state; }
+                if (!uarr) { free(frontier); free(best_owner); free(best_res); goto oom_state; }
                 size_t un = 0;
                 // i's live members (in insertion order)
                 for (size_t k = 0; k < claims[i].n_members; k++) {
@@ -913,13 +955,13 @@ static int grm_pass(const double* positions,
     // ── Spatial coherence ──
     {
         // Vote-tally scratch — shared across all neighbour visits in this
-        // pass. Sized to current radius_cap; grown lazily.
-        int  vote_cap = radius_cap;
+        // pass. Grown lazily.
+        int  vote_cap = 64;
         int* vote_planes = (int*)malloc((size_t)vote_cap * sizeof(int));
         int* vote_counts = (int*)malloc((size_t)vote_cap * sizeof(int));
         if (!vote_planes || !vote_counts) {
             free(vote_planes); free(vote_counts);
-            free(nbrs); free(best_owner); free(best_res); goto oom_state;
+            free(best_owner); free(best_res); goto oom_state;
         }
         size_t total_moves = 0;
         for (int round = 0; round < coh_max_rounds; round++) {
@@ -928,28 +970,22 @@ static int grm_pass(const double* positions,
                 const uint32_t gi = pool_indices[i];
                 const int16_t my = out->owner[gi];
                 if (my < 0) continue;
-                const double R = search_radius(point_weights, gi,
-                                                radius_scale, radius_max, inv_sqrt_density);
-                double q[3]; query_pt(positions, gi, q);
-                int n_count = 0;
-                if (radius_search_grow(tree, q, R, &nbrs, &radius_cap, &n_count) != 0) {
-                    free(nbrs); free(best_owner); free(best_res); goto oom_state;
-                }
-                const int n_use = n_count < radius_cap ? n_count : radius_cap;
+                int n_use = 0;
+                const int32_t* nbrs = near_of(near, gi, &n_use);
                 if (n_use > vote_cap) {
                     vote_cap = n_use + 16;
                     int* vp = (int*)realloc(vote_planes, (size_t)vote_cap * sizeof(int));
                     int* vc = (int*)realloc(vote_counts, (size_t)vote_cap * sizeof(int));
                     if (!vp || !vc) {
                         free(vp ? vp : vote_planes); free(vc ? vc : vote_counts);
-                        free(nbrs); free(best_owner); free(best_res); goto oom_state;
+                        free(best_owner); free(best_res); goto oom_state;
                     }
                     vote_planes = vp; vote_counts = vc;
                 }
                 int n_votes = 0;
                 int total_votes = 0;
                 for (int k = 0; k < n_use; k++) {
-                    const uint32_t nb = (uint32_t)nbrs[k].idx;
+                    const uint32_t nb = (uint32_t)nbrs[k];
                     if (nb == gi) continue;
                     const int16_t nbo = out->owner[nb];
                     if (nbo < 0) continue;
@@ -998,11 +1034,11 @@ static int grm_pass(const double* positions,
 
     // ── Final per-plane refit + build planes_out ──
     out->planes = (v7_grm_plane_t*)safe_calloc_array(K, sizeof(v7_grm_plane_t));
-    if (!out->planes) { free(nbrs); free(best_owner); free(best_res); goto oom_state; }
+    if (!out->planes) { free(best_owner); free(best_res); goto oom_state; }
     out->n_planes = K;
 
     int32_t* plane_count = (int32_t*)safe_calloc_array(K, sizeof(int32_t));
-    if (!plane_count) { free(nbrs); free(best_owner); free(best_res); goto oom_state; }
+    if (!plane_count) { free(best_owner); free(best_res); goto oom_state; }
     for (size_t i = 0; i < n_pool; i++) {
         const int16_t pi = out->owner[pool_indices[i]];
         if (pi >= 0) plane_count[pi]++;
@@ -1035,7 +1071,7 @@ static int grm_pass(const double* positions,
         if (cnt < 3) continue;
         // Collect resolved-owner indices in pool order.
         uint32_t* idx = (uint32_t*)malloc((size_t)cnt * sizeof(uint32_t));
-        if (!idx) { free(plane_count); free(nbrs); free(best_owner); free(best_res); goto oom_state; }
+        if (!idx) { free(plane_count); free(best_owner); free(best_res); goto oom_state; }
         size_t k = 0;
         for (size_t i = 0; i < n_pool; i++) {
             const uint32_t gi = pool_indices[i];
@@ -1071,16 +1107,10 @@ static int grm_pass(const double* positions,
         const uint32_t gi = pool_indices[i];
         const int16_t my = out->owner[gi];
         if (my < 0) continue;
-        const double R = search_radius(point_weights, gi,
-                                        radius_scale, radius_max, inv_sqrt_density);
-        double q[3]; query_pt(positions, gi, q);
-        int n_count = 0;
-        if (radius_search_grow(tree, q, R, &nbrs, &radius_cap, &n_count) != 0) {
-            free(nbrs); free(best_owner); free(best_res); goto oom_state;
-        }
-        const int n_use = n_count < radius_cap ? n_count : radius_cap;
+        int n_use = 0;
+        const int32_t* nbrs = near_of(near, gi, &n_use);
         for (int j = 0; j < n_use; j++) {
-            const uint32_t nb = (uint32_t)nbrs[j].idx;
+            const uint32_t nb = (uint32_t)nbrs[j];
             if (nb == gi) continue;
             const int16_t nbo = out->owner[nb];
             if (nbo >= 0 && nbo != my) { out->ridge_mask[gi] = 1; break; }
@@ -1101,7 +1131,7 @@ static int grm_pass(const double* positions,
         out->residual[gi] = (float)s;
     }
 
-    free(nbrs); free(best_owner); free(best_res);
+    free(best_owner); free(best_res);
 
     for (size_t pi = 0; pi < K; pi++) claim_free(&claims[pi]);
     free(claims); free(plane_n); free(plane_d); free(plane_rms); free(tomb);
@@ -1136,35 +1166,27 @@ typedef struct patch {
 
 // Unowned points within `dist` of the plane, connected to `start`. Writes them
 // to `queue` and returns how many. `seen` is scratch, left all zero.
-static int grow_patch(const double* positions, const float* weights, const kd_tree_t* tree,
-                      const v7_grm_params_t* p, const uint8_t* unowned, uint32_t start,
-                      const v7_plane_fit_t* fit, uint8_t* seen, uint32_t* queue,
-                      kd_neighbor_t** nbrs, int* cap, uint32_t* out_n) {
-    const double inv_sqrt_density = 1.0 / sqrt(p->density);
+static uint32_t grow_patch(const near_t* near, const v7_grm_params_t* p, const uint8_t* unowned, uint32_t start,
+                           const v7_plane_fit_t* fit, uint8_t* seen, uint32_t* queue) {
     uint32_t n = 0;
-    int rc = 0;
     queue[n++] = start; seen[start] = 1;
-    for (uint32_t head = 0; head < n && rc == 0; head++) {
-        double q[3]; query_pt(positions, queue[head], q);
-        const double R = search_radius(weights, queue[head], p->search_radius_scale,
-                                       p->search_radius_max, inv_sqrt_density);
+    for (uint32_t head = 0; head < n; head++) {
         int found = 0;
-        rc = radius_search_grow(tree, q, R, nbrs, cap, &found);
-        for (int k = 0; rc == 0 && k < found && k < *cap; k++) {
-            const uint32_t nb = (uint32_t)(*nbrs)[k].idx;
+        const int32_t* nbrs = near_of(near, queue[head], &found);
+        for (int k = 0; k < found; k++) {
+            const uint32_t nb = (uint32_t)nbrs[k];
             if (seen[nb] || !unowned[nb]) continue;
-            if (abs_d(signed_dist(fit->normal, fit->d, positions + (size_t)nb * 3)) > p->dist_threshold) continue;
+            if (abs_d(signed_dist(fit->normal, fit->d, near->positions + (size_t)nb * 3)) > p->dist_threshold) continue;
             seen[nb] = 1; queue[n++] = nb;
         }
     }
     for (uint32_t i = 0; i < n; i++) seen[queue[i]] = 0;
-    *out_n = n;
-    return rc;
+    return n;
 }
 
 // The largest flat patch of unowned points. best->n stays 0 when there is none.
 static int find_patch(const double* positions, const float* weights, size_t n_pts,
-                      const uint32_t* pool, size_t n_pool, const kd_tree_t* tree,
+                      const uint32_t* pool, size_t n_pool, const near_t* near,
                       const v7_grm_params_t* p, const uint8_t* unowned, patch_t* best) {
     const double min_pts = LOST_MIN_AREA_M2 * p->density;
     uint8_t*  seen  = (uint8_t*)calloc(n_pts, 1);
@@ -1178,7 +1200,7 @@ static int find_patch(const double* positions, const float* weights, size_t n_pt
         if (!unowned[gi] || tried[gi]) continue;
         double q[3]; query_pt(positions, gi, q);
         int found = 0;
-        if (radius_search_grow(tree, q, LOST_START_RADIUS_M, &nbrs, &cap, &found) != 0) { rc = -1; break; }
+        if (radius_search_grow(near->tree, q, LOST_START_RADIUS_M, &nbrs, &cap, &found) != 0) { rc = -1; break; }
         uint32_t n = 0;
         for (int k = 0; k < found && k < cap; k++) {
             if (unowned[nbrs[k].idx]) queue[n++] = (uint32_t)nbrs[k].idx;
@@ -1189,10 +1211,9 @@ static int find_patch(const double* positions, const float* weights, size_t n_pt
             || fit.rms > LOST_MAX_RMS_M) continue;
         bool ok = true;
         for (int round = 0; ok && round < 2; round++) {
-            if (grow_patch(positions, weights, tree, p, unowned, gi, &fit, seen, queue, &nbrs, &cap, &n) != 0) { rc = -1; break; }
+            n = grow_patch(near, p, unowned, gi, &fit, seen, queue);
             ok = n >= 3 && v7_plane_fit_lsq(positions, v7_fit_weights(weights), queue, n, p->up_axis, &fit) == 0;
         }
-        if (rc != 0) break;
         if (!ok) continue;
         for (uint32_t k = 0; k < n; k++) tried[queue[k]] = 1;
         if ((double)n < min_pts || n <= best->n || fit.rms > LOST_MAX_RMS_M
@@ -1216,9 +1237,17 @@ int v7_grm_compute(const double* positions,
                    const v7_grm_input_seed_t* seeds, size_t n_seeds,
                    const v7_grm_params_t* params,
                    v7_grm_outputs_t* out) {
-    int rc = grm_pass(positions, point_weights, psids, n_pts, pool_indices, n_pool, tree,
-                      seeds, n_seeds, params, out);
-    if (rc != 0 || !params->find_lost_sides || n_seeds == 0 || n_pool == 0) return rc;
+    // point_weights is REQUIRED — see v7-plane-fit.h. No silent fallback.
+    if (!out || !positions || !pool_indices || !tree || !params || !point_weights) return -1;
+    near_t near = {0};
+    int rc = n_seeds == 0 || n_pool == 0 ? 0 : near_init(&near, positions, point_weights, n_pts, tree, params);
+    if (rc != 0) v7_grm_outputs_init(out);
+    else rc = grm_pass(positions, point_weights, psids, n_pts, pool_indices, n_pool, &near,
+                       seeds, n_seeds, params, out);
+    if (rc != 0 || !params->find_lost_sides || n_seeds == 0 || n_pool == 0) {
+        near_free(&near);
+        return rc;
+    }
 
     uint8_t* unowned = (uint8_t*)calloc(n_pts, 1);
     v7_grm_input_seed_t* all = (v7_grm_input_seed_t*)
@@ -1232,7 +1261,7 @@ int v7_grm_compute(const double* positions,
     }
     while (rc == 0 && n_lost < LOST_MAX_SEEDS) {
         patch_t best = {0};
-        rc = find_patch(positions, point_weights, n_pts, pool_indices, n_pool, tree, params, unowned, &best);
+        rc = find_patch(positions, point_weights, n_pts, pool_indices, n_pool, &near, params, unowned, &best);
         if (rc != 0 || best.n == 0) { free(best.idx); break; }
         for (uint32_t k = 0; k < best.n; k++) unowned[best.idx[k]] = 0;
         v7_grm_input_seed_t* s = &all[n_seeds + n_lost];
@@ -1245,12 +1274,13 @@ int v7_grm_compute(const double* positions,
     if (rc == 0 && n_lost > 0) {
         memcpy(all, seeds, n_seeds * sizeof(*seeds));
         v7_grm_outputs_free(out);
-        rc = grm_pass(positions, point_weights, psids, n_pts, pool_indices, n_pool, tree,
+        rc = grm_pass(positions, point_weights, psids, n_pts, pool_indices, n_pool, &near,
                       all, n_seeds + n_lost, params, out);
         if (rc == 0) log_pushf(out, "grow-refit-merge: %zu lost roof sides found, second pass", n_lost);
     }
     for (size_t i = 0; i < n_lost; i++) free(owned_idx[i]);
     free(all); free(unowned);
+    near_free(&near);
     if (rc != 0) v7_grm_outputs_free(out);
     return rc;
 }

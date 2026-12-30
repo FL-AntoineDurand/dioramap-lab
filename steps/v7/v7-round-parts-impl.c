@@ -59,9 +59,28 @@ static int cmp_double(const void* a, const void* b) {
     return (x > y) - (x < y);
 }
 
+// Changes the order of v.
 static double median(double* v, size_t n) {
-    qsort(v, n, sizeof(double), cmp_double);
-    return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    const size_t mid = n / 2;
+    for (size_t lo = 0, hi = n - 1; lo < hi;) {     // v[mid] to its place, nothing larger before it
+        const double at = v[lo + (hi - lo) / 2];
+        size_t i = lo, j = hi;
+        for (;;) {
+            while (v[i] < at) i++;
+            while (v[j] > at) j--;
+            if (i >= j) break;
+            const double t = v[i];
+            v[i++] = v[j];
+            v[j--] = t;
+        }
+        if (i == j) { lo = mid > i ? i + 1 : lo; hi = mid < i ? i - 1 : hi; if (mid == i) break; }
+        else if (mid <= j) hi = j;
+        else lo = i;
+    }
+    if (n % 2) return v[mid];
+    double below = v[0];
+    for (size_t i = 1; i < mid; i++) below = fmax(below, v[i]);
+    return 0.5 * (below + v[mid]);
 }
 
 // Root mean square of the smallest `share` of the squares in v.

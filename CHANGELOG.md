@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Roof models compute about four times faster**, with the same result to the byte: 32 buildings of the LoD2 contest take
+  42 s instead of 173, and a block in Caen 1.2 s instead of 3.4 (4 cores, downloads not counted). Closing a very
+  large building takes a minute instead of five.
 - **Roofs end at the ridge, also where the laser saw nothing** (`v7-close-shape` v10): a slope beside a bare
   place could run past the ridge or hip, over the other slope, and corners nearby went missing. Each roof
   now keeps to the side of the ridge its laser points are on, and the edge of a bare place gets no wall when another

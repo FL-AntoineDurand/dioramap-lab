@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include "kd_tree.h"
+#include "v3/thread_pool.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,6 +42,7 @@ typedef struct v7_ts_params {
                                   // Affects only the upward-flip + degenerate-default
                                   // normal; eigenvalues / curvatures / weights are
                                   // rotation-invariant.
+    thread_pool_t* pool;          // its idle threads take part, with the same result; may be NULL
 } v7_ts_params_t;
 
 typedef struct v7_ts_outputs {

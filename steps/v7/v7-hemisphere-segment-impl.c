@@ -374,6 +374,11 @@ int v7_hs_compute(const double* positions,
     seg_acc_t seg_acc = {0};
     int32_t global_seg_id = 0;
     blob_t kde_blob = {0};
+    int32_t* place = NULL;      // per point: where it is in the cluster at hand, or -1
+
+    place = (int32_t*)safe_malloc_array(n_pts, sizeof(int32_t));
+    if (!place) goto oom;
+    for (size_t i = 0; i < n_pts; i++) place[i] = -1;
 
     {
         // Reverse map global→local position-in-eligible-list.
@@ -652,10 +657,7 @@ int v7_hs_compute(const double* positions,
                 continue;
             }
 
-            // Build local-position lookup: global-point-idx → cluster-local-idx.
-            // Use a hash via linear probe over the cluster.
-            // Cheaper for our sizes (≤ a few thousand): just linear search.
-            // (Optimisable later if profile shows it hot.)
+            for (int32_t j = cn - 1; j >= 0; j--) place[cluster_idx.data[j]] = j;
 
             double connect_scale = params->connect_radius_scale;
             double connect_max = params->connect_radius_max;
@@ -675,16 +677,12 @@ int v7_hs_compute(const double* positions,
                 for (size_t k = 0; k < s.out_count; k++) {
                     int32_t hit_global = s.out_indices[k];
                     if (hit_global == (int32_t)idx) continue;
-                    // Linear lookup: find hit_global in cluster_idx.
-                    for (int32_t j = 0; j < cn; j++) {
-                        if (cluster_idx.data[j] == (uint32_t)hit_global && j != i) {
-                            uf_union(&uf, i, j);
-                            break;
-                        }
-                    }
+                    const int32_t j = place[hit_global];
+                    if (j >= 0) uf_union(&uf, i, j);
                 }
                 free(s.out_indices);
             }
+            for (int32_t j = 0; j < cn; j++) place[cluster_idx.data[j]] = -1;
 
             // Collect components.
             // root_to_comp maps representative → array index in components.
@@ -830,6 +828,7 @@ int v7_hs_compute(const double* positions,
     for (size_t i = 0; i < n_peaks; i++) uvec_free(&group_pts[i]);
     free(group_pts);
     free(normal_group_assign);
+    free(place);
     free(peaks);
     free(remap);
     free(basin_weights);
@@ -847,6 +846,7 @@ oom:
         free(group_pts);
     }
     free(normal_group_assign);
+    free(place);
     free(peaks);
     free(remap);
     free(basin_weights);
