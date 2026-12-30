@@ -50,6 +50,15 @@ points on walls: there the deepest value happened to be nearer. The scores of th
 buildings and five other sets stay the same. At a real place in the viewer (48.7145, 2.2457) 42 of 44 buildings do not
 change, and the other two get 1 to 2 m2 more wall.
 
+All numbers above were measured with the outlines before v4 of `v7-roof-outlines`. With v4, wrong outlines are rarer and
+the gain is smaller, but no house gets noticeably worse any more:
+
+| Roofs / walls, with outlines v4 | Before | After |
+|---|---|---|
+| Seed 409 | 98.36 / 93.10 | 98.42 / 96.53 |
+| Seed 421 | 97.94 / 96.09 | 97.94 / 96.15 |
+| The 60 hip houses | 99.5 / 92.5 | 99.5 / 95.6 |
+
 ## Still open
 
 - Where the laser saw little ground under all eaves, the guess stays too shallow (6 of the 16).
