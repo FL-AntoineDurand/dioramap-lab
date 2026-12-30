@@ -60,7 +60,7 @@ Internal names used throughout the code, docs and journal.
 | **scene CRS** | The projection a scene is computed in: that of its country, in metres. |
 | **LiDAR HD** | IGN's national aerial LiDAR programme (~10+ pts/m², classified, COPC). |
 | **COPC** | Cloud-Optimized Point Cloud: LAZ with an octree index for HTTP range reads. |
-| **BD ORTHO / IRC** | IGN orthophotos (RGB and infrared). Infrared photos are used for NDVI vegetation masks in every country. |
+| **BD ORTHO / IRC** | IGN orthophotos (RGB and infrared). Infrared photos are used for NDVI vegetation masks in every country that publishes them; Switzerland uses the greenness of the colour photo. |
 | **nDSM** | Normalized digital surface model (surface minus terrain). |
 | **L93** | Lambert-93 (EPSG:2154), the French projection. Field names that end in `_l93` date from the France-only engine and mean the scene CRS. |
 | **EPT** | Entwine Point Tiles: an octree of small LAZ files, how the US surveys are published. |

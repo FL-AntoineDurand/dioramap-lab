@@ -92,9 +92,7 @@
         "layers": "state photos, terrain and building outlines, no parcels",
         "places": [
           { "id": "de-speyer", "title": "Speyer, the cathedral", "lat": 49.3172, "lon": 8.4424, "radius": 120, "camera": { "distance": 2.0, "at": [0, 0, 20] } },
-          { "id": "de-trier", "title": "Trier, the cathedral", "lat": 49.7562, "lon": 6.6431, "radius": 120, "camera": { "distance": 1.9, "at": [0, 0, 10] } },
-          { "id": "de-koblenz", "title": "Koblenz, the Deutsches Eck", "lat": 50.3642, "lon": 7.6055, "radius": 140, "camera": { "from": 60, "hour": 9 } },
-          { "id": "de-eltz", "title": "Eltz castle", "lat": 50.2053, "lon": 7.3367, "radius": 120, "camera": { "distance": 1.9, "at": [0, 0, 10] } }
+          { "id": "de-koblenz", "title": "Koblenz, the Deutsches Eck", "lat": 50.3642, "lon": 7.6055, "radius": 140, "camera": { "from": 60, "hour": 9 } }
         ]
       },
       {
@@ -143,6 +141,27 @@
           { "id": "de-saarbruecken", "title": "Saarbrücken, the Ludwigskirche", "lat": 49.2318, "lon": 6.9870, "radius": 100, "camera": {} },
           { "id": "de-mettlach", "title": "Mettlach, on the Saar", "lat": 49.4963, "lon": 6.5965, "radius": 130, "camera": {} },
           { "id": "de-voelklingen", "title": "The ironworks of Völklingen", "lat": 49.2489, "lon": 6.8460, "radius": 150, "camera": {} }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "switzerland",
+    "name": "Switzerland",
+    "regions": [
+      {
+        "name": "Switzerland and Liechtenstein",
+        "provider": "ch-swisstopo",
+        "survey": "swissSURFACE3D",
+        "density": "15 to 20, and 25 to 40 where flown since 2024",
+        "layers": "SWISSIMAGE photos at 10 cm, swissALTI3D terrain, swissTLM3D buildings, parcels",
+        "note": "There are no open infrared photos, so lawns and trees are told from the greenness of the colour photo and from the survey's own classes.",
+        "places": [
+          { "id": "ch-chillon", "title": "Chillon castle, on Lake Geneva", "lat": 46.4142, "lon": 6.9275, "radius": 110, "camera": { "from": 215, "hour": 15 } },
+          { "id": "ch-bern", "title": "Bern, the minster", "lat": 46.9472, "lon": 7.4511, "radius": 120, "camera": { "from": 150, "tilt": 30, "distance": 1.6, "at": [0, 20, 32] } },
+          { "id": "ch-lucerne", "title": "Lucerne, the Chapel Bridge", "lat": 47.0516, "lon": 8.3075, "radius": 130, "camera": { "from": 170, "tilt": 28, "distance": 1.0, "at": [0, 0, 5] } },
+          { "id": "ch-st-gallen", "title": "St. Gallen, the abbey", "lat": 47.4233, "lon": 9.3772, "radius": 120, "camera": { "distance": 1.9, "at": [0, 0, 15] } },
+          { "id": "li-vaduz", "title": "Vaduz castle, in Liechtenstein", "lat": 47.1395, "lon": 9.5243, "radius": 120, "camera": { "from": 120, "tilt": 30, "distance": 1.15, "at": [30, 35, 45], "hour": 9.5 } }
         ]
       }
     ]

@@ -373,10 +373,10 @@ static uint32_t le32(const uint8_t* p) {
 
 int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefile_hit_t** out,
                    size_t* out_n) {
-    enum { HEADER = 100, RECORD_HEADER = 8, POLYGON = 5 };
+    enum { HEADER = 100, RECORD_HEADER = 8 };
     *out = NULL;
     *out_n = 0;
-    if (len < HEADER || be32(shp) != 9994 || le32(shp + 32) != POLYGON)
+    if (len < HEADER || be32(shp) != 9994 || !shape_is_polygon(le32(shp + 32)))
         return -1;
     shapefile_hit_t* hits = NULL;
     size_t n = 0, cap = 0;
@@ -390,7 +390,7 @@ int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefi
             goto bad;
         double b[4];
         // A null shape holds its type only.
-        if (le32(shp + o) == POLYGON && size >= 4 + sizeof(b)) {
+        if (shape_is_polygon(le32(shp + o)) && size >= 4 + sizeof(b)) {
             memcpy(b, shp + o + 4, sizeof(b));
             if (b[0] < bbox[2] && b[2] > bbox[0] && b[1] < bbox[3] && b[3] > bbox[1]) {
                 if (n == cap) {

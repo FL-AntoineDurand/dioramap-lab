@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// Plain LAZ files collected into a point container: fields of the old and new
+// LAS and LAZ files collected into a point container: fields of the old and new
 // record layouts, crop, projection, withheld points, damaged files, and the
 // class codes of overlapping flight lines.
 
@@ -15,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <lazperf/readers.hpp>
 #include <lazperf/writers.hpp>
 #include <string>
 #include <vector>
@@ -90,13 +91,38 @@ static int refuse(void*, size_t, double*, double*) {
     return -1;
 }
 
-static void test_fields(int format) {
+// The same records without compression, behind a header of LAS 1.2 or 1.4.
+static std::string make_las(int format, const std::vector<Pt>& pts) {
+    const std::string laz = make_laz(format, pts);
+    lazperf::reader::mem_file in(const_cast<char*>(laz.data()), laz.size());
+    const uint16_t record = format >= 6 ? 30 : 34;
+    const uint32_t start = format >= 6 ? 375 : 227;
+    const uint32_t old_count = format >= 6 ? 0 : static_cast<uint32_t>(pts.size());
+    const uint64_t count = pts.size();
+    std::string las = laz.substr(0, 227);
+    las.resize(start);
+    las[25] = format >= 6 ? 4 : 2;
+    las[104] = static_cast<char>(format >= 6 ? 6 : 3);
+    std::memcpy(&las[96], &start, 4);
+    std::memcpy(&las[105], &record, 2);
+    std::memcpy(&las[107], &old_count, 4);
+    if (format >= 6)
+        std::memcpy(&las[247], &count, 8);
+    for (size_t i = 0; i < pts.size(); i++) {
+        char rec[64];
+        in.readPoint(rec);
+        las.append(rec, record);
+    }
+    return las;
+}
+
+static void test_fields(int format, bool compressed) {
     const std::vector<Pt> pts = {{1010.25, 2010.5, 12.34, 2, false},
                                  {1011, 2011, 20, 6, false},
                                  {1012, 2012, 20, 6, true},
                                  {1300, 2010, 20, 1, false},
                                  {1013, 2013, -3.5, 7, false}};
-    const std::string laz = make_laz(format, pts);
+    const std::string laz = compressed ? make_laz(format, pts) : make_las(format, pts);
     const double bbox[4] = {501000, 4002000, 501100, 4002100};
     laz_points_t* s = laz_points_new(bbox);
     check(laz_points_add(s, u8(laz), laz.size(), bbox, shift, nullptr) == 0, "reads the file");
@@ -181,8 +207,10 @@ static bool overlap_recoded(double height, size_t* n_ground) {
 }
 
 int main() {
-    test_fields(3);
-    test_fields(7);
+    for (const bool compressed : {true, false}) {
+        test_fields(3, compressed);
+        test_fields(7, compressed);
+    }
     size_t ground = 0;
     check(overlap_recoded(0.05, &ground) && ground == 200, "class 18 on the ground is ground");
     check(!overlap_recoded(80, &ground) && ground == 100, "class 18 in the air stays noise");

@@ -40,6 +40,11 @@
 <td><a href="docs/gallery/estonia.md"><img src="docs/gallery/img/ee-tallinn.jpg" alt="The old town of Tallinn in 3D"></a><br><sub><b>Estonia</b>: Tallinn</sub></td>
 <td><a href="docs/gallery/united-states.md"><img src="docs/gallery/img/us-capitol.jpg" alt="The United States Capitol in 3D"></a><br><sub><b>United States</b>: the Capitol</sub></td>
 </tr>
+<tr>
+<td><a href="docs/gallery/switzerland.md"><img src="docs/gallery/img/ch-chillon.jpg" alt="Chillon castle in 3D"></a><br><sub><b>Switzerland</b>: Chillon</sub></td>
+<td><a href="docs/gallery/switzerland.md"><img src="docs/gallery/img/li-vaduz.jpg" alt="Vaduz castle in 3D"></a><br><sub><b>Liechtenstein</b>: Vaduz</sub></td>
+<td><a href="docs/gallery/germany.md"><img src="docs/gallery/img/de-speyer.jpg" alt="The cathedral of Speyer in 3D"></a><br><sub><b>Germany</b>: Speyer</sub></td>
+</tr>
 </table>
 
 More places, by country: [docs/gallery](docs/gallery/README.md).
@@ -52,6 +57,7 @@ More places, by country: [docs/gallery](docs/gallery/README.md).
 | [The Netherlands](docs/gallery/netherlands.md) | all | AHN |
 | [Belgium](docs/gallery/belgium.md) | Flanders and Brussels | DHMV II |
 | [Germany](docs/gallery/germany.md) | Bavaria, Berlin, Rhineland-Palatinate, Saarland, Saxony, and the published part of Brandenburg | one survey per state |
+| [Switzerland](docs/gallery/switzerland.md) | all, with Liechtenstein | swissSURFACE3D |
 | [Estonia](docs/gallery/estonia.md) | all | Maa- ja Ruumiamet |
 | [United States](docs/gallery/united-states.md) | where a 3DEP survey is published, without Alaska and Hawaii | USGS 3DEP |
 
@@ -120,14 +126,14 @@ plugins: [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 complete 3D scene. The chain, in order:
 
 1. **Locate.** Choose the country's data provider and a local scene origin.
-2. **Fetch, on demand and cached.** Laser tiles (COPC, LAZ or Entwine), cut to a disc; colour
+2. **Fetch, on demand and cached.** Laser tiles (COPC, LAZ, LAS or Entwine), cut to a disc; colour
    and infrared orthophotos; terrain, from a service or from the laser points themselves; building outlines
    and parcels where they are open; a lower-resolution surround for the horizon.
 3. **Rasterize.** LiDAR rasters, normalized surface model (nDSM), building mask, ortho
    rasters.
 4. **Co-register.** Align the orthophoto to the LiDAR, then fit the cadastre outlines
    to the LiDAR buildings.
-5. **Classify.** Point normals, NDVI from the infrared photo, normal scatter and
+5. **Classify.** Point normals, NDVI from the infrared photo (or the greenness of the colour one, where there is no infrared), normal scatter and
    near-building masks, then vegetation.
 6. **Ground and parcels.** Ground surface from LiDAR, parcel lines draped on it.
 7. **Shadows.** Detect shadows in the photo, recover **when the photo was taken** by
@@ -368,7 +374,7 @@ resolves to the latest version; each release also has its own.
 
 **Dioramap Lab** produit des **scènes 3D de lieux réels**, intégrables dans n'importe quelle page web, et des
 **modèles 3D de bâtiments (LoD2)** à partir de LiDAR aérien ouvert : LiDAR HD de l'IGN en France, et les données
-équivalentes aux Pays-Bas, en Belgique (Flandre et Bruxelles), en Allemagne (six Länder), en Estonie et aux États-Unis. Il recale
+équivalentes aux Pays-Bas, en Belgique (Flandre et Bruxelles), en Allemagne (six Länder), en Suisse et au Liechtenstein, en Estonie et aux États-Unis. Il recale
 ortho, cadastre et LiDAR, supprime les ombres de la photo aérienne, et permet de poser des modèles 3D (abri, piscine,
 extension) dans la scène. Pour un bâtiment, il trouve les pans de toiture, trace leurs contours, construit les murs et ferme
 le volume. Le moteur est écrit en C et le code est publié sous licence Apache 2.0.

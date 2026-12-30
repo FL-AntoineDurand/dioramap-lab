@@ -82,6 +82,15 @@ The credit is "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de".
 
 The credit is "GeoBasis-DE / LVermGeoRP (dl-de/by-2-0)".
 
+**Switzerland** (`data.geo.admin.ch`, `wms.geo.admin.ch`, `api3.geo.admin.ch`), with Liechtenstein:
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **swissSURFACE3D** (point cloud), **swissALTI3D** (terrain), **SWISSIMAGE** (orthophotos), **swissTLM3D** (building outlines) | swisstopo | [open government data](https://www.swisstopo.admin.ch/en/free-geodata-ogd), source to be named |
+| **Amtliche Vermessung** (parcels) | cantons, through swisstopo | source to be named |
+
+The credit is "© swisstopo".
+
 **Saxony** (`geodienste.sachsen.de`, `open-lidar-data.s3.amazonaws.com`):
 
 | Dataset | Source | Licence |

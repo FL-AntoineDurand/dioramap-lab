@@ -398,6 +398,9 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ept.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/stac-image.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/jp2-tiles.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/stac-sheets.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/greenness.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ch-swisstopo.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-rp.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/us-3dep.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c

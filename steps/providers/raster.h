@@ -30,6 +30,18 @@ int raster_fill_holes(float* z, int width, int height);
 char* zip_read_file(const uint8_t* zip, size_t len, const char* suffix, size_t max_len,
                     size_t* out_len);
 
+// Pieces of the above, for archives too large to download whole.
+enum { ZIP_STORED = 0, ZIP_DEFLATED = 8 };
+typedef struct zip_entry {
+    uint32_t method, packed, size;
+    uint32_t local; // where the file's own header starts in the archive
+} zip_entry_t;
+// Finds the directory from the last bytes of an archive: where it starts in the
+// archive, and its length. Returns 0 when there is none.
+size_t zip_directory(const uint8_t* tail, size_t len, uint32_t* at, uint32_t* size);
+// First file of a directory whose name ends in `suffix`, in lower case.
+bool zip_find_entry(const uint8_t* dir, size_t len, const char* suffix, zip_entry_t* out);
+
 // `pattern` with {x} and {y} replaced. False when `out` is too small.
 bool tile_url(const char* pattern, long x, long y, char* out, size_t out_len);
 
