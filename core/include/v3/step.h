@@ -310,6 +310,12 @@ store_t* step_runner_store(step_context_t* ctx);
 */
 intent_map_t* step_runner_intent_map(step_context_t* ctx);
 
+// Borrow the runner's threads, for pool_parallel_for: a step with a long loop of
+// independent parts gets help from threads that no other step needs. Results must not
+// depend on the order of the parts, and parts must not call step_* functions. Do not
+// submit work to it. NULL without a runner, which pool_parallel_for accepts.
+struct thread_pool* step_runner_pool(step_context_t* ctx);
+
 // ---------------------------------------------------------------------------
 // Nested pipelines
 // ---------------------------------------------------------------------------

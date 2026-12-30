@@ -1,9 +1,9 @@
 {
-  "generated": "2026-12-30T09:56:43.151Z",
-  "total": 216,
+  "generated": "2026-12-30T10:05:04.353Z",
+  "total": 217,
   "categoryCounts": {
     "design": 17,
-    "benchmark": 12,
+    "benchmark": 13,
     "bugfix": 27,
     "development": 80,
     "experiment": 10,
@@ -12,24 +12,24 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 177,
+    "concluded": 178,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
-    "viewer": 5,
+    "viewer": 6,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
     "real-data": 5,
     "v7": 59,
-    "performance": 3,
+    "performance": 4,
     "profiling": 1,
-    "shadow": 1,
-    "normals": 5,
+    "shadow": 2,
+    "normals": 6,
     "kd-tree": 3,
     "simd": 1,
     "lod2": 4,
@@ -41,6 +41,9 @@
     "determinism": 1,
     "random": 1,
     "synthetic": 20,
+    "concurrency": 1,
+    "thread-pool": 1,
+    "copc": 6,
     "walls": 7,
     "wings": 1,
     "closed-shape": 1,
@@ -336,7 +339,6 @@
     "flight-strips": 1,
     "binary-sidecar": 1,
     "map-picker": 1,
-    "copc": 5,
     "ign-api": 1,
     "maplibre": 1,
     "immutability": 2,
@@ -696,6 +698,27 @@
         "2026-12-30-building-models-in-the-viewer"
       ],
       "path": "2026/12/2026-12-30-same-building-same-model.md"
+    },
+    {
+      "id": "2026-12-30-several-cores-in-one-step",
+      "date": "2026-12-30",
+      "title": "Several cores in one step — faster alone, no slower when the server is busy",
+      "category": "benchmark",
+      "status": "concluded",
+      "tags": [
+        "performance",
+        "concurrency",
+        "thread-pool",
+        "shadow",
+        "normals",
+        "copc",
+        "viewer"
+      ],
+      "pipeline": "viewer-full",
+      "refs": [
+        "2026-12-30-faster-steps-on-the-processor"
+      ],
+      "path": "2026/12/2026-12-30-several-cores-in-one-step.md"
     },
     {
       "id": "2026-12-30-walls-that-cut-corners",
