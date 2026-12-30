@@ -161,8 +161,7 @@ static int read_shape(const uint8_t* bytes, size_t len, const double c[3], shape
                     n_points + g.n <= most_points) push_ring(s, &g, &n_points, &n_rings);
         }
         f->plane_id = plane->id;
-        f->kind = plane->plane_type == RG_PLANE_TYPE_WALL || plane->plane_type == RG_PLANE_TYPE_GROUND
-                      ? V7_RO_OTHER : V7_RO_ROOF;
+        f->kind = rg_plane_is_roof_candidate(plane) ? V7_RO_ROOF : V7_RO_OTHER;
         memcpy(f->normal, plane->normal, sizeof(f->normal));
         f->d = plane->d + f->normal[0] * c[0] + f->normal[1] * c[1] + f->normal[2] * c[2];
         f->points = s->points + 3 * first_point;
@@ -263,7 +262,7 @@ static const step_write_t v7_rooftop_objects_writes[] = {
 
 const step_def_t v7_rooftop_objects_def = {
     .name             = "v7-rooftop-objects",
-    .version          = 1,
+    .version          = 2,  // v2: planes typed OTHER are no roof
     .reads            = v7_rooftop_objects_reads,
     .n_reads          = sizeof(v7_rooftop_objects_reads) / sizeof(v7_rooftop_objects_reads[0]),
     .writes           = v7_rooftop_objects_writes,

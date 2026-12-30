@@ -154,6 +154,7 @@ static int pack_planes_section(rg_writer_t* w, const v7_topo_outputs_t* out) {
         // every consumer just READS r.plane_type.
         r.plane_type = (uint8_t)rg_classify_plane_type(
             P->tilt_deg, P->has_class_stats, P->cs_ground, P->cs_total);
+        if (P->no_room) r.plane_type = RG_PLANE_TYPE_OTHER;
         if (rg_writer_record(w, &r, sizeof(r)) != 0) return -1;
     }
     return rg_writer_section_end(w);
@@ -526,7 +527,7 @@ const step_def_t v7_boundary_topology_def = {
     //                   from local positions bbox; mirrors v2 boundary-
     //                   signals.js#L385 (which previously fell back to
     //                   sqrt(1/10)=0.316 when lidar-density was missing).
-    .version          = 6,   // v6: plane_type field (roof/wall/ground) written here (sole classifier) + PLANES record 128→136B — 2026-07-04. Cascades a recompute through all downstream roof-graph steps (their input hash changes), so no per-step bump needed. v5: per-plane oriented side_vec_a/b (drop single side_vec + side_sign_a/b); RIDGE_LINES record 88→96B — 2026-06-11
+    .version          = 7,   // v7: a plane without a room under it (a car, a hedge, a canopy) is typed OTHER. v6: plane_type field (roof/wall/ground) written here (sole classifier) + PLANES record 128→136B — 2026-07-04. Cascades a recompute through all downstream roof-graph steps (their input hash changes), so no per-step bump needed. v5: per-plane oriented side_vec_a/b (drop single side_vec + side_sign_a/b); RIDGE_LINES record 88→96B — 2026-06-11
     .reads            = v7_boundary_topology_reads,
     .n_reads          = sizeof(v7_boundary_topology_reads) / sizeof(v7_boundary_topology_reads[0]),
     .writes           = v7_boundary_topology_writes,

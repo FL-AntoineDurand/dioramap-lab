@@ -130,7 +130,8 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
     }
     for (uint32_t i = 0; i < n; i++) {
         const rg_plane_record_t* p = &planes[i];
-        if (!rg_plane_is_roof_candidate(p) || fabs(p->normal[2]) < 0.05) continue;
+        const bool other = p->plane_type == RG_PLANE_TYPE_OTHER && !(p->flags & RG_PLANE_REJECTED);   // hides the wall behind it
+        if (!(other || rg_plane_is_roof_candidate(p)) || fabs(p->normal[2]) < 0.05) continue;
         size_t m = 0;
         for (uint32_t k = 0; k < b->n_pts; k++) {
             if (b->owner[k] < 0 || (uint32_t)b->owner[k] != p->id || b->gidx[k] >= n_positions) continue;
@@ -300,7 +301,7 @@ static const step_write_t v7_roof_outlines_writes[] = {
 
 const step_def_t v7_roof_outlines_def = {
     .name             = "v7-roof-outlines",
-    .version          = 2,  // v2: a roof goes on over the bare places beside it
+    .version          = 3,  // v3: planes typed OTHER get an outline too, so that walls can stand on them; v2: a roof goes on over the bare places beside it
     .reads            = v7_roof_outlines_reads,
     .n_reads          = sizeof(v7_roof_outlines_reads) / sizeof(v7_roof_outlines_reads[0]),
     .writes           = v7_roof_outlines_writes,

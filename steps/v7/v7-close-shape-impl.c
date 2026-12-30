@@ -2686,7 +2686,7 @@ int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
             size_t k = 0;
             while (k < n_planes && planes[k].id != polygons[i].plane_id) k++;
             if (k == n_planes || planes[k].rejected || planes[k].type == RG_PLANE_TYPE_GROUND ||
-                polygons[i].n_points < 3 || (planes[k].type == RG_PLANE_TYPE_WALL) != walls) continue;
+                planes[k].type == RG_PLANE_TYPE_OTHER || polygons[i].n_points < 3 || (planes[k].type == RG_PLANE_TYPE_WALL) != walls) continue;
             if (walls) add_wall(&s, (int)k, &polygons[i]);
             else if (add_roof(&s, planes, (int)k, &polygons[i]) != 0) goto done;
         }

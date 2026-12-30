@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-roof-outlines",
-  "step_version": 2,
+  "step_version": 3,
   "summary": "Draws the outline of every roof from its laser points, in plan, as whole straight sides. Corners are never searched for: they are the places where two sides meet. An edge only counts where the laser saw something else beyond it.",
   "phases": [
     {"id": "A", "name": "Bare places", "description": "A point of the roof that stands more than 0.5 m from the others, with something else nearer in 6 of the 8 directions, is left out. Where the laser saw nothing at all within 0.7 m between points of one roof, the roof may go on: such places are counted in. So are round towers (round-parts)."},

@@ -11,7 +11,7 @@ import numpy as np
 from surface import Flat
 
 PLANES, CORNERS, PATHS, HOLES = 0x01, 0x06, 0x0B, 0x13
-KINDS = {0: "roof", 1: "roof", 2: "wall", 3: "ground"}   # rg_plane_type_t; 0 = unclassified
+KINDS = {0: "roof", 1: "roof", 2: "wall", 3: "ground", 4: "other"}   # rg_plane_type_t; 0 = unclassified
 REJECTED, OVERHANG = 0x0001, 0x0020
 
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-close-shape",
-  "step_version": 10,
+  "step_version": 11,
   "summary": "Turns the roof outlines and the walls of a building into one closed shape: no gaps, and no wall that cuts through another. The plan is divided into cells by full lines, each cell gets one roof or nothing, and roofs, walls and floor are read off the cells. Neighbouring faces share their corners, so the result is closed whatever the input.",
   "phases": [
     {"id": "A", "name": "Read", "description": "Roof outlines, and walls with the roof edge that carries each of them. Outlines thinner than 0.35 m are ignored. So is a wall at the edge of a bare place: going straight on from most of it, the laser saw nothing up to the next roof, within 4 m, and that roof does not lie lower at the wall. Roofs less than 1.7 m apart in plan form one block. The floor of a block is the ground plane most of its walls stand on, else level at its lowest wall."},

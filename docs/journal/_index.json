@@ -1,8 +1,8 @@
 {
   "generated": "2026-12-30T13:43:05.193Z",
-  "total": 224,
+  "total": 225,
   "categoryCounts": {
-    "development": 84,
+    "development": 85,
     "design": 17,
     "benchmark": 16,
     "bugfix": 27,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 185,
+    "concluded": 186,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,8 +22,8 @@
     "close-shape": 14,
     "ridges": 1,
     "walls": 9,
-    "synthetic": 24,
-    "v7": 66,
+    "synthetic": 25,
+    "v7": 67,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
@@ -56,7 +56,7 @@
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "planes": 2,
+    "planes": 3,
     "closed-shape": 1,
     "corners": 3,
     "rows": 1,
@@ -532,7 +532,9 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1
+    "feasibility": 1,
+    "false-roofs": 1,
+    "clutter": 1
   },
   "milestones": [
     {
@@ -621,6 +623,26 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-room-under-a-roof",
+      "date": "2026-12-30",
+      "title": "A roof has a room under it",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "false-roofs",
+        "clutter",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-slopes-with-few-points",
+        "2026-12-30-whole-sides"
+      ],
+      "path": "2026/12/2026-12-30-room-under-a-roof.md"
+    },
     {
       "id": "2026-12-30-bare-ridges",
       "date": "2026-12-30",

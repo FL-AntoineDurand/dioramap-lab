@@ -742,6 +742,48 @@ static void test_tilt_deg_matches_analytic(void) {
     free(positions); free(owner);
 }
 
+// A plane without a room under it is no roof: a car beside the house, a canopy on
+// its wall. The same strip in the open air, or the same box higher up, is one.
+static bool no_room(double height, double half_wide, bool wall_behind, bool on_slope) {
+    enum { MAX = 4000 };
+    static double pos[MAX * 3];
+    static int16_t owner[MAX];
+    static uint8_t classes[MAX];
+    patch_t P; double org[3] = {0, 0, height};
+    build_patch(&P, 2, 10.0, 0.0, org, half_wide, 2.0, 5, 20);
+    // Of the two directions in the plane, u is the narrow one.
+    size_t n = emit_patch_points(&P, pos, owner, 0, 0);
+    memset(classes, 6, sizeof(classes));
+    const double* u = P.u_dir;
+    if (wall_behind)
+        for (int i = 0; i < 20; i++) for (int j = 0; j < 20; j++, n++) {
+            const double along = -2.0 + i * 0.2, off = half_wide + 0.05;
+            pos[n * 3] = off * u[0] + along * P.v_dir[0]; pos[n * 3 + 1] = off * u[1] + along * P.v_dir[1];
+            pos[n * 3 + 2] = height + j * 0.2; owner[n] = -1;
+        }
+    for (int i = -10; i <= 10; i++) for (int j = -10; j <= 10; j++, n++) {
+        pos[n * 3] = i * 0.4; pos[n * 3 + 1] = j * 0.4; pos[n * 3 + 2] = on_slope ? 0.4 * i * 0.4 : 0.0;
+        owner[n] = -1; classes[n] = 2;
+    }
+    v7_topo_input_seed_t seed; seed_from_patch(&seed, &P);
+    v7_topo_params_t params; params_for_tests(&params);
+    v7_topo_outputs_t out; v7_topo_outputs_init(&out);
+    CHECK(run_topo(pos, n, owner, classes, &seed, 1, &params, &out) == 0);
+    CHECK(out.n_planes == 1 && !out.planes[0].rejected);
+    const bool none = out.planes[0].no_room;
+    v7_topo_outputs_free(&out);
+    return none;
+}
+
+static void test_roof_has_a_room_under_it(void) {
+    CHECK(no_room(1.2, 1.0, false, false));     // a car
+    CHECK(!no_room(2.6, 1.0, false, false));    // a garage
+    CHECK(no_room(3.0, 0.25, true, false));     // a canopy
+    CHECK(!no_room(3.0, 0.25, false, false));   // a narrow strip with nothing behind it
+    CHECK(!no_room(3.0, 1.0, true, false));     // a lean-to
+    CHECK(!no_room(1.9, 1.0, false, true));     // a garage on a slope, near the ground on one side
+}
+
 // ─── main ───────────────────────────────────────────────────────────
 
 int main(void) {
@@ -760,6 +802,7 @@ int main(void) {
     test_ridge_endpoints_on_planes();
     test_class_filter_rejects_veg_plane();
     test_class_filter_rescue_via_ridge();
+    test_roof_has_a_room_under_it();
 
     printf("%d/%d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed == 0 ? 0 : 1;

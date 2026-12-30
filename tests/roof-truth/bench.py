@@ -22,7 +22,7 @@ import numpy as np
 import render
 import watertight
 from graph import read_buildings
-from houses import House, catalogue, flat, gable, random_bare, random_houses, random_patchy, random_rows, random_wings
+from houses import House, catalogue, flat, gable, random_bare, random_clutter, random_houses, random_patchy, random_rows, random_wings
 from scan import scan, write_case
 from score import score
 from straight import jags
@@ -75,7 +75,7 @@ def summary(results):
 
 def report(results, baseline):
     print(f"{'house':20s} {'roof':>6s} {'walls':>6s}  {'roof m²: missing extra':>23s}  {'walls m²: missing extra':>24s} "
-          f"{'worst corner':>13s} {'open':>6s} {'crossing':>8s} {'jags':>5s} {'volume':>7s} {'time':>6s}")
+          f"{'worst corner':>13s} {'open':>6s} {'crossing':>8s} {'jags':>5s} {'false':>5s} {'volume':>7s} {'time':>6s}")
     worse = []
     for name, r in results.items():
         if "error" in r:
@@ -103,11 +103,12 @@ def report(results, baseline):
         print(f"{name:20s} {r['roof']['score']:6.1f} {r['wall']['score']:6.1f}  "
               f"{r['roof']['missing_m2']:15.1f} {r['roof']['extra_m2']:7.1f}  "
               f"{r['wall']['missing_m2']:16.1f} {r['wall']['extra_m2']:7.1f} {corner:>13s} "
-              f"{c['open_m']:6.1f} {c['crossing_m']:8.1f} {r['jags']:5d} {vol:>7s} {r['seconds']:5.0f}s  "
+              f"{c['open_m']:6.1f} {c['crossing_m']:8.1f} {r['jags']:5d} {len(r['false_roofs']):5d} {vol:>7s} {r['seconds']:5.0f}s  "
               + ", ".join(notes))
     m = summary(results)
     total = sum(r["jags"] for r in results.values() if "error" not in r)
-    print(f"{'mean':20s} {m['roof']:6.1f} {m['wall']:6.1f}   jags in all: {total}")
+    false = sum(len(r["false_roofs"]) for r in results.values() if "error" not in r)
+    print(f"{'mean':20s} {m['roof']:6.1f} {m['wall']:6.1f}   jags in all: {total}   false roofs: {false}")
     return worse
 
 
@@ -221,6 +222,7 @@ def main():
     ap.add_argument("--wings", action="store_true", help="with --random: houses with wings and round towers at several heights")
     ap.add_argument("--rows", action="store_true", help="with --random: rows of three to five houses, each with a model of its own")
     ap.add_argument("--bare", action="store_true", help="with --random: N plain houses and N with wings, with bare places along ridges, hips and valleys")
+    ap.add_argument("--clutter", action="store_true", help="with --random: N plain houses and N with wings, with trees, hedges, low boxes and ledges at their walls")
     ap.add_argument("--one-side", action="store_true", help="scan every house from one side only, so that walls cast a shadow; without baseline")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
@@ -231,12 +233,12 @@ def main():
         return self_test()
     if not args.bin or not args.out:
         ap.error("--bin and --out are required")
-    if (args.patchy or args.wings or args.rows or args.bare) and not args.random:
-        ap.error("--patchy, --wings, --rows and --bare go with --random")
+    if (args.patchy or args.wings or args.rows or args.bare or args.clutter) and not args.random:
+        ap.error("--patchy, --wings, --rows, --bare and --clutter go with --random")
     if (args.random or args.one_side) and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
     make = (random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows
-            else random_bare if args.bare else random_houses)
+            else random_bare if args.bare else random_clutter if args.clutter else random_houses)
     houses = make(args.random, args.seed) if args.random else catalogue()
     for house in houses.values():
         house.one_side = args.one_side

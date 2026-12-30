@@ -329,6 +329,18 @@ static void test_bare_ridge(void) {
 
 // Walls that cost more than the roof on them never take the roof away: a small
 // tall block alone, on a larger roof, and beside one of the same height.
+// A car beside the house is outlined, but no part of the shape.
+static void test_other_is_no_roof(void) {
+    reset();
+    flat_roof(0, 0, 8, 10, 3);
+    flat_roof(8.2, 2, 10, 6, 1.4);
+    planes[1].type = RG_PLANE_TYPE_OTHER;
+    run();
+    CHECK(open_edges() == 0);
+    CHECK(count(V7_CS_ROOF) == 1);
+    CHECK_CLOSE(area(V7_CS_ROOF), 80.0, 0.01);
+}
+
 static void test_tall_and_small(void) {
     reset();
     flat_roof(0, 0, 5, 5, 12);
@@ -606,6 +618,7 @@ int main(void) {
     test_unseen_gap();
     test_points_choose_the_roof();
     test_bare_ridge();
+    test_other_is_no_roof();
     test_tall_and_small();
     test_jogs();
     test_overhang_corner();

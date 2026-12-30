@@ -6,6 +6,7 @@
 
 #include "v7-boundary-topology-impl.h"
 #include "v3/safe_alloc.h"
+#include "v7-roof-graph-format.h"
 
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -16,6 +17,14 @@
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
+
+#define ROOM_HEIGHT_M   1.8     // a roof is at least this high above the ground beside it
+#define ROOM_DEPTH_M    0.9     // ... or this wide, where a wall rises behind it
+#define ROOM_REACH_M    4.0     // look this far for the ground and for the wall
+#define WALL_BEHIND_M   0.7     // plan distance to what rises behind
+#define WALL_RISE_M     0.5     // it rises this far above the plane
+#define WALL_BEHIND     0.9     // share of the points that must have it behind them
+#define ROOM_SAMPLES    64      // points asked per plane
 
 // ── Params defaults ────────────────────────────────────────────────
 
@@ -382,6 +391,60 @@ static bool compute_side_axis(const double line_dir[3], const double normal[3],
 
 // ── Phase A: Compose ──────────────────────────────────────────────
 
+// Is there a room under this plane? A roof covers one, so it is at least
+// ROOM_HEIGHT_M above the ground beside it, and it is no strip along the foot or
+// the middle of a wall. Cars, bins and tanks fail the first, canopies, sills and
+// the tops of plinths the second. Returns 1, 0, or -1 when out of memory.
+static int has_room_under(const group_pts_t* g, const v7_topo_input_seed_t* plane, const double* positions,
+                          const uint8_t* classes_local, const kd_tree_t* tree, int up_axis) {
+    const int a0 = up_axis == 0 ? 1 : 0, a1 = up_axis == 2 ? 1 : 2;
+    const double up = plane->normal[up_axis];
+    double mean[2] = {0, 0}, c00 = 0, c01 = 0, c11 = 0;
+    for (size_t i = 0; i < g->n; i++) {
+        mean[0] += positions[g->indices[i] * 3 + a0] / (double)g->n;
+        mean[1] += positions[g->indices[i] * 3 + a1] / (double)g->n;
+    }
+    for (size_t i = 0; i < g->n; i++) {
+        const double x = positions[g->indices[i] * 3 + a0] - mean[0], y = positions[g->indices[i] * 3 + a1] - mean[1];
+        c00 += x * x; c01 += x * y; c11 += y * y;
+    }
+    const double least = ((c00 + c11) / 2.0 - sqrt((c00 - c11) * (c00 - c11) / 4.0 + c01 * c01)) / (double)g->n;
+    const bool narrow = sqrt(12.0 * fmax(least, 0.0)) < ROOM_DEPTH_M;
+
+    int cap = 256, asked = 0, behind = 0;
+    double top = -INFINITY, ground = INFINITY;
+    kd_neighbor_t* near = (kd_neighbor_t*)safe_malloc_array(cap, sizeof(kd_neighbor_t));
+    if (!near) return -1;
+    const size_t step = g->n / ROOM_SAMPLES + 1;
+    for (size_t i = 0; i < g->n; i += step) {
+        const double* p = positions + (size_t)g->indices[i] * 3;
+        const double q[3] = {p[0], p[1], p[2]};
+        int found = 0;
+        while (kd_radius_search(tree, q, ROOM_REACH_M, near, cap, &found) == 0 && found > cap) {
+            kd_neighbor_t* more = (kd_neighbor_t*)safe_realloc_array(near, found, sizeof(kd_neighbor_t));
+            if (!more) { free(near); return -1; }
+            near = more; cap = found;
+        }
+        double sum = 0.0;
+        int n_ground = 0;
+        bool rises = false;
+        for (int k = 0; k < found; k++) {
+            const double* r = positions + (size_t)near[k].idx * 3;
+            if (classes_local && classes_local[near[k].idx] == 2) { sum += r[up_axis]; n_ground++; }
+            const double x = r[a0] - p[a0], y = r[a1] - p[a1];
+            const double over = (plane->normal[0] * r[0] + plane->normal[1] * r[1] + plane->normal[2] * r[2] + plane->d) / up;
+            rises |= x * x + y * y < WALL_BEHIND_M * WALL_BEHIND_M && over > WALL_RISE_M;
+        }
+        // The lowest ground around counts: on a slope a roof can touch the ground on one side.
+        if (n_ground > 0) ground = fmin(ground, sum / n_ground);
+        top = fmax(top, p[up_axis]);
+        asked++; behind += rises;
+    }
+    free(near);
+    if (isfinite(ground) && top - ground < ROOM_HEIGHT_M) return 0;
+    return !(narrow && behind >= WALL_BEHIND * asked);
+}
+
 int v7_topo_compute(const double* positions, size_t n_pts_local,
                     const int16_t* owner,
                     const uint8_t* classes_local,
@@ -672,6 +735,16 @@ int v7_topo_compute(const double* positions, size_t n_pts_local,
     }
     free(unrejected);
     free(cand_rej);
+
+    // Pass 3: what has no room under it is no roof.
+    for (size_t g = 0; g < n_seeds; g++) {
+        v7_topo_plane_t* P = &planes[g];
+        if (P->rejected || rg_classify_plane_type(P->tilt_deg, P->has_class_stats, P->cs_ground, P->cs_total)
+                               == RG_PLANE_TYPE_WALL || 2 * P->cs_ground > P->cs_total) continue;
+        const int room = has_room_under(&groups[g], &seeds[g], positions, classes_local, tree, up_axis);
+        if (room < 0) { free(planes); free(ridges); free(rlines); goto fail; }
+        P->no_room = !room;
+    }
 
     // 5. Free group buffers.
     for (size_t g = 0; g < n_seeds; g++) free(groups[g].indices);
