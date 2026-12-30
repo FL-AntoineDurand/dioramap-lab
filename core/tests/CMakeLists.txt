@@ -714,7 +714,7 @@ foreach(_v7step IN ITEMS
         tile_signals hemisphere_segment normal_cascade_seed density_voids_2
         grow_refit_merge beam_incidence boundary_topology boundary_signals
         boundary_corners boundary_classify   # boundary_merge retired in #76
-        boundary_polygons_2 wall_detect round_parts close_shape rooftop_objects boundary_regularize score_intrinsic
+        boundary_polygons_2 wall_detect round_parts roof_outlines close_shape rooftop_objects boundary_regularize score_intrinsic
         kd_tree polygon_primitives grid_contour
         perbldg_gather   # task #72a — extracted gather helper
         rg_parse)        # task #72b — extracted rg_parse_padded_u32_array helper
@@ -745,6 +745,8 @@ foreach(_v7step IN ITEMS
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-polygon-primitives.c)
         elseif(_v7step STREQUAL "round_parts")
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-round-parts-impl.c)
+        elseif(_v7step STREQUAL "roof_outlines")
+            list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-roof-outlines-impl.c)
         elseif(_v7step STREQUAL "rooftop_objects")
             list(APPEND _v7_extra ${CMAKE_SOURCE_DIR}/../steps/v7/v7-rooftop-objects-impl.c)
         elseif(_v7step STREQUAL "perbldg_gather")

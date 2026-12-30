@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Antoine Durand
+// v7-roof-outlines — pure compute. Draws the outline of a roof from its laser
+// points, in plan, as whole straight sides. Corners are never searched for:
+// they are the places where two sides meet.
+//
+//   1. Contour: a wheel of WHEEL_M radius rolls around the points of the roof.
+//      Where the laser saw nothing at all between those points, or a round tower
+//      stands, the roof may go on: such bare places are counted in.
+//   2. Evidence: a piece of contour only shows where the roof ends when the
+//      laser saw something else just beyond it. It counts less the further away
+//      that is, and not at all beside a bare place or a tower.
+//   3. Sides: of all ways to divide the contour into straight sides, the one
+//      with the lowest cost. A side costs a fixed amount, plus its squared
+//      distance to the contour. Sides along or across the slope cost less,
+//      because roofs mostly end that way.
+//   4. Corners: neighbouring sides are extended until they meet.
+//
+// Frame: metres, x and y in plan.
+
+#ifndef V3_STEPS_V7_ROOF_OUTLINES_IMPL_H
+#define V3_STEPS_V7_ROOF_OUTLINES_IMPL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct v7_ro_disc { double x, y, r; } v7_ro_disc_t;
+
+// All points of the scan by place, to look up what lies beyond a roof.
+typedef struct v7_ro_scan {
+    const double* xy;       // aliases the caller's array, x and y of each point
+    const int*    owner;    // same, the roof each point is on
+    size_t        n;
+    double        x0, y0, cell;
+    int           nx, ny;
+    uint32_t*     start;    // nx * ny + 1
+    uint32_t*     idx;
+} v7_ro_scan_t;
+
+int  v7_ro_scan_init(v7_ro_scan_t* s, const double* xy, const int* owner, size_t n);
+void v7_ro_scan_free(v7_ro_scan_t* s);
+
+// Outline of the roof `own`, whose points are xy (n of them), counter-clockwise.
+// `angle` is the direction of its slope in plan; a flat roof takes the main
+// direction of the building, or NAN to use that of its own points. `hidden`
+// are the round towers. `scan` may be NULL: then every edge counts.
+// *out holds *n_out corners (x, y pairs), which the caller frees; *n_out is 0
+// when the points make no roof. Returns 0, or -1 when out of memory.
+/*@
+  requires n == 0 || \valid_read(xy + (0 .. 2 * n - 1));
+  requires n_hidden == 0 || \valid_read(hidden + (0 .. n_hidden - 1));
+  requires \valid(out) && \valid(n_out);
+  assigns *out, *n_out;
+  ensures \result == 0 || \result == -1;
+*/
+int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro_scan_t* scan,
+                  const v7_ro_disc_t* hidden, size_t n_hidden, double** out, size_t* n_out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
 // v7-wall-detect — step wrapper. Consumes the per-bldg roof-graph TLV from
-// v7-boundary-classify, the LiDAR positions, the per-bldg grm-owner and the
+// v7-roof-outlines, the LiDAR positions, the per-bldg grm-owner and the
 // per-bldg thresholds. Runs v7_wd_compute per building and emits:
 //
 //   - wall-detect-roof-graph (per-bldg TLV) — upstream with PLANES (new walls
@@ -473,7 +473,7 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
 
     const size_t n_buildings = step_array_len(ctx, "per-building-records");
     if (step_array_len(ctx, "building-local-frames")         != n_buildings ||
-        step_array_len(ctx, "boundary-classify-roof-graph") != n_buildings ||
+        step_array_len(ctx, "roof-outlines-graph")            != n_buildings ||
         step_array_len(ctx, "grm-owner")                       != n_buildings ||
         step_array_len(ctx, "bldg-thresholds")                 != n_buildings) {
         fprintf(stderr, "[v7-wall-detect] count mismatch across per-bldg arrays\n");
@@ -495,7 +495,7 @@ static int v7_wall_detect_exec(step_context_t* ctx) {
         if (v7_per_bldg_load_frame(ctx, bi, &gidx, &n_pts, &cx, &cy, &cz) != 0) goto skip_bldg;
 
         const uint8_t* up_bytes = NULL; size_t up_len = 0;
-        if (step_array_read_bytes(ctx, "boundary-classify-roof-graph", bi, &up_bytes, &up_len) != 0
+        if (step_array_read_bytes(ctx, "roof-outlines-graph", bi, &up_bytes, &up_len) != 0
             || !up_bytes || up_len < 32) goto skip_bldg;
 
         const uint8_t* own_bytes = NULL; size_t own_len = 0;
@@ -610,7 +610,7 @@ static const step_read_t v7_wall_detect_reads[] = {
     {.name = "lidar-positions"},
     {.name = "per-building-records",           .array = true},
     {.name = "building-local-frames",          .array = true},
-    {.name = "boundary-classify-roof-graph", .array = true},
+    {.name = "roof-outlines-graph",            .array = true},
     {.name = "grm-owner",                       .array = true},
     {.name = "bldg-thresholds",                 .array = true},
 };
@@ -624,7 +624,7 @@ static const step_write_t v7_wall_detect_writes[] = {
 
 const step_def_t v7_wall_detect_def = {
     .name             = "v7-wall-detect",
-    .version          = 5,  // v5: a wall that two buildings share has no overhang; v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
+    .version          = 6,  // v6: outlines from v7-roof-outlines; v5: a wall that two buildings share has no overhang; v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
     .reads            = v7_wall_detect_reads,
     .n_reads          = sizeof(v7_wall_detect_reads) / sizeof(v7_wall_detect_reads[0]),
     .writes           = v7_wall_detect_writes,

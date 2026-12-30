@@ -15,6 +15,7 @@ int v7_register_steps(void) {
     if (step_register(&v7_grow_refit_merge_def) != 0) return -1;
     if (step_register(&v7_beam_incidence_def) != 0) return -1;
     if (step_register(&v7_boundary_topology_def) != 0) return -1;
+    if (step_register(&v7_roof_outlines_def) != 0) return -1;
     if (step_register(&v7_boundary_signals_def) != 0) return -1;
     if (step_register(&v7_boundary_corners_def) != 0) return -1;
     // v7-boundary-polygons (bp1) retired in task #71 — superseded by

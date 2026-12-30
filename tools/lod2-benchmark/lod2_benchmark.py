@@ -36,17 +36,16 @@ import solid
 from graph import CORNERS, HOLES, PATHS, PLANES, inline_items, read_flats, read_planes
 
 AREAS = ("periurban1", "periurban2", "urban1", "urban2")
-ARTIFACTS = ("closed-roof-graph", "boundary-regularize-roof-graph", "building-local-frames")
+ARTIFACTS = ("closed-roof-graph", "roof-outlines-graph", "building-local-frames")
 PIPELINE = ROOT / "pipelines/smoke/v7.json"
 SOURCE = "https://lod2bench.maps.science"
 MARGIN_M = 5.0              # ground kept around a footprint
 EDGE_M = 0.3                # everything else kept around it: the footprint is the exact roof outline,
                             # and the houses next door would only cost time
 BUILDING, GROUND = 6, 2
-ITERATIONS = 40             # outline clean-up: later rounds change little and take most of the time
 MOST_POINTS = 50_000        # LiDAR of a larger building is thinned out to this
 TILED_POINTS = 300_000      # above this, thinning loses whole roofs: the building is run in tiles
-RETRY = 5, 25_000           # rounds and points for a second try after a failure
+RETRY_POINTS = 25_000       # for a second try after a failure
 MIN_POINTS = 30             # building points needed inside a footprint
 OFF_M = 0.3                 # a LiDAR point further than this from the roof is not explained by it
 SHED_M = 2.5                # roof height where the LiDAR says nothing
@@ -138,13 +137,11 @@ def tiles(footprint, points):
     return [p for g in grid for p in solid.polygons(g.intersection(footprint)) if p.area > 5]
 
 
-def run_pipeline(folder, binary, timeout, case, iterations):
+def run_pipeline(folder, binary, timeout, case):
     """None, or why it failed."""
     pipeline = json.loads(PIPELINE.read_text())
     pipeline["steps"] = [s for s in pipeline["steps"] if not s["step"].startswith(("v7-score", "v7-rooftop"))]
     pipeline["steps"][0]["params"]["spec"] = str(folder / f"{case}.json")
-    clean = next(s for s in pipeline["steps"] if s["step"] == "v7-boundary-regularize")
-    clean["params"]["maxIterations"] = iterations
     (folder / "pipeline.json").write_text(json.dumps(pipeline))
     try:
         with open(folder / "log", "w") as log:
@@ -175,18 +172,18 @@ def outlines_only(data):
 
 def reconstruct(job):
     """Run the pipeline on one building; leaves <folder>/<artifact>.bin or <folder>/failed."""
-    folder, binary, timeout, iterations, keep = job
+    folder, binary, timeout, keep = job
     t = time.time()
-    why = run_pipeline(folder, binary, timeout, "case", iterations)
+    why = run_pipeline(folder, binary, timeout, "case")
     if why:
-        why = run_pipeline(folder, binary, timeout, "small", RETRY[0]) and why
+        why = run_pipeline(folder, binary, timeout, "small") and why
         (folder / "retried").write_text(why or "")
     if why:
         (folder / "failed").write_text(why)
     else:
         for name in reversed(ARTIFACTS):        # the first one marks the building as done
             data = (folder / "out" / f"{name}.bin").read_bytes()
-            (folder / f"{name}.bin").write_bytes(outlines_only(data) if name.endswith("-roof-graph") else data)
+            (folder / f"{name}.bin").write_bytes(outlines_only(data) if name.endswith("-graph") else data)
     if not keep:
         for name in ("case.bin", "small.bin"):
             (folder / name).unlink()
@@ -398,8 +395,8 @@ def run_area(area, args):
                       | (cls[k] == GROUND) & shapely.contains_xy(tile.envelope.buffer(MARGIN_M), xyz[k, 0], xyz[k, 1])]
             pts = {"xyz": xyz[j], "cls": cls[j], "angle": angle[j], "strip": strip[j], "ret": ret[j], "nret": nret[j]}
             write_case(sub, tile, pts)
-            write_case(sub, tile, pts, "small", RETRY[1])
-            todo.append((sub, str(args.bin.resolve()), args.timeout, args.iterations, args.keep))
+            write_case(sub, tile, pts, "small", RETRY_POINTS)
+            todo.append((sub, str(args.bin.resolve()), args.timeout, args.keep))
     del las, xyz, xy, index
     todo.sort(key=lambda j: -(j[0] / "case.bin").stat().st_size)
     with ProcessPoolExecutor(args.jobs) as pool:
@@ -436,7 +433,6 @@ def main():
     p.add_argument("--area", action="append", help="default: the four areas")
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     p.add_argument("--timeout", type=float, default=150, help="seconds per try")
-    p.add_argument("--iterations", type=int, default=ITERATIONS, help="rounds of outline clean-up")
     p.add_argument("--limit", type=int, help="only this many buildings, spread over the area")
     p.add_argument("--geometry", choices=("MultiSurface", "Solid"), default="MultiSurface")
     p.add_argument("--details", action="store_true", help="keep chimneys and dormers, which the benchmark's LoD2 leaves out")
