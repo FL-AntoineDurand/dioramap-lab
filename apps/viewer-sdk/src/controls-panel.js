@@ -37,6 +37,8 @@
 const EXPOSED_VISIBILITY_TOGGLES = [
   { nodeId: 'parcels', label: 'Cadastre outlines' },
 ];
+// Only with `buildings: true`.
+const BUILDINGS_TOGGLE = { nodeId: 'buildings', label: 'Building models' };
 
 function pad2(n) {
   return String(n).padStart(2, '0');
@@ -87,7 +89,8 @@ function buildSunSection(panel) {
  * @param {SceneState}  sceneState — from createSceneState
  * @returns {{ dispose: () => void }}
  */
-export function mountControlsPanel(container, sceneState) {
+export function mountControlsPanel(container, sceneState, { buildings = false } = {}) {
+  const exposed = buildings ? [...EXPOSED_VISIBILITY_TOGGLES, BUILDINGS_TOGGLE] : EXPOSED_VISIBILITY_TOGGLES;
   const panel = document.createElement('div');
   panel.className = 'dioramap-controls';
 
@@ -139,13 +142,13 @@ export function mountControlsPanel(container, sceneState) {
   body.appendChild(togglesContainer);
 
   const rowEls = new Map();
-  if (EXPOSED_VISIBILITY_TOGGLES.length === 0) {
+  if (exposed.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'toggle-empty';
     empty.textContent = '(no layers configured)';
     togglesContainer.appendChild(empty);
   } else {
-    for (const t of EXPOSED_VISIBILITY_TOGGLES) {
+    for (const t of exposed) {
       const row = document.createElement('label');
       row.style.display = 'block';
       const cb = document.createElement('input');
@@ -228,6 +231,10 @@ export function mountControlsPanel(container, sceneState) {
     isCollapsed() { return panel.classList.contains('is-collapsed'); },
     collapse()    { setCollapsed(true); },
     expand()      { setCollapsed(false); },
+    removeToggle(nodeId) {
+      rowEls.get(nodeId)?.parentElement.remove();
+      rowEls.delete(nodeId);
+    },
     dispose() {
       sceneState.removeEventListener('sun-changed', onSunChanged);
       sceneState.removeEventListener('visibility-changed', onVisChanged);

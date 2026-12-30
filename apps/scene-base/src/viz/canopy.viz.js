@@ -27,6 +27,7 @@ const t = (s) => s;
 
 import * as THREE from 'three';
 import { generateLeafTexture } from '../utilities/leaf-sprite.js';
+import { registerPointMesh } from '../scene/replaced-points.js';
 
 export const meta = {
   name: 'Canopy (leaf-textured discs)',
@@ -242,6 +243,10 @@ export function render(ctx, decoded) {
     // (ground / other / canopy) co-located under one collapsible group.
     layer: { id: 'canopy', label: 'Canopy', path: ['Point cloud'], defaultVisible: true },
   });
+  // Points on a building that were taken for leaves go with its model.
+  if (ctx.viewer) {
+    ctx.onCleanup(registerPointMesh(ctx.viewer, mesh, idx.flatMap((i) => Array(INSTANCES_PER_POINT).fill(i))));
+  }
 
   ctx.onCleanup(() => {
     geom.dispose();

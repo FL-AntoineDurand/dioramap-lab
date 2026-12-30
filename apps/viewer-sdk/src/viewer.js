@@ -32,6 +32,7 @@ import * as parcelsMod from '@dioramap/scene-base/viz/parcel-lines';
 import * as discsMod from '@dioramap/scene-base/viz/point-cloud-discs';
 import * as canopyMod from '@dioramap/scene-base/viz/canopy';
 import * as surroundMod from '@dioramap/scene-base/viz/elevation-surround';
+import * as buildingsMod from '@dioramap/scene-base/viz/buildings';
 
 import { Orchestration } from './orchestration.js';
 import { mountControlsPanel } from './controls-panel.js';
@@ -53,6 +54,11 @@ const STALL_MS = 5 * 60 * 1000;
 const LEGACY_ERROR_GRACE_MS = 1500;
 
 const PIPELINE = 'viewer-full';
+// The same scene, plus a textured model of each building (`buildings: true`).
+const BUILDINGS_PIPELINE = 'viewer-buildings';
+const BUILDINGS_ARTIFACTS = ['building-models', 'modelled-flags', 'ortho-rgb-jpeg', 'coreg-offset'];
+// A first visit models each building, long after the rest of the scene is there.
+const BUILDINGS_STEPS = new Set(['model-buildings', 'flag-modelled-points']);
 
 // PLAN-VIEWER-SDK-PORT §5.4 — frozen subscription set.
 //
@@ -97,6 +103,7 @@ const ORCHESTRATION = [
   { id: 'canopy',   label: 'Canopy (leaves)',           mod: canopyMod },
   { id: 'surround', label: 'Surround terrain',          mod: surroundMod },
 ];
+const BUILDINGS_COMPOSER = { id: 'buildings', label: 'Buildings', mod: buildingsMod };
 
 /**
  * @param {Object} cfg
@@ -105,6 +112,8 @@ const ORCHESTRATION = [
  * @param {number}      cfg.lat
  * @param {number}      cfg.lon
  * @param {number}      [cfg.radius=75]
+ * @param {boolean}     [cfg.buildings=false] draw buildings as textured models; plain points
+ *                                             with a processor that has no viewer-buildings
  * @param {Function}    [cfg.onError]          called once per failed run with a DioramapError
  *                                             ({code, message, step, detail, runId, …, toReport()})
  * @param {string}      [cfg.locale]           'fr' | 'en' (default: page / browser language)
@@ -121,12 +130,13 @@ const ORCHESTRATION = [
  */
 export async function mountViewer(cfg) {
   const {
-    container, backendUrl, lat, lon, radius = 75,
+    container, backendUrl, lat, lon, radius = 75, buildings = false,
     onError, onModelSelected, onModelMoved, onModelDeselected,
     locale: localeOpt, issueRepo, reportIssues = true,
     plugins: pluginFactories = [], pluginConfig = {},
   } = cfg;
   const locale = resolveLocale(localeOpt);
+  let pipeline = buildings ? BUILDINGS_PIPELINE : PIPELINE;
 
   // ── Three.js scene ──────────────────────────────────────────────
   const sceneCtx = new Viewer(container, { targetRadius: radius });
@@ -143,11 +153,11 @@ export async function mountViewer(cfg) {
   const orchestration = new Orchestration({
     viewer: sceneCtx,
     sceneState,
-    composers: ORCHESTRATION,
+    composers: buildings ? [...ORCHESTRATION, BUILDINGS_COMPOSER] : ORCHESTRATION,
   });
 
   // ── DOM controls ───────────────────────────────────────────────
-  const panel = mountControlsPanel(container, sceneState);
+  const panel = mountControlsPanel(container, sceneState, { buildings });
 
   // ── V7 loading bar — driven by RUN_STARTED / STEP_STARTED /
   //    STEP_COMPLETE / RUN_COMPLETE from the WSClient. ────────────
@@ -204,9 +214,10 @@ export async function mountViewer(cfg) {
     active: false, terminal: false, runId: null, everConnected: false,
     stepsTotal: 0, stepsCompleted: 0, lastStep: null,
     legacyTimer: null, kindsReady: false, hasSceneCredits: false,
+    pending: new Set(),
   };
   const errCtx = () => ({
-    runId: run.runId, pipeline: PIPELINE, input: runInput,
+    runId: run.runId, pipeline, input: runInput,
     processorVersion: ws.processorVersion, clientVersion: `viewer-sdk ${SDK_VERSION}`,
     backendUrl, everConnected: run.everConnected, lastStep: run.lastStep,
     stepsCompleted: run.stepsCompleted, stepsTotal: run.stepsTotal,
@@ -215,20 +226,28 @@ export async function mountViewer(cfg) {
     run.active = true; run.terminal = false; run.runId = null;
     run.stepsTotal = 0; run.stepsCompleted = 0; run.lastStep = null;
     ws.lastMessageAt = Date.now();
-    ws.run(PIPELINE, runInput,
-      run.hasSceneCredits ? [...SUBSCRIBE_LIST, SCENE_CREDITS] : SUBSCRIBE_LIST);
+    ws.run(pipeline, runInput, [
+      ...SUBSCRIBE_LIST,
+      ...(pipeline === BUILDINGS_PIPELINE ? BUILDINGS_ARTIFACTS : []),
+      ...(run.hasSceneCredits ? [SCENE_CREDITS] : []),
+    ]);
   };
   const retry = () => {
     if (ws.ws && ws.ws.readyState === WebSocket.OPEN && run.kindsReady) startRun();
     else { run.active = true; run.terminal = false; ws.connect(); }
   };
+  // Nothing left to run but the building models.
+  const sceneReady = () => run.stepsTotal > 0 && run.pending.size > 0
+    && [...run.pending].every((s) => BUILDINGS_STEPS.has(s));
   function fail(err) {
     if (run.terminal) return;
     run.terminal = true;
     run.active = false;
     clearTimeout(run.legacyTimer);
     console.error('[viewer-sdk] run failed:', err.code, err.message, err.toReport());
-    loadingBar.onRunFailed(err, { onRetry: retry });
+    // The scene is complete without its building models: no card over it.
+    if (sceneReady()) loadingBar.onRunComplete();
+    else loadingBar.onRunFailed(err, { onRetry: retry });
     notifyPlugins('onRunFailed', err);
     if (onError) {
       try { onError(err); } catch (e) { console.error('[viewer-sdk] onError handler threw', e); }
@@ -255,10 +274,10 @@ export async function mountViewer(cfg) {
   // We need the CATALOG response to know each artifact's kind for decoding.
   ws.addEventListener('session', () => {
     run.active = true;
-    ws.catalog(PIPELINE);
+    ws.catalog(pipeline);
   });
   ws.addEventListener('catalog', ({ detail }) => {
-    if (detail.pipeline !== PIPELINE) return;
+    if (detail.pipeline !== pipeline) return;
     orchestration.setKinds(detail.artifacts ?? []);
     run.kindsReady = true;
     // D5a: data credits. They depend on the scene's country, so a processor
@@ -333,6 +352,12 @@ export async function mountViewer(cfg) {
 
   ws.addEventListener('error-msg', ({ detail }) => {
     console.warn('[viewer-sdk] server error:', detail);
+    if (detail.code === 'UNKNOWN_PIPELINE' && pipeline === BUILDINGS_PIPELINE) {
+      pipeline = PIPELINE; // a processor from before building models
+      panel.removeToggle('buildings');
+      ws.catalog(pipeline);
+      return;
+    }
     const err = errorFromServerError(detail, errCtx());
     if (detail.step) {
       // Step failure. Processors ≥ 0.3.0 follow up with RUN_FAILED (full
@@ -363,6 +388,7 @@ export async function mountViewer(cfg) {
   ws.addEventListener('run-started', ({ detail }) => {
     run.runId = detail.run_id ?? null;
     run.stepsTotal = detail.step_plan?.length ?? 0;
+    run.pending = new Set(detail.step_plan ?? []);
   });
   ws.addEventListener('step-started', ({ detail }) => {
     run.lastStep = detail.step ?? null;
@@ -371,6 +397,8 @@ export async function mountViewer(cfg) {
   ws.addEventListener('step-complete', ({ detail }) => {
     run.stepsCompleted += 1;
     loadingBar.onStepComplete(detail);
+    run.pending.delete(detail.step);
+    if (sceneReady()) loadingBar.onSceneReady();
   });
   ws.addEventListener('run-complete', () => {
     if (run.terminal) return;

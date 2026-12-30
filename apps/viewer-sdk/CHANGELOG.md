@@ -6,6 +6,13 @@ add/remove curated `EXPOSED_VISIBILITY_TOGGLES` entries (PLAN-VIEWER-SDK-PORT
 
 ## Unreleased
 
+- **Buildings as textured models**, with `buildings: true` in `init`. The scene appears as before.
+  When the models arrive, they take the place of the laser points of each building: roofs with the
+  aerial photo, plain walls. Buildings without a good model stay as points. The first visit to a place
+  takes minutes for the models, with a small note at the bottom instead of the loading card; later
+  visits, also to a place next to it, find them in the cache. New toggle "Building models" (only with this
+  option) and `setBuildingsVisible(bool)`. Needs a processor with the `viewer-buildings` pipeline;
+  with an older one the viewer falls back to points. Off by default.
 - **Data credits follow the scene's country.** With a processor that has the
   `scene-credits` artifact, the "Data: …" credits come with the scene (IGN and
   cadastre in France, AHN, Beeldmateriaal and Kadaster in the Netherlands,

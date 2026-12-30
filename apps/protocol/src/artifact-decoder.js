@@ -61,6 +61,7 @@ const POINT_COLUMN_SCHEMA = {
   ['lidar-num-returns']:     { dtype: 'u8',  components: 1 },
   ['canopy-flags']:          { dtype: 'u8',  components: 1 },
   ['grass-flags']:           { dtype: 'u8',  components: 1 },
+  ['modelled-flags']:        { dtype: 'u8',  components: 1 },
   // V7 raw LAZ optional columns + derived (loader.tcbd_parse +
   // v7-beam-incidence). Beam-directions is interleaved bx,by,bz unit
   // vectors — visualised by per-point-rgb-cloud with abs-vec3-f32.
@@ -90,6 +91,7 @@ export function decodeArtifact(kind, name, buffer) {
     }
     return decodeRoofGraphTLV(kind, bytes);
   }
+  if (name === 'building-models') return decodeBuildingModels(kind, bytes);
   switch (kind) {
     case AK['OPAQUE_JSON']:
       return decodeOpaqueJson(bytes);
@@ -136,6 +138,47 @@ function decodeRoofGraphArray(bytes) {
     n: outer.n,
     items: outer.items,
   };
+}
+
+// building-models — records of steps/buildings/building-model-format.h, back to back.
+// `faces` is absent when the building has no model (see `status`).
+const MODEL_STATUS = ['ok', 'no-model', 'too-large', 'poor', 'failed'];
+const FACE_KIND = { 1: 'roof', 2: 'wall', 3: 'floor' };
+
+function decodeBuildingModels(kind, bytes) {
+  const dv = new DataView(bytes);
+  const models = [];
+  let off = 0;
+  while (off + 64 <= bytes.byteLength) {
+    const len = dv.getUint32(off, true);
+    const version = dv.getUint32(off + 4, true);
+    if (version !== 1) throw new Error(`building-models version ${version} is not supported`);
+    if (len < 64 || len % 8 || off + len > bytes.byteLength) throw new Error(`building-models: bad record at ${off}`);
+    const status = dv.getUint32(off + 8, true);
+    const [nCorners, nRings, nIndices] = [20, 24, 28].map((o) => dv.getUint32(off + o, true));
+    const m = {
+      status: MODEL_STATUS[status] ?? String(status),
+      n_points: dv.getUint32(off + 12, true),
+      explained: dv.getFloat32(off + 16, true),
+      origin: [32, 40, 48].map((o) => dv.getFloat64(off + o, true)),
+    };
+    if (status === 0) {
+      const ringsAt = off + 64 + 12 * nCorners;
+      const indicesAt = ringsAt + 16 * nRings;
+      if (indicesAt + 4 * nIndices > off + len) throw new Error(`building-models: bad record at ${off}`);
+      m.corners = new Float32Array(bytes, off + 64, 3 * nCorners);
+      m.faces = [];
+      for (let r = 0; r < nRings; r++) {
+        const [plane, bits, first, count] = new Uint32Array(bytes, ringsAt + 16 * r, 4);
+        const ring = Array.from(new Uint32Array(bytes, indicesAt + 4 * first, count));
+        if (bits & 0x20) m.faces[m.faces.length - 1].holes.push(ring);
+        else m.faces.push({ plane, kind: FACE_KIND[bits & 0x0f], overhang: !!(bits & 0x10), outline: ring, holes: [] });
+      }
+    }
+    models.push(m);
+    off += len;
+  }
+  return { kind, n: models.length, models };
 }
 
 function decodeOpaqueJson(bytes) {

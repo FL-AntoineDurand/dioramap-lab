@@ -47,6 +47,7 @@ export async function init(config) {
     backendUrl = DEFAULT_BACKEND,
     lat, lon,
     radius = 75,
+    buildings = false,
     features: _features = {},
     onReady,
     onModelSelected,
@@ -77,7 +78,7 @@ export async function init(config) {
   const viewer = await mountViewer({
     container: el,
     backendUrl: fullBackend,
-    lat, lon, radius,
+    lat, lon, radius, buildings,
     onError,
     onModelSelected, onModelMoved, onModelDeselected,
     locale, issueRepo, reportIssues,
@@ -111,6 +112,7 @@ export async function init(config) {
     setTerrainVisible:  (_v) => { warnOnce('setTerrainVisible'); },
     setSurroundVisible: (_v) => { warnOnce('setSurroundVisible'); },
     setEDLEnabled:      (_v) => { warnOnce('setEDLEnabled'); },
+    setBuildingsVisible: (v) => viewer.sceneState.visibility.setVisible('buildings', v),
     setSunEnabled:      (v)  => viewer.sceneState.sun.setEnabled(v),
 
     // Internal handles for V3+ wiring; not part of the public API.

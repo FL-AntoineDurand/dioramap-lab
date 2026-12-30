@@ -517,8 +517,20 @@ static int scan_disk(const char* root, scan_item_t** out, size_t* out_len) {
 // ----------------------------------------------------------------------------
 
 store_t* store_open(const store_config_t* cfg) {
-    if (!cfg || !cfg->root_dir) {
+    if (!cfg) {
         return NULL;
+    }
+    if (!cfg->root_dir) {
+        store_t* m = calloc(1, sizeof(store_t));
+        if (!m) {
+            return NULL;
+        }
+        m->hot_budget_bytes = UINT64_MAX;
+        pthread_mutex_init(&m->lock, NULL);
+        pthread_mutex_init(&m->janitor_lock, NULL);
+        pthread_cond_init(&m->janitor_wake, NULL);
+        pthread_cond_init(&m->demotion_done_cv, NULL);
+        return m;
     }
     if (strlen(cfg->root_dir) > STORE_MAX_ROOT_LEN) {
         return NULL;
@@ -624,17 +636,19 @@ void store_close(store_t* s) {
     }
 
     // Drain hot entries to disk so the cache survives restart.
-    pthread_mutex_lock(&s->lock);
-    drain_hot_tier_locked(s);
-    pthread_mutex_unlock(&s->lock);
+    if (s->root_dir) {
+        pthread_mutex_lock(&s->lock);
+        drain_hot_tier_locked(s);
+        pthread_mutex_unlock(&s->lock);
 
-    LOG_EVENT(SUB_STORE, LOG_INFO, EV_STORE_CLOSED, LF_STR("root", s->root_dir),
+        LOG_EVENT(SUB_STORE, LOG_INFO, EV_STORE_CLOSED, LF_STR("root", s->root_dir),
               LF_UINT("entries", s->index_count), LF_UINT("total_bytes", s->total_bytes),
               LF_UINT("hits", atomic_load_explicit(&s->hits, memory_order_relaxed)),
               LF_UINT("misses", atomic_load_explicit(&s->misses, memory_order_relaxed)),
               LF_UINT("writes", atomic_load_explicit(&s->writes, memory_order_relaxed)),
               LF_UINT("evictions", atomic_load_explicit(&s->evictions, memory_order_relaxed)),
               LF_UINT("demotions", atomic_load_explicit(&s->demotions, memory_order_relaxed)));
+    }
 
     for (size_t i = 0; i < s->index_cap; i++) {
         if (s->index[i]) {
@@ -794,8 +808,7 @@ int store_put(store_t* s, const hash_t* key, uint8_t* bytes, size_t len) {
     // for hot entries. On failure (rc!=0) ownership stays with the
     // caller and store_put MUST NOT free. cached_compute relies on this
     // to avoid double-frees when retrying after a transient write fail.
-    int rc = write_warm_file(s->root_dir, &h, bytes, len);
-    if (rc != 0) {
+    if (s->root_dir && write_warm_file(s->root_dir, &h, bytes, len) != 0) {
         return -1; // caller frees
     }
 
@@ -895,12 +908,8 @@ int store_forget(store_t* s, const hash_t* h) {
 
     // Unlink the .bin file. The file may already be gone (which is the
     // exact case this function is for) — ignore unlink failures.
-    char hex[65];
-    hash_format_hex(h, hex);
     char path[STORE_PATH_BUFSZ];
-    int n = snprintf(path, sizeof(path), "%s/%c%c/%c%c/%s.bin",
-                     s->root_dir, hex[0], hex[1], hex[2], hex[3], hex);
-    if (n > 0 && (size_t)n < sizeof(path)) {
+    if (s->root_dir && hash_to_path(s->root_dir, h, path, sizeof(path)) == 0) {
         unlink(path);
     }
 

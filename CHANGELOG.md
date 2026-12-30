@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Buildings as textured models** (new pipeline `viewer-buildings`, new steps `model-buildings` and
+  `flag-modelled-points`): the scene of `viewer-full` plus a closed model of each building, which the viewer
+  draws with the aerial photo in place of the laser points (`buildings: true`, off by default). Each building is
+  cached by its own laser points, so scenes that overlap share the work, with or without a cadastre.
+  A step can run other steps of its own (`step_run_nested`). See `docs/plan/PLAN-BUILDING-MODELS.md`.
+- **The same building always gets the same model** (`v7-boundary-regularize` v21): its random moves
+  no longer depend on what else the processor computes. A building computed alone stays the same to the byte.
 - **Very large buildings no longer stop the processor** (`v7-boundary-regularize`): a building that
   needed more than 64 new corners aborted the whole program. The room now grows with the number of
   roofs. Closing such a building (`v7-close-shape`) takes minutes instead of tens of minutes, with the

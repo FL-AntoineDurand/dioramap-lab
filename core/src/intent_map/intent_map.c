@@ -235,16 +235,13 @@ static int scan_log_locked(intent_map_t* m) {
 // ----------------------------------------------------------------------------
 
 intent_map_t* intent_map_open(const char* log_path) {
-    if (!log_path) {
-        return NULL;
-    }
     intent_map_t* m = calloc(1, sizeof(*m));
     if (!m) {
         return NULL;
     }
     m->log_fd = -1;
-    m->log_path = strdup(log_path);
-    if (!m->log_path) {
+    m->log_path = log_path ? strdup(log_path) : NULL;
+    if (log_path && !m->log_path) {
         free(m);
         return NULL;
     }
@@ -257,6 +254,9 @@ intent_map_t* intent_map_open(const char* log_path) {
         return NULL;
     }
 
+    if (!log_path) {
+        return m;
+    }
     if (mkdir_parents(log_path) != 0) {
         free(m->log_path);
         pthread_mutex_destroy(&m->lock);
@@ -338,6 +338,9 @@ static int write_record_locked(intent_map_t* m, const hash_t* identity,
     }
     rec[64] = flags;
 
+    if (!m->log_path) {
+        return apply_record_locked(m, rec);
+    }
     // O_APPEND + single write of 65 B (<< PIPE_BUF) is atomic across processes.
     ssize_t n = write(m->log_fd, rec, sizeof(rec));
     if (n != (ssize_t)sizeof(rec)) {
@@ -379,7 +382,7 @@ int intent_map_flush(intent_map_t* m) {
 }
 
 int intent_map_compact(intent_map_t* m) {
-    if (!m) {
+    if (!m || !m->log_path) {
         return -1;
     }
     pthread_mutex_lock(&m->lock);

@@ -37,7 +37,8 @@ extern "C" {
 typedef struct store store_t;
 
 typedef struct store_config {
-    const char* root_dir;        // cache root; created if missing
+    const char* root_dir;        // cache root; created if missing. NULL = nothing on disk: every
+                                 // entry stays on the heap until store_close, budgets are ignored
     uint64_t budget_bytes;       // warm-tier disk budget; 0 = no disk eviction
     uint64_t hot_budget_bytes;   // hot-tier heap budget; 0 = hot tier disabled
     double janitor_interval_sec; // 0 = no background janitor (manual eviction only)

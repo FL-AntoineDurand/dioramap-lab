@@ -6,6 +6,10 @@ documented minor bump.
 
 ## Unreleased
 
+- **Building models** (`viz/buildings`): textured roofs and plain walls from the `building-models`
+  artifact, in place of the laser points they stand for. New `scene/replaced-points`: a composer that
+  draws points registers its instanced mesh, and another one says which points to leave out. The disc
+  and canopy composers do. Without `building-models` nothing changes.
 - **Stray diagnostic logs removed** (`scene/create-scene.js`). Two `console.log` calls — `[scene-base] init camera …` (camera-framing computation dump from the v0.6.1 fix) and `[scene-base] dimensions dump …` (WebGLRenderer mount diagnostic) — were both gated by a comment saying "After this is verified across viewports, drop or gate behind a debug flag." Verified end-to-end on the agri-map.fr embed; dropped. No other behavior change. Will ship with the next viewer-sdk release that re-bundles scene-base.
 
 ## 0.1.0 — 2026-04-27 (S7 milestone — first packaged cut)

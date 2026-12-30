@@ -377,6 +377,24 @@ static int cmp_hash_bytes(const void* a, const void* b) {
                   sizeof(((hash_t*)0)->bytes));
 }
 
+// Hash name and version of every {"step": name} in a params document.
+static void hash_nested_steps(hash_state_t* s, const json_t* j) {
+    size_t i;
+    const char* key;
+    json_t* v;
+    if (json_is_array(j)) {
+        json_array_foreach(j, i, v) hash_nested_steps(s, v);
+    } else if (json_is_object(j)) {
+        const char* name = json_string_value(json_object_get(j, "step"));
+        const step_def_t* def = name ? step_lookup(name) : NULL;
+        if (def) {
+            hash_stream_update(s, name, strlen(name) + 1);
+            hash_stream_update(s, &def->version, sizeof(def->version));
+        }
+        json_object_foreach((json_t*)(uintptr_t)j, key, v) hash_nested_steps(s, v);
+    }
+}
+
 // Compute the step identity hash per arch doc §9.1:
 //   hash = xxh3(name, version, params, sorted_read_hashes_joined)
 // Reads are sorted by hash bytes so the step author can reorder reads[] in
@@ -407,6 +425,11 @@ static hash_t compute_step_identity_hash(const step_def_t* def, const char* para
     hash_stream_update(s, "\0", 1);
     for (size_t i = 0; i < n_reads; i++) {
         hash_stream_update(s, sorted[i].bytes, sizeof(sorted[i].bytes));
+    }
+    if (def->nested && params_json) {
+        json_t* params = json_loads(params_json, 0, NULL);
+        hash_nested_steps(s, params);
+        json_decref(params);
     }
     hash_t out = hash_stream_finalize(s);
     free(sorted);
@@ -1682,6 +1705,141 @@ static int build_dependency_graph(run_state_t* rs) {
     }
     free(fill_idx);
     return 0;
+}
+
+// ----------------------------------------------------------------------------
+// Nested runs
+// ----------------------------------------------------------------------------
+
+// Run what `name` needs, then the step that writes it. `state` per step:
+// 0 = not run, 1 = being run, 2 = done.
+static int nested_produce(step_context_t* outer, runner_t* r, run_state_t* rs, uint8_t* state, const char* name) {
+    hash_t have;
+    pthread_mutex_lock(&rs->lock);
+    const bool found = artifact_map_get_locked(rs, name, &have);
+    pthread_mutex_unlock(&rs->lock);
+    if (found) {
+        return 0;
+    }
+    const size_t idx = find_writer_step(rs->pipeline, name);
+    if (idx == (size_t)-1 || state[idx] != 0) {
+        return step_fail(outer, V3_ERR_INTERNAL, "nested pipeline '%s' cannot produce '%s'",
+                         pipeline_name(rs->pipeline), name);
+    }
+    state[idx] = 1;
+    const step_def_t* def = pipeline_step_def_at(rs->pipeline, idx);
+    for (size_t i = 0; i < def->n_reads; i++) {
+        if (nested_produce(outer, r, rs, state, def->reads[i].name) != 0) {
+            return -1;
+        }
+    }
+    pthread_mutex_lock(&outer->rs->lock);
+    const bool cancelled = outer->rs->cancel;
+    pthread_mutex_unlock(&outer->rs->lock);
+    if (cancelled) {
+        return step_fail(outer, V3_ERR_CANCELLED, "run cancelled");
+    }
+    bool hit;
+    if (execute_step(r, rs, idx, &hit) != 0) {
+        const v3_error_sink_t* sink = v3_error_current();
+        if (!sink || sink->step.code == V3_ERR_NONE) {
+            step_fail(outer, V3_ERR_INTERNAL, "nested step '%s' failed", def->name);
+        }
+        return -1;
+    }
+    state[idx] = 2;
+    return 0;
+}
+
+static int copy_artifact(store_t* from, store_t* to, const hash_t* h) {
+    store_handle_t src;
+    if (store_lookup(from, h, &src) != 0) {
+        return -1;
+    }
+    uint8_t* bytes = malloc(src.len ? src.len : 1);
+    if (bytes && src.len) {
+        memcpy(bytes, src.bytes, src.len);
+    }
+    const int rc = bytes ? store_put(to, h, bytes, src.len) : -1;
+    if (rc != 0) {
+        free(bytes);
+    }
+    store_release(from, &src);
+    return rc;
+}
+
+int step_run_nested(step_context_t* ctx, const pipeline_t* p, nested_mode_t mode,
+                    const nested_artifact_t* in, size_t n_in, const char* const* want,
+                    size_t n_want, hash_t* out) {
+    if (!ctx || !p || (n_in && !in) || (n_want && (!want || !out))) {
+        return -1;
+    }
+    runner_t* const outer = ctx->runner;
+    runner_t own = {.pool = outer->pool};
+    runner_t* r = outer;
+    run_state_t rs = {.pipeline = p};
+    snprintf(rs.run_id, sizeof(rs.run_id), "%s", ctx->rs->run_id);
+    uint8_t* state = calloc(pipeline_step_count(p) + 1, 1);
+    if (!state) {
+        return -1;
+    }
+    if (pthread_mutex_init(&rs.lock, NULL) != 0) {
+        free(state);
+        return -1;
+    }
+    int rc = 0;
+    if (mode == NESTED_PRIVATE) {
+        const store_config_t in_memory = {0};
+        own.store = store_open(&in_memory);
+        own.intent_map = intent_map_open(NULL);
+        r = &own;
+        rc = own.store && own.intent_map ? 0 : -1;
+    }
+    for (size_t i = 0; i < n_in && rc == 0; i++) {
+        if (r != outer) {
+            rc = copy_artifact(outer->store, r->store, &in[i].hash);
+        }
+        pthread_mutex_lock(&rs.lock);
+        rc = rc != 0 ? rc : artifact_map_put_locked(&rs, in[i].name, &in[i].hash);
+        pthread_mutex_unlock(&rs.lock);
+    }
+    for (size_t i = 0; i < n_want && rc == 0; i++) {
+        rc = nested_produce(ctx, r, &rs, state, want[i]);
+        pthread_mutex_lock(&rs.lock);
+        if (rc == 0 && !artifact_map_get_locked(&rs, want[i], &out[i])) {
+            rc = -1;
+        }
+        pthread_mutex_unlock(&rs.lock);
+        if (rc == 0 && r != outer) {
+            rc = copy_artifact(r->store, outer->store, &out[i]);
+        }
+    }
+    for (size_t i = 0; i < rs.n_artifacts; i++) {
+        free(rs.artifacts[i].name);
+    }
+    free(rs.artifacts);
+    pthread_mutex_destroy(&rs.lock);
+    free(state);
+    store_close(own.store);
+    intent_map_close(own.intent_map);
+    return rc;
+}
+
+hash_t step_nested_identity(const pipeline_t* p, const nested_artifact_t* in, size_t n_in) {
+    hash_state_t* s = hash_stream_open();
+    hash_stream_update(s, "nested-v1", 10);
+    for (size_t i = 0; i < pipeline_step_count(p); i++) {
+        const step_def_t* def = pipeline_step_def_at(p, i);
+        const char* params = pipeline_step_params_at(p, i);
+        hash_stream_update(s, def->name, strlen(def->name) + 1);
+        hash_stream_update(s, &def->version, sizeof(def->version));
+        hash_stream_update(s, params ? params : "", params ? strlen(params) + 1 : 1);
+    }
+    for (size_t i = 0; i < n_in; i++) {
+        hash_stream_update(s, in[i].name, strlen(in[i].name) + 1);
+        hash_stream_update(s, in[i].hash.bytes, sizeof(in[i].hash.bytes));
+    }
+    return hash_stream_finalize(s);
 }
 
 int runner_run(runner_t* r, const pipeline_t* pipeline, const void* input_bytes, size_t input_len,

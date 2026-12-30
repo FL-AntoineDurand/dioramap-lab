@@ -329,6 +329,17 @@ target_include_directories(extract_buildings_test PRIVATE
 target_link_libraries(extract_buildings_test PRIVATE dioramap_runner jansson m)
 add_test(NAME extract_buildings_test COMMAND extract_buildings_test)
 
+# Building models of the viewer. They need the v7 roof graph.
+if(TARGET dioramap_steps_building_models)
+    add_executable(building_models_test building_models_test.c)
+    target_include_directories(building_models_test PRIVATE
+        ${CMAKE_SOURCE_DIR}/../steps/buildings ${CMAKE_SOURCE_DIR}/../steps/v7)
+    target_link_libraries(building_models_test PRIVATE
+        dioramap_steps_building_models dioramap_steps_v7 dioramap_steps_buildings dioramap_runner jansson m)
+    add_test(NAME building_models_test COMMAND building_models_test)
+endif()
+add_test(NAME pipelines_in_sync COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/pipelines_in_sync.py)
+
 # Country providers (steps/providers/) and reading COPC tiles by byte range.
 add_executable(providers_test providers_test.c)
 target_link_libraries(providers_test PRIVATE dioramap_providers dioramap_coords m)
