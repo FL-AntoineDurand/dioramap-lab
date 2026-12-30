@@ -27,6 +27,7 @@ Internal names used throughout the code, docs and journal.
 | **density voids / ghost planes** | Plane hypotheses inferred from regions where points are missing (dropout), `v7-density-voids-2`. |
 | **GRM** | *Grow–refit–merge* (`v7-grow-refit-merge`): region growing, per-strip refit and plane merging. |
 | **roof graph** | Planes + shared edges + corners + outline polygons; binary TLV format spec in `docs/plan/ROOF-GRAPH-FORMAT.md`. |
+| **roof outlines** | Drawing each roof's outline as whole straight sides (`v7-roof-outlines`). It replaced the signals, corners, polygons, regularize and classify steps below in the bundled pipelines. |
 | **boundary topology / signals / corners** | Finding plane adjacency, per-point boundary evidence, and corner candidates (`v7-boundary-*`). |
 | **bp1 / bp2 / bp3** | Successive designs of the outline-polygon step. `v7-boundary-polygons-2` currently implements the *bp3* design: contour arc-length walk + windowed or-opt under a compactness cost. |
 | **WSD** | *Wrong-side distance*: polygon cost term, the distance of a plane's own points falling outside its outline. |

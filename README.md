@@ -188,16 +188,12 @@ The steps, in execution order:
 | 10 | `v7-density-voids-2` | Find point-density holes (LiDAR dropout, glass, dark roofing) and propose "ghost" plane seeds there |
 | 11 | `v7-grow-refit-merge` | Iterate: grow planes, refit them per flight strip, merge coplanar neighbours, until stable |
 | 12 | `v7-boundary-topology` | Build the roof graph skeleton: planes, ridges (hips, valleys, eaves) and ridge lines |
-| 13 | `v7-boundary-signals` | Add per-plane boundary evidence: ray-cast projections and open-angle, centre-of-mass and balance grids |
-| 14 | `v7-boundary-corners` | Build one pool of corners from ridge intersections, ridge ends and concave/convex anchors, shared only between planes of the same type |
-| 15 | `v7-boundary-polygons-2` | Trace each plane's outline polygon by choosing the corner subset and order that minimizes a coverage and shape cost; a large roof with too few corners is traced from its points |
-| 16 | `v7-boundary-regularize` | Move corners to their best positions under degree-of-freedom constraints, welding and sharing corners where planes meet |
-| 17 | `v7-boundary-classify` | Label every outline edge: eave, shared, overhang, wall, level step |
-| 18 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
-| 19 | `v7-close-shape` | Join roofs, walls, floor and round parts into one closed shape, without gaps and without walls that cross |
-| 20 | `v7-rooftop-objects` | Put a box around each chimney, air conditioning unit and the like, from the laser points above the finished roof |
-| 21 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
-| 22 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
+| 13 | `v7-roof-outlines` | Draw each roof's outline as whole straight sides around its points; the corners are where the sides meet. Only edges with something seen beyond them count |
+| 14 | `v7-wall-detect` | Build the walls under the roof edges, placed where the LiDAR hit them, and add them to the roof graph |
+| 15 | `v7-close-shape` | Join roofs, walls, floor and round parts into one closed shape, without gaps and without walls that cross |
+| 16 | `v7-rooftop-objects` | Put a box around each chimney, air conditioning unit and the like, from the laser points above the finished roof |
+| 17 | `v7-score-intrinsic` | Score the roof model without ground truth: completeness and point-to-plane residuals |
+| 18 | `v7-score-intrinsic-postwall` | The same score over the full model with walls, showing what wall detection added |
 
 The output is a **roof graph** (planes, ridges, corners, outline polygons) that the lab
 UI draws in 2D and 3D. The design rationale for every stage is in the research journal

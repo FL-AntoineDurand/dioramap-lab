@@ -54,13 +54,6 @@
 #define UNSEEN_REACH_M  4.0    // widest gap between two outlines that can be a roof nobody saw
 #define UNSEEN_AXES     3      // of 8 directions across the gap, how many must meet a roof at both ends
 #define UNSEEN_WEIGHT   0.1    // vote for "nothing" where the laser saw nothing
-#ifndef CUT_DEPTH_M
-#define CUT_DEPTH_M     0.60   // roof points reach this much further beyond one part of a wall than another
-#endif
-#define CUT_ANGLE_COS   0.940  // 20 degrees
-#define CUT_ANGLE_SIN   0.342
-#define CUT_SLOT_M      0.50   // parts of a wall that are compared
-#define CUT_REACH_M     2.5
 #define NOTHING         (-1)
 #define NO_POINT        SIZE_MAX
 
@@ -319,55 +312,6 @@ static void drop_walls_at(shape_t* s, const v7_rp_part_t* parts, size_t n) {
         memmove(&s->walls[k], &s->walls[k + 1], (size_t)(s->n_walls - k - 1) * sizeof(*s->walls));
         s->n_walls--;
     }
-}
-
-// An outline that cuts a corner off can get a wall along the cut. The laser
-// points of the roof give it away: beyond a real wall they end along a line
-// parallel to it, beyond a cut they fill the corner.
-static bool cuts_corner(const wall_t* w, int64_t plane, const double* pts, const int* planes_of, size_t n_pts) {
-    enum { MAX_SLOTS = 64 };
-    double far[MAX_SLOTS];
-    const int n = (int)fmin(MAX_SLOTS, floor(w->len / CUT_SLOT_M));
-    if (n < 2) return false;
-    for (int i = 0; i < n; i++) far[i] = -INFINITY;
-    for (size_t i = 0; i < n_pts; i++) {
-        if (planes_of[i] != plane) continue;
-        const double x = pts[3 * i] - w->ax, y = pts[3 * i + 1] - w->ay;
-        const double t = x * w->tx + y * w->ty, off = x * w->nx + y * w->ny;
-        if (t < 0.0 || t >= w->len || off > CUT_REACH_M) continue;
-        const int k = (int)fmin(n - 1, t / w->len * n);
-        far[k] = fmax(far[k], off);
-    }
-    double least = INFINITY, most = -INFINITY;
-    for (int i = 0; i < n; i++) {
-        if (far[i] < -CUT_SLOT_M) continue;          // no point near the wall here
-        least = fmin(least, far[i]);
-        most = fmax(most, far[i]);
-    }
-    return most - least > CUT_DEPTH_M;
-}
-
-// True when no longer wall runs parallel or square to this one. Real walls
-// mostly follow the directions of the building.
-static bool odd_wall(const wall_t* walls, int n, int k) {
-    for (int i = 0; i < n; i++) {
-        if (walls[i].len <= walls[k].len) continue;
-        const double c = fabs(walls[i].tx * walls[k].tx + walls[i].ty * walls[k].ty);
-        if (c > CUT_ANGLE_COS || c < CUT_ANGLE_SIN) return false;
-    }
-    return true;
-}
-
-static void drop_cuts(shape_t* s, const double* pts, const int* planes_of, size_t n_pts) {
-    int kept = 0;
-    for (int i = 0; i < s->n_walls; i++) {
-        wall_t* w = &s->walls[i];
-        if (odd_wall(s->walls, s->n_walls, i) &&
-            cuts_corner(w, (int64_t)s->roofs[w->roof].plane->id, pts, planes_of, n_pts)) w->source = -1;
-    }
-    for (int i = 0; i < s->n_walls; i++)
-        if (s->walls[i].source >= 0) s->walls[kept++] = s->walls[i];
-    s->n_walls = kept;
 }
 
 // Laser outlines often cut a corner off. A short edge at an odd angle is taken
@@ -2437,7 +2381,6 @@ int v7_cs_compute_round(const v7_cs_plane_t* planes, size_t n_planes,
             else if (add_roof(&s, planes, (int)k, &polygons[i]) != 0) goto done;
         }
     if (s.n_roofs == 0 && !n_parts) { rc = 0; goto done; }
-    if (points && planes_of) drop_cuts(&s, points, planes_of, n_points);
     drop_walls_at(&s, parts, n_parts);
     for (int r = 0; r < s.n_roofs; r++)
         for (int i = 0; i < s.roofs[r].n; i++) s.roofs[r].edge_wall[i] = wall_of_edge(&s, r, i);
