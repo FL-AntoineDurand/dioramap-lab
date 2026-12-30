@@ -14,14 +14,14 @@
 **Dioramap Lab** is a C engine and browser lab for turning **open aerial LiDAR point
 clouds** into **3D building models (LoD2 roof reconstruction)** and **3D scenes of real
 places** you can embed in any web page. Give it an address in France, the
-Netherlands, Flanders, Brussels, Berlin, Brandenburg, Saxony, Saarland, Bavaria, Rhineland-Palatinate, Estonia or the United States: it downloads the
+Netherlands, Flanders, Brussels, Berlin, Brandenburg, Saxony, Saarland, Bavaria, Rhineland-Palatinate, Switzerland, Estonia or the United States: it downloads the
 **COPC** LiDAR tiles, orthophotos, elevation and cadastre on demand, co-registers them,
 classifies ground and vegetation, removes shadows from the photo, and streams the scene
 to a three.js viewer over WebSocket. Give it a building: it segments the **roof
 planes**, builds the roof topology and outlines, regularizes them and detects walls.
 
 It covers **France** (IGN LiDAR HD), the **Netherlands** (AHN), **Estonia**,
-**Flanders and Brussels** in Belgium and, in Germany, **Berlin**, **Brandenburg**, **Saxony**, **Saarland**, **Bavaria** and **Rhineland-Palatinate**, and the **United States** (USGS 3DEP, without Alaska
+**Flanders and Brussels** in Belgium and, in Germany, **Berlin**, **Brandenburg**, **Saxony**, **Saarland**, **Bavaria** and **Rhineland-Palatinate**, **Switzerland** with Liechtenstein, and the **United States** (USGS 3DEP, without Alaska
 and Hawaii). Each country, or region, is one descriptor behind a common [provider layer](docs/plan/PLAN-PROVIDERS.md); more are on the
 [roadmap](#roadmap).
 
@@ -231,7 +231,7 @@ on re-runs thanks to the cache):
 cd apps/lab-ui && npm ci && npm run dev                      # http://127.0.0.1:5181
 ```
 
-`--providers fr-ign` (or `nl-ahn`, `be-vlg`, `be-bru`, `de-be`, `de-bb`, `de-sn`, `de-sl`, `de-by`, `de-rp`, `ee-maa`, or a comma-separated list) limits the server to some countries; the
+`--providers fr-ign` (or `nl-ahn`, `be-vlg`, `be-bru`, `de-be`, `de-bb`, `de-sn`, `de-sl`, `de-by`, `de-rp`, `ch-swisstopo`, `ee-maa`, or a comma-separated list) limits the server to some countries; the
 default is all of them.
 
 The server listens on `127.0.0.1` with no authentication by default. To expose it,

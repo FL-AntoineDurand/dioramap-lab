@@ -115,7 +115,7 @@ laz_points_t* laz_points_new(const double bbox[4]); // NULL when out of memory
 void laz_points_free(laz_points_t* s);
 size_t laz_points_count(const laz_points_t* s);
 
-// Add the points of one compressed file that fall inside `bbox` (scene CRS).
+// Add the points of one LAS or LAZ file that fall inside `bbox` (scene CRS).
 // Points the agency flagged as withheld are left out. `transform` may be NULL.
 // Returns 0, or -1 when the file cannot be read; the set is then unchanged.
 int laz_points_add(laz_points_t* s, const uint8_t* file, size_t len, const double bbox[4],

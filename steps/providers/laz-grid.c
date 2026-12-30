@@ -26,10 +26,11 @@
 // ---------------------------------------------------------------------------
 
 int laz_file_read(step_context_t* ctx, fetch_client_t* client, const char* url, uint64_t size,
-                  const double bbox[4], uint8_t** out, size_t* out_len, bool* bad_file) {
-    static const whole_file_kind_t k_laz = {.suffix = ".laz", .magic = "LASF", .magic_len = 4};
+                  const char* suffix, const double bbox[4], uint8_t** out, size_t* out_len,
+                  bool* bad_file) {
+    const whole_file_kind_t kind = {.suffix = suffix, .magic = "LASF", .magic_len = 4};
     hash_t file;
-    if (whole_file_fetch(ctx, client, url, size, &k_laz, &file, bad_file) != 0)
+    if (whole_file_fetch(ctx, client, url, size, &kind, &file, bad_file) != 0)
         return -1;
     store_t* store = step_runner_store(ctx);
     store_handle_t h;

@@ -27,6 +27,18 @@ int driver_jp2_tiles(step_context_t* ctx, const provider_t* p, const provider_im
                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
                      size_t* out_len);
 
+// For countries without infrared photographs: a picture made from the colour
+// one, whose vegetation index says how green a place is. Leaves come out above
+// 0.1, as in a real one, when `leaf_green` suits the photographs: measure it
+// against the vegetation points of the survey. Needs `red_channel` = 1.
+int driver_greenness(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                     const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                     size_t* out_len);
+
+// The picture itself, exposed for unit tests. `radius` in pixels.
+int greenness_picture(const uint8_t* rgba, int w, int h, int radius, double leaf_green,
+                      uint8_t* rgb);
+
 // WMS 1.3.0 GetMap, image/x-bil;bits=32 (raw float32). Values are passed
 // through untouched unless the source asks for hole filling.
 int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
@@ -70,6 +82,11 @@ int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider
 int driver_arcgis_features(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                            const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
 
+// Identify service of geo.admin.ch (Switzerland): `url` is its address, `layer`
+// the layer to ask.
+int driver_geoadmin_identify(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                             const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
+
 // LiDAR tile index served by a WFS, one feature per tile.
 int driver_wfs_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                           const provider_location_t* loc, char*** items, size_t* n);
@@ -80,7 +97,7 @@ int driver_wfs_tile_index(step_context_t* ctx, const provider_t* p, const provid
 int driver_geojson_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
 
-// Whole shapefiles, zipped or not, one per district (`files`). A file is downloaded
+// Shapefiles, zipped or not, one per district (`files`). A file is downloaded
 // once, and kept for the next scenes. Its attributes are left out.
 int driver_shapefiles(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                       const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
@@ -106,6 +123,16 @@ int driver_ept_index(step_context_t* ctx, const provider_t* p, const provider_ti
 int driver_laz_grid(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                     const provider_location_t* loc, char*** items, size_t* n);
 
+// Sheets of 1 km listed by a STAC collection, whose ids end in "_<east>-<north>",
+// the kilometres of the south-west corner. Takes the newest of each sheet: a COPC
+// file, or a zipped LAS file, which is downloaded whole.
+int driver_stac_sheets(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                       const provider_location_t* loc, char*** items, size_t* n);
+
+// Exposed for unit tests: adds the sheets of one answer to `best`, an object that
+// holds the newest item by sheet. Returns -1 when it is not a list of sheets.
+int stac_sheets_select(json_t* page, const double bbox[4], json_t* best);
+
 // Polygons of a shapefile whose bounds touch the bbox, in file order. `*hits`
 // is malloc'ed. Returns -1 when the bytes are not a polygon shapefile.
 typedef struct shapefile_hit {
@@ -113,8 +140,19 @@ typedef struct shapefile_hit {
     size_t at; // where the shape starts in the file
     double bounds[4];
 } shapefile_hit_t;
+// The type of a shape: a polygon, or one whose points have heights (15) or
+// measures (25) too. These come after the rest, and are not read.
+static inline bool shape_is_polygon(uint32_t type) {
+    return type == 5 || type == 15 || type == 25;
+}
 int shapefile_find(const uint8_t* shp, size_t len, const double bbox[4], shapefile_hit_t** hits,
                    size_t* n);
+
+// The polygons of a deflated shapefile (`size` bytes once unpacked) whose bounds
+// touch `box`, as a malloc'ed shapefile. Never holds the whole file in memory.
+// Returns 0, or -1 when it is damaged.
+int shapefile_cut(const uint8_t* packed, size_t len, uint64_t size, const double box[4],
+                  uint8_t** out, size_t* out_len);
 
 // The shape at `at` as a GeoJSON geometry, or NULL when it is not a sound polygon.
 json_t* shapefile_polygon(const uint8_t* shp, size_t len, size_t at);

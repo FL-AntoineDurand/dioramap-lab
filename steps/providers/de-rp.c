@@ -222,8 +222,9 @@ static const double k_outline[][2] = {
 };
 
 static const provider_file_t k_building_files[] = {
-    {LVERM "hu/current/zip/HAUSUMRINGE_RP.zip", k_outline,
-     sizeof(k_outline) / sizeof(k_outline[0])},
+    {.url = LVERM "hu/current/zip/HAUSUMRINGE_RP.zip",
+     .outline = k_outline,
+     .n_outline = sizeof(k_outline) / sizeof(k_outline[0])},
 };
 
 const provider_t provider_de_rp = {

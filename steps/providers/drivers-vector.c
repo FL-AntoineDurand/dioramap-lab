@@ -246,3 +246,53 @@ int driver_ogc_features(step_context_t* ctx, const provider_t* p, const provider
     json_decref(features);
     return rc;
 }
+
+int driver_geoadmin_identify(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
+                             const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
+    enum { PAGE = 200 }; // the most the service gives
+    json_t* features = json_array();
+    int rc = features ? 0 : step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+    for (size_t got = PAGE, at = 0;
+         rc == 0 && got == PAGE && (int)json_array_size(features) < max_count; at += PAGE) {
+        char url[1024];
+        const int n =
+            snprintf(url, sizeof(url),
+                     "%s?geometryType=esriGeometryEnvelope&geometry=%.3f,%.3f,%.3f,%.3f&sr=%d"
+                     "&imageDisplay=0,0,0&mapExtent=0,0,0,0&tolerance=0&layers=all:%s"
+                     "&returnGeometry=true&geometryFormat=geojson&limit=%d&offset=%zu",
+                     src->url, bbox[0], bbox[1], bbox[2], bbox[3], p->epsg, src->layer, PAGE, at);
+        if (n < 0 || (size_t)n >= sizeof(url)) {
+            rc = step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                           sizeof(url));
+            break;
+        }
+        fetch_response_t resp;
+        if (get_geojson(ctx, url, src->label, "identify", src->layer, &resp) != 0) {
+            rc = -1;
+            break;
+        }
+        json_error_t je;
+        json_t* doc = json_loadb((const char*)resp.body, resp.body_len, 0, &je);
+        json_t* results = json_object_get(doc, "results");
+        got = json_array_size(results);
+        if (!json_is_array(results))
+            rc = upstream_fail_bad_body(ctx, src->label, url, resp.body, resp.body_len,
+                                        "a list of results");
+        size_t i;
+        json_t* f;
+        json_array_foreach(results, i, f) {
+            json_t* geometry = json_object_get(f, "geometry");
+            if (!json_is_object(geometry) || (int)json_array_size(features) >= max_count)
+                continue;
+            json_array_append_new(
+                features, json_pack("{s:s, s:O?, s:O}", "type", "Feature", "properties",
+                                    json_object_get(f, "properties"), "geometry", geometry));
+        }
+        json_decref(doc);
+        free(resp.body);
+    }
+    if (rc == 0)
+        rc = write_collection(ctx, features, out, out_len);
+    json_decref(features);
+    return rc;
+}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Antoine Durand
-// Collects the points of plain LAZ files into a point container.
+// Collects the points of plain LAS and LAZ files into a point container.
 
 #include "points.hpp"
 
@@ -12,6 +12,8 @@
 #include <cstring>
 #include <lazperf/readers.hpp>
 #include <map>
+#include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -71,6 +73,73 @@ bool unpack(const char* rec, bool extended, PackedPoint* out) {
     return (b & 0x80) == 0;
 }
 
+template <typename T> T field(const uint8_t* file, size_t at) {
+    T v;
+    std::memcpy(&v, file + at, sizeof(v));
+    return v;
+}
+
+// Hands out the point records of a LAS file, compressed or not.
+class RecordReader {
+  public:
+    RecordReader(const uint8_t* file, size_t len) {
+        constexpr size_t HEAD = 227; // of LAS 1.0 to 1.2, the shortest
+        if (len < HEAD || std::memcmp(file, "LASF", 4) != 0)
+            throw std::runtime_error("not a LAS file");
+        const uint8_t type = file[104];
+        format_ = type & 0x3F;
+        record_len_ = field<uint16_t>(file, 105);
+        for (size_t k = 0; k < 3; k++) {
+            scale_[k] = field<double>(file, 131 + 8 * k);
+            offset_[k] = field<double>(file, 155 + 8 * k);
+        }
+        if (type & 0x80) { // compressed
+            // The reader only reads, but its interface takes a mutable pointer.
+            laz_ = std::make_unique<lazperf::reader::mem_file>(
+                reinterpret_cast<char*>(const_cast<uint8_t*>(file)), len);
+            count_ = laz_->pointCount();
+            return;
+        }
+        const uint32_t start = field<uint32_t>(file, 96);
+        count_ = field<uint32_t>(file, 107);
+        if (count_ == 0 && file[25] >= 4 && len >= 255) // LAS 1.4 counts in 64 bits
+            count_ = field<uint64_t>(file, 247);
+        if (record_len_ == 0 || start > len || count_ > (len - start) / record_len_)
+            throw std::runtime_error("LAS file: truncated");
+        next_ = file + start;
+    }
+    int format() const {
+        return format_;
+    }
+    size_t record_len() const {
+        return record_len_;
+    }
+    uint64_t count() const {
+        return count_;
+    }
+    double coordinate(const char* rec, size_t k) const {
+        int32_t v;
+        std::memcpy(&v, rec + 4 * k, sizeof(v));
+        return v * scale_[k] + offset_[k];
+    }
+    void read(char* rec) {
+        if (laz_) {
+            laz_->readPoint(rec);
+        } else {
+            std::memcpy(rec, next_, record_len_);
+            next_ += record_len_;
+        }
+    }
+
+  private:
+    std::unique_ptr<lazperf::reader::mem_file> laz_;
+    const uint8_t* next_ = nullptr;
+    double scale_[3], offset_[3];
+    uint64_t count_ = 0;
+    size_t record_len_ = 0;
+    int format_ = 0;
+};
+
 } // namespace
 
 extern "C" int laz_points_add(laz_points_t* s, const uint8_t* file, size_t len,
@@ -79,14 +148,11 @@ extern "C" int laz_points_add(laz_points_t* s, const uint8_t* file, size_t len,
         return -1;
     const size_t before = s->points.size();
     try {
-        // The reader only reads, but its interface takes a mutable pointer.
-        lazperf::reader::mem_file in(reinterpret_cast<char*>(const_cast<uint8_t*>(file)), len);
-        const lazperf::header14& h = in.header();
-        const int format = h.pointFormat();
-        const bool extended = format >= 6;
-        if (format < 0 || format > 10 || h.point_record_length < (extended ? 30 : 20))
+        RecordReader in(file, len);
+        const bool extended = in.format() >= 6;
+        if (in.format() > 10 || in.record_len() < (extended ? 30 : 20))
             return -1;
-        std::vector<char> rec(h.point_record_length);
+        std::vector<char> rec(in.record_len());
         constexpr size_t BATCH = 4096;
         std::vector<double> x(BATCH), y(BATCH), z(BATCH);
         std::vector<PackedPoint> batch(BATCH);
@@ -107,16 +173,13 @@ extern "C" int laz_points_add(laz_points_t* s, const uint8_t* file, size_t len,
             n = 0;
             return true;
         };
-        const uint64_t total = in.pointCount();
-        for (uint64_t i = 0; i < total; i++) {
-            in.readPoint(rec.data());
+        for (uint64_t i = 0; i < in.count(); i++) {
+            in.read(rec.data());
             if (!unpack(rec.data(), extended, &batch[n]))
                 continue;
-            int32_t v[3];
-            std::memcpy(v, rec.data(), sizeof(v));
-            x[n] = v[0] * h.scale.x + h.offset.x;
-            y[n] = v[1] * h.scale.y + h.offset.y;
-            z[n] = v[2] * h.scale.z + h.offset.z;
+            x[n] = in.coordinate(rec.data(), 0);
+            y[n] = in.coordinate(rec.data(), 1);
+            z[n] = in.coordinate(rec.data(), 2);
             if (++n == BATCH && !flush()) {
                 s->points.resize(before);
                 return -1;

@@ -23,6 +23,7 @@ Deploy mechanics live in `v3/deploy/README.md`.
 - Providers `be-vlg` and `be-bru`.
 - Provider `de-sn`. `laz_build_sparse` takes the largest point spacing wanted (0 for every level),
   and `laz_ground_sums` adds up ground heights in a grid.
+- Provider `ch-swisstopo`. Item format `"las"` for LAS files, zipped or not.
 - Providers `ee-maa` and `de-sl`. Leaving out class 7 (`LAZ_DROP_NOISE`) also leaves out class 18.
 
 ## 0.3.0 — 2026-11-25 (failure reports end to end; extension seams)
