@@ -22,7 +22,10 @@ extern "C" {
 // laz_pointbuf_free.
 
 // Class codes, for the drop_class argument of the functions below.
-enum { LAZ_DROP_NONE = -1 };
+enum {
+    LAZ_DROP_NONE = -1,
+    LAZ_DROP_NOISE = 7, // low noise, and with it class 18, high noise
+};
 
 typedef struct laz_pointbuf {
     // Positions in the tile's CRS, metres, interleaved (x, y, z, x, y, z, ...).

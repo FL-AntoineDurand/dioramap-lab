@@ -63,6 +63,41 @@ function saxonFilter({ street, number, town }) {
     '</fes:Filter>';
 }
 
+const estonianTms = (layer) => `https://tiles.maaamet.ee/tm/tms/1.0.0/${layer}@GMC/{z}/{x}/{y}.png`;
+
+// "Pikk 10, Tallinn" → street, number and place. The Estonian service is the
+// list of cadastral units: "Pikk tn 10", with the kind of street abbreviated.
+export function estonianQuery(query) {
+  const [address, ...rest] = query.trim().split(',');
+  const m = /^(.*?\S)\s+(\d+\s*[a-z]?)(?=\s|$)(.*)$/i.exec(address.trim());
+  const kind = (s) => s.replace(/\s+tänav$/i, ' tn').replace(/\s+maantee$/i, ' mnt')
+    .replace(/\s+puiestee$/i, ' pst');
+  return {
+    street: kind(m ? m[1] : address.trim()),
+    number: m ? m[2].replace(/\s/g, '') : '',
+    place: (rest.join(' ') || (m ? m[3] : '')).replace(/\d{5}/, '').trim(),
+  };
+}
+
+// A corner house has several addresses, "Jakobi tn 1 // Ülikooli tn 18 // 18a":
+// the one asked for, or undefined.
+export function estonianAddress(all, isStreet, number) {
+  let street = '';
+  for (const part of all.split(' // ')) {
+    if (!/^\d/.test(part)) street = part.replace(/\s+\d+[a-z]?$/i, '');
+    const address = /^\d/.test(part) ? `${street} ${part}` : part;
+    if (isStreet(address) && number.test(address)) return address;
+  }
+  return undefined;
+}
+
+function estonianFilter({ street, number, place }) {
+  const clean = (s) => s.replace(/[%_\\]/g, '').replace(/'/g, "''");
+  const near = place &&
+    ` AND (ov_nimi ILIKE '${clean(place)}%' OR ay_nimi ILIKE '${clean(place)}%')`;
+  return `l_aadress ILIKE '%${clean(street)}%${number}%'${near}`;
+}
+
 export const COUNTRIES = {
   fr: {
     center: [2.2, 46.6],
@@ -163,6 +198,61 @@ export const COUNTRIES = {
         lat: r.Location.Lat_WGS84,
       })),
     }),
+  },
+
+  ee: {
+    center: [25.3, 58.65],
+    zoom: 7,
+    extent: [21.7, 57.5, 28.25, 59.75],
+    plan: {
+      type: 'raster',
+      tiles: [estonianTms('kaart')],
+      scheme: 'tms',
+      tileSize: 256,
+      minzoom: 6,
+      maxzoom: 18,
+      bounds: [21.7, 57.5, 28.25, 59.75],
+      attribution: '&copy; Maa- ja Ruumiamet',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [estonianTms('foto')],
+      scheme: 'tms',
+      tileSize: 256,
+      minzoom: 7,
+      maxzoom: 18,
+      bounds: [21.7, 57.5, 28.25, 59.75],
+      attribution: '&copy; Maa- ja Ruumiamet',
+    },
+    geocode: (q, limit) => {
+      const wanted = estonianQuery(q);
+      return {
+        // More than `limit`: the filter also finds number 107 for 10.
+        url: 'https://gsavalik.envir.ee/geoserver/wfs?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature' +
+             `&TYPENAMES=kataster:ky_aadress&SRSNAME=EPSG:4326&COUNT=${limit * 10}` +
+             '&OUTPUTFORMAT=application/json&PROPERTYNAME=l_aadress,ay_nimi,ov_nimi,geom' +
+             `&CQL_FILTER=${encodeURIComponent(estonianFilter(wanted))}`,
+        parse: (json) => {
+          const start = (text) => text.toLowerCase().startsWith(wanted.street.toLowerCase());
+          const number = new RegExp(`\\s${wanted.number}(?!\\d)`, 'i');
+          return (json.features ?? [])
+            .map((f) => ({ ...f, address: estonianAddress(f.properties.l_aadress, start, number) }))
+            .filter((f) => f.geometry && f.address)
+            .sort((a, b) => a.address.length - b.address.length)
+            .slice(0, limit)
+            .map(({ geometry, properties, address }) => {
+              const { ay_nimi: part, ov_nimi: town } = properties;
+              const ring = geometry.coordinates.flat(geometry.type === 'MultiPolygon' ? 2 : 1);
+              const middle = (k) => {
+                const c = ring.map((point) => point[k]);
+                return (Math.min(...c) + Math.max(...c)) / 2;
+              };
+              const label = [...new Set([address, part, town])].filter(Boolean).join(', ');
+              return { label, lon: middle(0), lat: middle(1) };
+            });
+        },
+      };
+    },
   },
 
   // Germany is mapped state by state; 'de' stands for all of them (REGIONS).

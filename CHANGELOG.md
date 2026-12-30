@@ -93,11 +93,15 @@
   2013-2015 survey (20 to 60 points per m²), photos of 2015, 1 m terrain, GRB buildings and
   parcels. The location picker has them as `'be'`. Building outlines, parcels, street map and
   address search are missing in Brussels, which publishes its own.
-- A provider can say that its colour and infrared photos are toned differently (`own_red`): the
+- A provider can say that its colour and infrared photos are toned differently (`red_channel`): the
   vegetation index then reads both bands from the infrared photo. Other countries are unchanged.
 - **Saxony is the second German state** (`de-sn`): the 2015-2023 survey (4 to 24 points per m²
   where measured), 20 cm photos, ALKIS buildings and parcels. The picker's `'de'` now stands for Berlin and
   Saxony; `'de-be'` and `'de-sn'` select one.
+- **Estonia is covered** (`ee-maa`): surveys of 2020-2023 (about 27 points per m² in towns, 3 in
+  the country), photos of the Land and Spatial Development Board, ETAK buildings, cadastral units.
+  The location picker has it as `'ee'`.
+- Berlin and Estonia also leave out class 18, high noise, where a survey marks it.
 - **Terrain from the point cloud**, for places without a terrain service: the engine averages the
   ground points, and reads the tiles only as deep as that needs.
 - Buildings and parcels can come from services that only write GML.

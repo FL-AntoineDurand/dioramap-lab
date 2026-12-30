@@ -38,7 +38,7 @@ typedef struct provider_location provider_location_t;
 // ---------------------------------------------------------------------------
 
 // Aerial photograph as a north-up JPEG covering the bbox. The infrared source
-// must be colour-infrared: near infrared in the red channel, red in green.
+// must be colour-infrared, with near infrared in the red channel.
 typedef struct provider_image {
     int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_image* src,
                  const double bbox[4], int size_px, const char* layer, uint8_t** out,
@@ -48,8 +48,10 @@ typedef struct provider_image {
     const char* layer; // default layer; a step's "layer" param overrides it
     int max_px;        // largest side the service accepts; 0 = no known limit
     // Infrared source only: the two photographs are toned differently, so the
-    // vegetation index takes its red from the infrared one.
-    bool own_red;
+    // vegetation index takes its red from this channel of the infrared one
+    // (1 green, 2 blue). 0: red of the colour photo.
+    int red_channel;
+    bool northing_first; // the CRS is defined with the northing first (WMS 1.3.0)
 } provider_image_t;
 
 // Bare-earth terrain heights: size_px × size_px float32 cells, north row
@@ -151,7 +153,8 @@ struct provider {
     const provider_class_map_t* class_map;
     size_t n_class_map;
     // Class of points to leave out of the scene, before the class map: birds,
-    // echoes from below the ground. 0 keeps every point.
+    // echoes from below the ground. 7 also leaves out 18, the standard's class
+    // for noise high above the ground. 0 keeps every point.
     uint8_t noise_class;
 
     const provider_credit_t* credits;
@@ -210,5 +213,6 @@ extern const provider_t provider_nl_ahn;
 extern const provider_t provider_de_be;
 extern const provider_t provider_de_sn;
 extern const provider_t provider_be_vlg;
+extern const provider_t provider_ee_maa;
 
 #endif

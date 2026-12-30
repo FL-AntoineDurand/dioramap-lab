@@ -63,4 +63,14 @@ shown anyway.
 
 [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0) requires the credit "Geodaten Sachsen".
 
+**Estonia** (`kaart.maaamet.ee`, `gsavalik.envir.ee`, `open-lidar-data.s3.amazonaws.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser scanning 2020-2023** (point cloud; terrain is computed from it) | Maa- ja Ruumiamet, COPC copy by Flai in Open LiDAR Data | Licence of open data, Estonian Land Board, 1 July 2018 |
+| **Orthophotos** (RGB and infrared), **ETAK** (buildings), **cadastral units** | Maa- ja Ruumiamet | the same |
+
+The [Estonian licence](https://geoportaal.maaamet.ee/) allows any use, commercial included, if the
+agency, the name of the data and their date are credited.
+
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).
