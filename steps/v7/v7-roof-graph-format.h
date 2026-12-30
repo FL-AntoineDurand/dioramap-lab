@@ -312,6 +312,7 @@ typedef enum rg_plane_type {
     RG_PLANE_TYPE_ROOF         = 1,
     RG_PLANE_TYPE_WALL         = 2,
     RG_PLANE_TYPE_GROUND       = 3,
+    RG_PLANE_TYPE_OTHER        = 4,  // no room under it: a car, a hedge, a canopy. Outlined, but no part of the model
 } rg_plane_type_t;
 
 // Default wall-tilt threshold in degrees, used by the SOLE WRITER

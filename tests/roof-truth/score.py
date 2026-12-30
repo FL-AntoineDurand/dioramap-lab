@@ -45,6 +45,18 @@ def compare(truth, model, kind, tol):
             "true_m2": true_area, "model_m2": model_area, "missing_m2": missing, "extra_m2": extra}
 
 
+def false_roofs(truth, model):
+    """Areas of the model roofs that lie for the most part on no true roof, overhangs left out."""
+    true = [f for f in truth if f.kind == "roof"]
+    out = []
+    for f in model:
+        if f.kind == "roof" and not f.overhang and f.area > 0.2:
+            good, area = on_surface([f], true, ROOF_TOL_M)
+            if good < area / 2:
+                out.append(round(float(f.area), 2))
+    return out
+
+
 def segments(faces):
     for f in faces:
         ring = np.vstack([f.outer, f.outer[:1]])
@@ -67,4 +79,5 @@ def worst_corner(truth, model):
 def score(truth, model):
     return {"roof": compare(truth, model, "roof", ROOF_TOL_M),
             "wall": compare(truth, model, "wall", WALL_TOL_M),
+            "false_roofs": false_roofs(truth, model),
             "corner_m": worst_corner(truth, model)}

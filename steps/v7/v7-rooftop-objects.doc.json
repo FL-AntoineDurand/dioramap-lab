@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-rooftop-objects",
-  "step_version": 1,
+  "step_version": 2,
   "summary": "Finds what stands on a finished roof (chimneys, air conditioning units, vents) from the laser points that the closed building shape does not explain, and puts an upright box around each. The shape itself is not changed.",
   "phases": [
     {"id": "A", "name": "Points", "description": "Keeps the points above a roof that are at least minHeightM away from every face of the shape. Ground, vegetation, water and noise classes are left out. Unclassified points stay: many real chimneys are not classed as building."},

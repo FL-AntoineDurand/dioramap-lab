@@ -18,6 +18,8 @@ from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from things import with_clutter
+
 BIG = 1e3
 ROUND = 40           # sides of a round plan
 MIN_AREA = 0.02      # m², drops slivers left by polygon clipping
@@ -494,6 +496,16 @@ def random_bare(count, seed):
         if spots:
             house.name, house.bare = f"bare-{house.name}", unary_union(spots)
             out[house.name] = house
+    return out
+
+
+def random_clutter(count, seed):
+    """Random houses, half of them with wings, with trees, hedges, low boxes and ledges at their walls."""
+    rng = np.random.default_rng(seed + 9000)
+    out = {}
+    for house in [*random_houses(count, seed).values(), *random_wings(count, seed + 1).values()]:
+        house.name = f"clutter-{house.name}"
+        out[house.name] = with_clutter(house, rng)
     return out
 
 

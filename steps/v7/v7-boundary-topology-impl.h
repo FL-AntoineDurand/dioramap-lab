@@ -80,6 +80,7 @@ typedef struct v7_topo_plane {
     double   basis_e1[3];
     double   basis_e2[3];
     bool     has_basis;
+    bool     no_room;               // nothing fits under it, so it is no roof
     uint16_t tilt_deg;              // acos(|n_up|) * 180/π, rounded
     // class stats (only set when classifications available, else all zero)
     bool     has_class_stats;

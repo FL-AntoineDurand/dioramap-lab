@@ -739,6 +739,16 @@ meaning.
 | 3  | low-nPts              (< 16 points) |
 | 4  | tombstoned            (merged away in GRM) |
 
+### 5.1b Plane type (`plane_type`, written by v7-boundary-topology)
+
+| ID | Name |
+|----|------|
+| 0  | unclassified          (treated as roof) |
+| 1  | roof |
+| 2  | wall |
+| 3  | ground |
+| 4  | other                 (no room under it: a car, a hedge, a canopy; no part of the model) |
+
 ### 5.2 Ridge type
 
 | ID | Name |

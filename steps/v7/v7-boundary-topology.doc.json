@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-boundary-topology",
-  "step_version": 3,
+  "step_version": 7,
   "v2_origin": {
     "file": "lidar-algos-bench-v2/lib/pipeline/steps/boundary-edges/roof-graph.js",
     "version": "n/a (module, not a step)",
@@ -47,6 +47,11 @@
       "name": "Class filter (gvw rejection + ridge-neighbour rescue)",
       "description": "Per plane: compute group classification counts (building/ground/lowVeg/medVeg/highVeg/water/other). Candidate-reject if (ground+veg+water)/total > classFilterThreshold. Then for each candidate-rejected plane, rescue if it is ridge-adjacent to any plane that is NOT candidate-rejected. Tombstoned (from GRM merge) and low-nPts (< min_plane_pts) planes get separate rejection reasons (4 and 3) and are not eligible for rescue. Skipped when classifications artifact is absent.",
       "params_used": ["classFilterThreshold", "minPlanePts"]
+    },
+    {
+      "id": "A.3b",
+      "name": "Room under the plane",
+      "description": "A roof covers a room. A plane that is neither wall nor ground is typed OTHER (4) when its highest point is less than 1.8 m above the lowest ground within 4 m, or when it is narrower than 0.9 m in plan and at least 90 % of its points have something 0.5 m or more above the plane within 0.7 m in plan (a wall rises behind it). Cars, bins and hedges fail the first, canopies, sills and the tops of plinths the second. OTHER planes get an outline, and walls can stand on them, but they carry no walls and are no part of the closed shape. Without class 2 points only the second test applies."
     },
     {
       "id": "A.4",

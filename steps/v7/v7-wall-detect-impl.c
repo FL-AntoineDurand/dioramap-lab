@@ -585,6 +585,7 @@ int v7_wd_compute(
     size_t edge = 0;
     for (size_t r = 0; r < s.n_roofs; r++) {
         const face_t* f = &s.roofs[r];
+        if (f->plane->plane_type == RG_PLANE_TYPE_OTHER) { edge += (size_t)f->n; continue; }   // walls stand on it, none carry it
         for (int i = 0; i < f->n; i++, edge++) {
             const int j = (i + 1) % f->n;
             eave_t* e = &eaves[n_eaves];

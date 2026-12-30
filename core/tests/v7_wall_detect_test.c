@@ -311,6 +311,23 @@ static void test_raw_wall_keeps_its_id(void) {
     v7_wd_outputs_free(&out);
 }
 
+// A car under the eave: the wall does not move to it, and it gets no walls.
+static void test_other_carries_no_wall(void) {
+    fprintf(stderr, "== test_other_carries_no_wall\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_roof(2, 7.6, 1, 9.4, 5, 1.4, 0.0);
+    fx.planes[1].plane_type = RG_PLANE_TYPE_OTHER;
+    add_ground(0, 0, 9.4, 6);
+    for (double y = 2.0; y < 4.0; y += 0.5)
+        for (double z = 0.8; z < 5.2; z += 0.5) add_point(7.4, y, z, -1);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes > 0);
+    CHECK(find_wall(&out, 1, 0, 7.4) >= 0);
+    for (size_t i = 0; i < out.n_wall_planes; i++) CHECK(out.wall_planes[i].roof_plane_id == 1);
+    v7_wd_outputs_free(&out);
+}
+
 int main(void) {
     test_bad_and_empty_inputs();
     test_box_without_overhang();
@@ -322,6 +339,7 @@ int main(void) {
     test_wall_stands_on_lower_roof();
     test_no_wall_where_points_continue_the_roof();
     test_raw_wall_keeps_its_id();
+    test_other_carries_no_wall();
     fprintf(stderr, "\n%d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }
