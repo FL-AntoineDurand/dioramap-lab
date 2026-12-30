@@ -113,7 +113,7 @@ static void test_fields(int format) {
     check(laz_points_pack(s, &tile, &len) == 0, "packs");
     laz_pointbuf_t b;
     laz_pointbuf_init(&b);
-    check(laz_extract_disc_from_tile(tile, len, bbox, 501011, 4002011, 20, 8, LAZ_DROP_NOISE, &b) ==
+    check(laz_extract_disc_from_tile(tile, len, bbox, 501011, 4002011, 20, 8, LAZ_DROP_NOISE, &b, nullptr) ==
               0,
           "extracts");
     check(b.n_points == 2, "noise is dropped on request");
@@ -124,7 +124,7 @@ static void test_fields(int format) {
     check(b.intensities[0] == 1234 && b.num_returns[0] == 3, "intensity and returns");
     laz_attrbuf_t a = {};
     check(laz_extract_attributes_from_tile(tile, len, bbox, 501011, 4002011, 20, LAZ_DROP_NOISE,
-                                           &a) == 0,
+                                           &a, nullptr) == 0,
           "attributes");
     check(a.n_points == 2 && std::fabs(a.scan_angles_deg[0] + 12) < 0.01f &&
               a.point_source_ids[0] == 42 && a.return_numbers[0] == 2 &&
@@ -139,7 +139,7 @@ static void test_fields(int format) {
               count[0] + count[1] + count[3] == 0,
           "one ground point, in the south-west cell");
 
-    check(laz_extract_disc_from_tile(tile, len - 1, bbox, 0, 0, 1, 8, LAZ_DROP_NONE, &b) == -1,
+    check(laz_extract_disc_from_tile(tile, len - 1, bbox, 0, 0, 1, 8, LAZ_DROP_NONE, &b, nullptr) == -1,
           "cut container");
     laz_pointbuf_free(&b);
     laz_attrbuf_free(&a);
@@ -167,7 +167,7 @@ static bool overlap_recoded(double height, size_t* n_ground) {
     check(laz_points_pack(s, &tile, &len) == 0, "packs");
     laz_pointbuf_t b;
     laz_pointbuf_init(&b);
-    check(laz_extract_disc_from_tile(tile, len, bbox, 1005, 2005, 50, 8, LAZ_DROP_NONE, &b) == 0,
+    check(laz_extract_disc_from_tile(tile, len, bbox, 1005, 2005, 50, 8, LAZ_DROP_NONE, &b, nullptr) == 0,
           "extracts");
     *n_ground = 0;
     for (size_t i = 0; i < b.n_points; i++) {

@@ -4,6 +4,7 @@
 // COPC-LAZ tile held in memory, whole or as a sparse container.
 
 #include "v3/lazperf.h"
+#include "v3/thread_pool.h"
 
 #include <cmath>
 #include <cstring>
@@ -16,6 +17,8 @@
 #include <copc-lib/hierarchy/node.hpp>
 #include <copc-lib/io/copc_reader.hpp>
 #include <copc-lib/las/point.hpp>
+#include <copc-lib/las/points.hpp>
+#include <copc-lib/laz/decompressor.hpp>
 
 #include "points.hpp"
 #include "sparse_copc.hpp"
@@ -65,12 +68,39 @@ std::unique_ptr<std::streambuf> open_tile(const uint8_t* bytes, size_t len) {
     return std::make_unique<MembufStreambuf>(reinterpret_cast<const char*>(bytes), len);
 }
 
+struct NodePart {
+    copc::Node node;
+    std::vector<char> compressed;
+    std::vector<std::shared_ptr<copc::las::Point>> points; // inside the box
+    bool failed;
+};
+
+struct NodeBatch {
+    const copc::las::LasHeader& header;
+    const copc::Box& box;
+    std::vector<NodePart> parts;
+};
+
+void unpack_node(void* arg, size_t i) {
+    const NodeBatch& b = *static_cast<NodeBatch*>(arg);
+    NodePart& part = static_cast<NodeBatch*>(arg)->parts[i];
+    try {
+        const std::vector<char> bytes = copc::laz::Decompressor::DecompressBytes(
+            part.compressed, b.header, part.node.point_count);
+        copc::las::Points points = copc::las::Points::Unpack(bytes, b.header);
+        part.points = part.node.key.Within(b.header, b.box) ? points.Get() : points.GetWithin(b.box);
+    } catch (const std::exception&) {
+        part.failed = true;
+    }
+}
+
 // Call fn(point) for every point of the tile inside the disc whose class is not
 // drop_class, in a fixed
 // order: callers that extract different columns in separate passes rely on it.
 template <typename Fn>
 void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[4], double cx,
-                            double cy, double radius, int drop_class, Fn fn) {
+                            double cy, double radius, int drop_class, thread_pool_t* pool,
+                            Fn fn) {
     const double r2 = radius * radius;
     auto keep = [&](const auto& pt) {
         const double dx = pt.X() - cx;
@@ -90,9 +120,28 @@ void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[
     std::istream stream(buf.get());
     copc::Reader reader(&stream);
     copc::Box query(bbox[0], bbox[1], bbox[2], bbox[3]);
-    auto points = reader.GetPointsWithinBox(query);
-    for (const auto& pt : points.Get())
-        keep(*pt);
+
+    // What Reader::GetPointsWithinBox does, with the nodes decompressed in parallel. A
+    // few at a time, because an unpacked point takes far more room than the caller needs.
+    const copc::las::LasHeader header = reader.CopcConfig().LasHeader();
+    const int depth = reader.GetDepthAtResolution(0);
+    std::vector<copc::Node> nodes;
+    for (const copc::Node& node : reader.GetAllNodes())
+        if (node.point_count > 0 && node.key.d <= depth && node.key.Intersects(header, query))
+            nodes.push_back(node);
+    constexpr size_t BATCH = 32;
+    for (size_t from = 0; from < nodes.size(); from += BATCH) {
+        NodeBatch b{header, query, {}};
+        for (size_t i = from; i < nodes.size() && i < from + BATCH; i++)
+            b.parts.push_back({nodes[i], reader.GetPointDataCompressed(nodes[i]), {}, false});
+        pool_parallel_for(pool, b.parts.size(), unpack_node, &b);
+        for (const NodePart& part : b.parts) {
+            if (part.failed)
+                throw std::runtime_error("cannot decompress a node");
+            for (const auto& pt : part.points)
+                keep(*pt);
+        }
+    }
 }
 
 } // namespace
@@ -149,7 +198,8 @@ static int ensure_capacity(laz_pointbuf_t* pb, size_t needed) {
 extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                                           const double bbox_l93[4], double disc_cx,
                                           double disc_cy, double disc_r, int max_depth,
-                                          int drop_class, laz_pointbuf_t* out) {
+                                          int drop_class, laz_pointbuf_t* out,
+                                          thread_pool_t* pool) {
     if (!bytes || !bbox_l93 || !out)
         return -1;
     (void)max_depth; // copc-lib's GetPointsWithinBox walks the octree
@@ -157,7 +207,7 @@ extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                      // resolution cutoff later if needed.
     try {
         for_each_point_in_disc(bytes, len, bbox_l93, disc_cx, disc_cy, disc_r, drop_class,
-                               [out](const auto& pt) {
+                               pool, [out](const auto& pt) {
                                    size_t i = out->n_points;
                                    if (ensure_capacity(out, i + 1) != 0)
                                        throw std::bad_alloc();
@@ -259,11 +309,12 @@ static bool grow(laz_attrbuf_t* ab) {
 extern "C" int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len,
                                                 const double bbox[4], double disc_cx,
                                                 double disc_cy, double disc_r, int drop_class,
-                                                laz_attrbuf_t* out) {
+                                                laz_attrbuf_t* out, thread_pool_t* pool) {
     if (!bytes || !bbox || !out)
         return -1;
     try {
-        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, drop_class, [out](const auto& pt) {
+        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, drop_class, pool,
+                               [out](const auto& pt) {
             if (out->n_points == out->cap_points && !grow(out))
                 throw std::bad_alloc();
             const size_t i = out->n_points++;

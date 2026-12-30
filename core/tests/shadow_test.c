@@ -526,12 +526,13 @@ static void test_cast_shadow_grid_is_exact(void) {
     none.top = INFINITY;
     for (uint32_t i = 0; i < none.block_cols * none.block_rows; i++)
         none.near_top[i] = INFINITY;
+    thread_pool_t* pool = pool_create(3, 4);
     size_t shadow = 0;
     for (int i = 0; i < 40; i++) {
         const double az = i * 0.7, alt = 0.06 + 0.035 * i;
         const double d[3] = {cos(alt) * cos(az), cos(alt) * sin(az), sin(alt)};
-        cast_shadow_grid(dsm, &ceiling, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, fast);
-        cast_shadow_grid(dsm, &none, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, plain);
+        cast_shadow_grid(dsm, &ceiling, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, fast, pool);
+        cast_shadow_grid(dsm, &none, COLS, ROWS, d[0], d[1], d[2], 0.5, 0.1, plain, NULL);
         CHECK(memcmp(fast, plain, sizeof(fast)) == 0);
         for (int r = 0; r < ROWS; r++)
             for (int c = 0; c < COLS; c++)
@@ -541,6 +542,7 @@ static void test_cast_shadow_grid_is_exact(void) {
             shadow += plain[k] > 0;
     }
     CHECK(shadow > 1000);
+    pool_destroy(pool);
     shadow_ceiling_free(&ceiling);
     shadow_ceiling_free(&none);
 }
@@ -719,7 +721,7 @@ static void test_find_best_sun_time_recovery(void) {
     CHECK(shadow_ceiling_init(&ceiling, maxZ, cols, rows) == 0);
     cast_shadow_grid(maxZ, &ceiling, cols, rows,
                      truth_dir[0], truth_dir[1], truth_dir[2],
-                     cell_size, 0.1, photo);
+                     cell_size, 0.1, photo, NULL);
     shadow_ceiling_free(&ceiling);
     g_photo_mask_bytes = photo_buf;
     g_photo_mask_len = raster_total_bytes(cols, rows, 1);

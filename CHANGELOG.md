@@ -9,6 +9,9 @@
   their width: on 240 new synthetic houses walls go from 97.6 to 98.6, on 49 houses in rows from 95 to
   99.8, and on scans with 7.5 points per m2 from 80 to 90. This part takes 0.3 s instead of 18 s on a
   dense old block.
+- **A step can use the processor's idle cores**: finding the sun, normals and reading COPC laser files do, with the
+  same result to the byte. A 150 m scene of Paris computes in 2.0 s instead of 4.6 on 4 cores, downloads not
+  counted. Other steps and scenes come first, so four scenes at once take as long as before.
 - **Viewer scenes compute about three times faster**, with the same result to the byte: finding the sun in a
   150 m scene of Paris takes 1.9 s instead of 16, normals 2.9 s instead of 5.5 and the fit of the cadastre 0.07 s
   instead of 0.7 (one core each, downloads not counted). Existing caches stay valid.
