@@ -231,6 +231,28 @@ static void test_default_overhang(void) {
     v7_wd_outputs_free(&out);
 }
 
+// No wall seen, but the ground 0.4 m far under three eaves, and 1.2 m under one
+// whose outline lies too far out. Only that one takes its wall so far in.
+static void test_one_wrong_eave_moves_one_wall(void) {
+    fprintf(stderr, "== test_one_wrong_eave_moves_one_wall\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    for (double t = 1.5; t < 4.5; t += 0.25) {
+        add_point(6.8, 0.0, t, 90);
+        add_point(0.4, 0.0, t, 90);
+        add_point(t, 0.0, 0.4, 90);
+        add_point(t, 0.0, 5.6, 90);
+    }
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK(find_wall(&out, 1, 0, 6.8) >= 0);
+    CHECK(find_wall(&out, -1, 0, -0.4) >= 0);
+    CHECK(find_wall(&out, 0, 1, 5.6) >= 0);
+    CHECK(find_wall(&out, 0, -1, -0.4) >= 0);
+    v7_wd_outputs_free(&out);
+}
+
 // The next side of a hip roof passes just under this one near their hip. Its
 // points are not ground seen under the eave, so they must not move the wall in.
 static void test_next_roof_side_is_not_ground(void) {
@@ -334,6 +356,7 @@ int main(void) {
     test_overhang_from_points();
     test_shared_wall_has_no_overhang();
     test_default_overhang();
+    test_one_wrong_eave_moves_one_wall();
     test_next_roof_side_is_not_ground();
     test_no_wall_under_ridge();
     test_wall_stands_on_lower_roof();

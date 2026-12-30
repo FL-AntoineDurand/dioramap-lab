@@ -26,6 +26,7 @@
 #define WALL_MIN_HEIGHT  0.20
 #define SEEN_WINDOW_M    0.16   // thickness of a wall as seen by the LiDAR
 #define SEEN_MIN_POINTS  5
+#define EAVES_AGREE      0.25   // part of the length of the eaves that has to show ground this far under them
 #define SEEN_CLEAR_M     0.40   // height margin to roof and floor for a point to be on a wall
 #define EDGE_END_M       1.00   // stretch near an edge end where the next wall's points show up
 #define SAME_LINE_COS    0.995  // eaves on one line share one wall line
@@ -316,15 +317,33 @@ static bool is_shared(const eave_t* e, const v7_wd_shared_edge_t* shared, size_t
     return along > 0.5 * e->len;
 }
 
-static void settle_overhangs(eave_t* eaves, size_t n, const v7_wd_params_t* params, double* buf) {
-    size_t n_seen = 0;
-    double deepest = params->default_overhang_m;
-    for (size_t i = 0; i < n; i++) {
-        if (eaves[i].n_seen) buf[n_seen++] = eaves[i].seen;
-        deepest = fmax(deepest, eaves[i].at_least);
+static int cmp_deepest(const void* a, const void* b) {
+    const double x = (*(const eave_t* const*)a)->at_least, y = (*(const eave_t* const*)b)->at_least;
+    return (x < y) - (x > y);
+}
+
+// How far under the eaves of the house the ground was seen. The true overhang is
+// at least that much, but an outline that lies too far out also shows ground
+// under it: a part of the eaves has to agree, not a single one.
+static double ground_seen_under(const eave_t* eaves, size_t n, const eave_t** order) {
+    size_t m = 0;
+    double all = 0.0, deeper = 0.0;
+    for (size_t i = 0; i < n; i++)
+        if (eaves[i].at_least > 0.0) { order[m++] = &eaves[i]; all += eaves[i].len; }
+    qsort(order, m, sizeof(*order), cmp_deepest);
+    for (size_t i = 0; i < m; i++) {
+        deeper += order[i]->len;
+        if (deeper >= EAVES_AGREE * all) return order[i]->at_least;
     }
+    return 0.0;
+}
+
+static void settle_overhangs(eave_t* eaves, size_t n, const v7_wd_params_t* params, double* buf, const eave_t** order) {
+    size_t n_seen = 0;
+    for (size_t i = 0; i < n; i++)
+        if (eaves[i].n_seen) buf[n_seen++] = eaves[i].seen;
     qsort(buf, n_seen, sizeof(double), cmp_double);
-    const double usual = n_seen ? buf[n_seen / 2] : deepest;
+    const double usual = n_seen ? buf[n_seen / 2] : fmax(params->default_overhang_m, ground_seen_under(eaves, n, order));
     for (size_t i = 0; i < n; i++) {
         double sum = 0.0, weight = 0.0, at_least = 0.0;
         for (size_t j = 0; j < n; j++) {
@@ -556,6 +575,7 @@ int v7_wd_compute(
     eave_t* eaves = NULL;
     size_t n_eaves = 0, n_edges = 0;
     const eave_t** edge_eaves = NULL;   // per roof edge, its eave or NULL
+    const eave_t** order = NULL;
     s.roofs = (face_t*)safe_calloc_array(n_rings, sizeof(face_t));
     bool*   taken = (bool*)safe_calloc_array(n_planes, sizeof(bool));
     size_t n_ring_points = 0;
@@ -581,7 +601,8 @@ int v7_wd_compute(
 
     eaves = (eave_t*)safe_calloc_array(n_edges, sizeof(eave_t));
     edge_eaves = (const eave_t**)safe_calloc_array(n_edges, sizeof(*edge_eaves));
-    if (!eaves || !edge_eaves) goto cleanup;
+    order = (const eave_t**)safe_calloc_array(n_edges, sizeof(*order));
+    if (!eaves || !edge_eaves || !order) goto cleanup;
     size_t edge = 0;
     for (size_t r = 0; r < s.n_roofs; r++) {
         const face_t* f = &s.roofs[r];
@@ -615,7 +636,7 @@ int v7_wd_compute(
             n_eaves++;
         }
     }
-    settle_overhangs(eaves, n_eaves, params, buf);
+    settle_overhangs(eaves, n_eaves, params, buf, order);
 
     builder_t b = {.out = out, .next_plane_id = next_plane_id, .next_corner_id = next_corner_id};
     size_t first_edge = 0, done = 0;
@@ -632,6 +653,7 @@ int v7_wd_compute(
 cleanup:
     if (eaves) for (size_t i = 0; i < n_edges; i++) free(eaves[i].open);
     free(eaves);
+    free(order);
     free((void*)edge_eaves);
     if (s.roofs) for (size_t i = 0; i < n_rings; i++) { free(s.roofs[i].u); free(s.roofs[i].v); }
     free(s.roofs);

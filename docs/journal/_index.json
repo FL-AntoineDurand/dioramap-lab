@@ -1,8 +1,8 @@
 {
   "generated": "2026-12-30T13:43:05.193Z",
-  "total": 226,
+  "total": 227,
   "categoryCounts": {
-    "development": 85,
+    "development": 86,
     "design": 17,
     "benchmark": 16,
     "bugfix": 27,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 187,
+    "concluded": 188,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -21,9 +21,9 @@
   "tagCounts": {
     "close-shape": 14,
     "ridges": 1,
-    "walls": 9,
-    "synthetic": 26,
-    "v7": 68,
+    "walls": 10,
+    "synthetic": 27,
+    "v7": 69,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
@@ -82,7 +82,7 @@
     "clustering": 4,
     "round-parts": 1,
     "dome": 1,
-    "overhang": 4,
+    "overhang": 5,
     "jags": 1,
     "watertight": 3,
     "ablation": 2,
@@ -626,6 +626,24 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-eaves-that-agree",
+      "date": "2026-12-30",
+      "title": "Eaves that agree on where the walls stand",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "walls",
+        "overhang",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-roofs-over-bare-places"
+      ],
+      "path": "2026/12/2026-12-30-eaves-that-agree.md"
+    },
     {
       "id": "2026-12-30-room-under-a-roof",
       "date": "2026-12-30",

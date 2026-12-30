@@ -15,6 +15,8 @@
   under it. It is at least 1.8 m above the ground, and no narrow strip in front of a wall. On 160 new synthetic
   houses with such things beside them false roofs go from 106 to 8, and roofs from 98.1 to 99.4. Other houses stay the
   same. New: `bench.py --clutter`, and the plane type `other` in the roof graph.
+- **One bad roof edge no longer moves all walls** (`v7-wall-detect` v8): where the laser hit no wall, a quarter of the
+  eaves has to agree on how deep they are. On 60 synthetic hip houses with bare places walls go from 92.5 to 95.6.
 - **No building without walls** (`v7-close-shape` v11): a steep roof near the ground was run on into the ground, and the
   floor of the whole building was lowered to pass under it. The viewer then left out its walls.
 - **Small slopes get a plane of their own** (`v7-grow-refit-merge` v15): a flat patch of points counts as a roof when
