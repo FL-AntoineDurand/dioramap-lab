@@ -3,6 +3,7 @@
 #ifndef V3_STEPS_PROVIDER_RASTER_H
 #define V3_STEPS_PROVIDER_RASTER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,10 +23,15 @@ size_t raster_normalise_no_data(float* z, size_t n);
 // Returns 0, or -1 when there is no data at all or no memory.
 int raster_fill_holes(float* z, int width, int height);
 
-// Unpack the first file of a zip archive (stored or deflated). Returns
-// malloc'ed bytes, or NULL when the archive is damaged or the file is larger
-// than `max_len`.
-char* zip_first_file(const uint8_t* zip, size_t len, size_t max_len, size_t* out_len);
+// Unpack from a zip archive (stored or deflated) the first file whose name ends
+// in `suffix`, given in lower case; "" takes the first file. Returns malloc'ed
+// bytes, or NULL when there is none, the archive is damaged or the file is
+// larger than `max_len`.
+char* zip_read_file(const uint8_t* zip, size_t len, const char* suffix, size_t max_len,
+                    size_t* out_len);
+
+// `pattern` with {x} and {y} replaced. False when `out` is too small.
+bool tile_url(const char* pattern, long x, long y, char* out, size_t out_len);
 
 // Read "x y z" lines into a grid of n × n cells whose south-west corner is
 // (x0, y0). North row first; cells without a line get PROVIDER_NO_DATA_M.

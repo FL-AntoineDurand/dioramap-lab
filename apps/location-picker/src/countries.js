@@ -37,6 +37,8 @@ const saxonWms = (service, layers) => `${GEOSN}/${service}/guest?SERVICE=WMS&VER
   `&REQUEST=GetMap&LAYERS=${layers}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png` +
   '&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
 
+const BRANDENBURG = 'https://isk.geobasis-bb.de';
+
 const SAARLAND = 'https://geoportal.saarland.de';
 const saarlandWms = (service, layer, format) => `${SAARLAND}/freewms/${service}?SERVICE=WMS` +
   `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
@@ -53,6 +55,35 @@ export function saxonQuery(query) {
     street: m[1].replace(/(s)tr(\.|asse)?$/i, '$1traße'),
     number: m[2] + (m[3] ?? '').toLowerCase(),
     town: (m[4] ?? '').trim(),
+  };
+}
+
+// "Hauptstr. 12a, 03051 Cottbus" → house number, or the street without one. A
+// record reads "Hauptstraße 12 A, 03051 Cottbus  (OT Kiekebusch)".
+export function brandenburgSearch(query) {
+  const like = (property, text) => '<fes:PropertyIsLike wildCard="*" singleChar="?" escapeChar="!"' +
+    ` matchCase="false"><fes:ValueReference>app:${property}</fes:ValueReference>` +
+    `<fes:Literal>${xmlText(text.replace(/[*?!]/g, ''))}*</fes:Literal></fes:PropertyIsLike>`;
+  const equals = (property, text) => '<fes:PropertyIsEqualTo matchCase="false">' +
+    `<fes:ValueReference>app:${property}</fes:ValueReference>` +
+    `<fes:Literal>${xmlText(text)}</fes:Literal></fes:PropertyIsEqualTo>`;
+  const text = query.trim();
+  const m = /^(.*?\S)\s+(\d+)\s*([a-z])?(?:[\s,]+(\d{5})?\s*(\D*))?$/i.exec(text) ??
+    /^([^,]*[^,\s])()()(?:\s*,\s*(\d{5})?\s*(\D*))?$/.exec(text);
+  if (!m) return null;
+  const [, street, number, letter, postcode, town] = m;
+  const tests = [
+    like('strassenname', street.replace(/(s)tr(\.|asse)?$/i, '$1traße')),
+    equals('land', '12'), // 11: Berlin, without town names
+  ];
+  if (number) tests.push(equals('hausnummer', number));
+  if (letter) tests.push(equals('hausnummernzusatz', letter));
+  if (postcode) tests.push(equals('postleitzahl', postcode));
+  if (town?.trim()) tests.push(like('ortsnamePost', town.trim()));
+  return {
+    type: number ? 'app:Hauskoordinaten' : 'app:Strassen',
+    filter: '<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0" ' +
+      `xmlns:app="http://www.deegree.org/app"><fes:And>${tests.join('')}</fes:And></fes:Filter>`,
   };
 }
 
@@ -437,6 +468,58 @@ export const COUNTRIES = {
     }),
   },
 
+  // Brandenburg. Its services draw Berlin too.
+  'de-bb': {
+    center: [13.2, 52.4],
+    zoom: 6.6,
+    extent: [11.26, 51.35, 14.78, 53.57],
+    plan: {
+      type: 'raster',
+      tiles: [`${BRANDENBURG}/mapproxy/basemapde-bebb_wmts/wmts/1.0.0/` +
+              'basemap_bebb_farbe_3857-basemap_grid_3857/{z}-{x}-{y}/tile'],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 18,
+      bounds: [11.26, 51.35, 14.78, 53.57],
+      attribution: '&copy; GeoBasis-DE / LGB, BKG &mdash; basemap.de',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [`${BRANDENBURG}/mapproxy/dop20c/service/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
+              '&LAYERS=bebb_dop20c&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png' +
+              '&TRANSPARENT=true&BBOX={bbox-epsg-3857}'],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 20,
+      bounds: [11.26, 51.35, 14.78, 53.57],
+      attribution: '&copy; GeoBasis-DE / LGB',
+    },
+    geocode: (q, limit) => {
+      const wanted = brandenburgSearch(q);
+      return wanted && {
+        url: `${BRANDENBURG}/ows/gazetteer_wfs?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
+             `&TYPENAMES=${wanted.type}&COUNT=${limit}&FILTER=${encodeURIComponent(wanted.filter)}`,
+        text: true,
+        parse: (gml) => {
+          const doc = new DOMParser().parseFromString(gml, 'text/xml');
+          if (!doc.getElementsByTagNameNS('*', 'FeatureCollection').length) {
+            throw new Error('not a feature collection');
+          }
+          return [...doc.getElementsByTagNameNS('*', wanted.type.replace('app:', ''))].map((place) => {
+            const text = (name) => place.getElementsByTagNameNS('*', name)[0]?.textContent ?? '';
+            const [south, west] = text('lowerCorner').split(' ').map(Number);
+            const [north, east] = text('upperCorner').split(' ').map(Number);
+            return {
+              label: text('geographicIdentifier').replace(/\s+/g, ' ').replace(' ,', ',').trim(),
+              lon: (west + east) / 2,
+              lat: (south + north) / 2,
+            };
+          });
+        },
+      };
+    },
+  },
+
   // Saxony
   'de-sn': {
     center: [13.4, 51.05],
@@ -536,7 +619,7 @@ export const COUNTRIES = {
 };
 
 /** Names that stand for several entries above. */
-const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-sn', 'de-sl'] };
+const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {
