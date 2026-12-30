@@ -61,7 +61,7 @@
     {
       "id": "lost-sides",
       "name": "Roof sides without a plane of their own",
-      "description": "Flat patches (rms <= 5 cm, no wall, no ground points) among the unassigned points become extra seeds, appended after the input seeds, and all phases run once more. A patch counts when its points show its slope to within 2 degrees (max(rms, 2 cm) <= 0.035 * sqrt(n * variance across its narrow side), n >= 12) and when the laser sees nothing under it: the points 0.25 m to 1.5 m below are at most 20 % of its own, because a roof is opaque. Nothing changes when there is no such patch.",
+      "description": "Flat patches (rms <= 5 cm, no wall, no ground points) among the unassigned points become extra seeds, appended after the input seeds, and all phases run once more. A patch counts when its points show its slope to within 2 degrees (max(rms, 2 cm) <= 0.035 * sqrt(n * variance across its narrow side), n >= 12). Hedges, trees and cars among them are sorted out later, by v7-boundary-topology. Nothing changes when there is no such patch.",
       "params_used": ["findLostSides", "dist_threshold", "density", "wall_tilt_deg"]
     },
     {

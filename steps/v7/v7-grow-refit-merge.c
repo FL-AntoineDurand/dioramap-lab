@@ -536,8 +536,10 @@ const step_def_t v7_grow_refit_merge_def = {
     //                   rather than the full tile). Default 25.0 dropped;
     //                   sentinel -1 in parse_params means "auto" — pipeline
     //                   params can still pin `density` explicitly.
-    .version = 15,  // v15 (2026-12-30): such a side counts when its points show its slope and
-                    //   nothing is seen under it, no longer from a fixed size on.
+    .version = 16,  // v16 (2026-12-30): points seen under such a side no longer rule it out:
+                    //   what is no roof is found by v7-boundary-topology.
+                    // v15 (2026-12-30): such a side counts when its points show its slope,
+                    //   no longer from a fixed size on.
                     // v12-14 (2026-12-29): roof sides without a plane of their own get one
                     //   from the points nobody owns, then a second pass (find_lost_sides).
                     // v11 (2026-06-09): REDUNDANT-PLANE PRUNE (dissolve a plane a

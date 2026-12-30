@@ -1,18 +1,18 @@
 {
   "generated": "2026-12-30T13:43:05.193Z",
-  "total": 227,
+  "total": 228,
   "categoryCounts": {
     "development": 86,
     "design": 17,
     "benchmark": 16,
-    "bugfix": 27,
+    "bugfix": 28,
     "experiment": 11,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 188,
+    "concluded": 189,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,9 +22,9 @@
     "close-shape": 14,
     "ridges": 1,
     "walls": 10,
-    "synthetic": 27,
-    "v7": 69,
-    "viewer": 6,
+    "synthetic": 28,
+    "v7": 70,
+    "viewer": 7,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
@@ -56,7 +56,7 @@
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "planes": 3,
+    "planes": 4,
     "closed-shape": 1,
     "corners": 3,
     "rows": 1,
@@ -626,6 +626,25 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-30-roofs-with-points-under-them",
+      "date": "2026-12-30",
+      "title": "Points seen under a small roof no longer rule it out",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "viewer",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-slopes-with-few-points",
+        "2026-12-30-room-under-a-roof"
+      ],
+      "path": "2026/12/2026-12-30-roofs-with-points-under-them.md"
+    },
     {
       "id": "2026-12-30-eaves-that-agree",
       "date": "2026-12-30",
