@@ -658,6 +658,84 @@ int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provid
 }
 
 // ---------------------------------------------------------------------------
+// ArcGIS services that list the files, one polygon each
+// ---------------------------------------------------------------------------
+
+static int read_arcgis_index(step_context_t* ctx, const provider_tiles_t* src,
+                             const provider_tile_index_t* ix, const store_handle_t* file,
+                             const provider_location_t* loc, char*** items, size_t* n,
+                             double* coverage) {
+    (void)file;
+    const double* q = loc->bbox;
+    const int epsg = loc->provider->epsg;
+    char day[16], url[1024], key[1100];
+    today(day, sizeof(day));
+    const int m =
+        snprintf(url, sizeof(url),
+                 "%s/query?where=1%%3D1&geometry=%.0f,%.0f,%.0f,%.0f"
+                 "&geometryType=esriGeometryEnvelope&inSR=%d&outSR=%d"
+                 "&spatialRel=esriSpatialRelIntersects&outFields=%s&f=geojson",
+                 ix->url, floor(q[0]), floor(q[1]), ceil(q[2]), ceil(q[3]), epsg, epsg, ix->name);
+    if (m < 0 || (size_t)m >= sizeof(url))
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                         sizeof(url));
+    snprintf(key, sizeof(key), "%s#%s", url, day);
+    store_t* store = step_runner_store(ctx);
+    hash_t blob;
+    store_handle_t h;
+    if (fetch_and_cache_as(upstream_client(), store, step_runner_intent_map(ctx), url, key,
+                           &blob) != 0 ||
+        store_lookup(store, &blob, &h) != 0)
+        return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s tile index (%s) request failed", src->label,
+                         ix->edition);
+    char** found = NULL;
+    size_t n_found = 0;
+    // An error comes as HTTP 200 and a JSON object too, but without features.
+    int rc = tile_index_select((const char*)h.bytes, h.len, ix->name, ix->edition, q, &found,
+                               &n_found, coverage);
+    store_release(store, &h);
+    if (rc != 0) {
+        fetch_cache_forget(step_runner_intent_map(ctx), key);
+        return step_fail(ctx, V3_ERR_UPSTREAM_FORMAT,
+                         "%s tile index (%s) is not a GeoJSON FeatureCollection", src->label,
+                         ix->edition);
+    }
+    // The files are plain LAZ: say so, and how large each one is.
+    for (size_t i = 0; rc == 0 && i < n_found; i++) {
+        json_t* it = json_loads(found[i], 0, NULL);
+        const char* tile = json_string_value(json_object_get(it, "url"));
+        uint64_t size = 0;
+        uint32_t status = 0;
+        if (whole_file_size(upstream_client(), tile, &size, &status) != 0)
+            rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s: %s does not answer (HTTP %u)",
+                           src->label, tile, status);
+        json_object_set_new(it, "format", json_string("laz"));
+        json_object_set_new(it, "size", json_integer((json_int_t)size));
+        char* txt = json_dumps(it, JSON_COMPACT | JSON_REAL_PRECISION(12));
+        json_decref(it);
+        if (rc == 0 && !txt)
+            rc = step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+        if (txt) {
+            free(found[i]);
+            found[i] = txt;
+        }
+    }
+    if (rc != 0) {
+        free_items(found, n_found);
+        return -1;
+    }
+    *items = found;
+    *n = n_found;
+    return 0;
+}
+
+int driver_arcgis_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                             const provider_location_t* loc, char*** out_items, size_t* out_n) {
+    (void)p;
+    return find_in_generations(ctx, src, loc, read_arcgis_index, out_items, out_n);
+}
+
+// ---------------------------------------------------------------------------
 // S3 buckets: files named after their place
 // ---------------------------------------------------------------------------
 

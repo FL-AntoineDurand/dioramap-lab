@@ -43,6 +43,11 @@ int driver_cog_photos(step_context_t* ctx, const provider_t* p, const provider_i
                       const double bbox[4], int size_px, const char* layer, uint8_t** out,
                       size_t* out_len);
 
+// ArcGIS map service that shows photographs: `url` is its address.
+int driver_arcgis_map(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                      size_t* out_len);
+
 // ArcGIS image services (`surveys`, the preferred one first). What a service leaves
 // black, it has no picture of: the next one fills it in. `layer` as above.
 int driver_arcgis_image(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
@@ -146,6 +151,12 @@ int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const pr
 // surveys as above. The files are plain LAZ, downloaded whole.
 int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                           const provider_location_t* loc, char*** items, size_t* n);
+
+// Surveys whose files are listed by an ArcGIS service, one layer per survey (the `url`
+// of the index) with a polygon for each file and its address in the field `name`. Same
+// choice between surveys as above. The files are plain LAZ, downloaded whole.
+int driver_arcgis_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                             const provider_location_t* loc, char*** items, size_t* n);
 
 // Folders of an S3 bucket whose files are named after their place
 // (provider_tile_index_t.name): the bucket itself lists the names.
