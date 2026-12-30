@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "v3/coords.h"
 #include "v3/lazperf.h"
 
 #include "copc-range.h"
@@ -52,6 +53,9 @@ int driver_lidar_ground(step_context_t* ctx, const provider_t* p, const provider
                                .center = {(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2},
                                .radius_m = (bbox[2] - bbox[0]) / 2,
                                .bbox = {bbox[0], bbox[1], bbox[2], bbox[3]}};
+    // For the message when there is no tile.
+    if (projected_to_wgs84(p->epsg, loc.center[0], loc.center[1], &loc.lon, &loc.lat) != 0)
+        return step_fail(ctx, V3_ERR_INTERNAL, "cannot place the scene");
     char** items = NULL;
     size_t n = 0;
     if (p->tiles.find(ctx, p, &p->tiles, &loc, &items, &n) != 0)

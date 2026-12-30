@@ -15,6 +15,15 @@ int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_ima
                     const double bbox[4], int size_px, const char* layer, uint8_t** out,
                     size_t* out_len);
 
+// WMS with a layer for each survey (src->surveys, the preferred one first; bounds are
+// west, south, east, north in degrees). The next layer fills in what one does not show.
+int driver_wms_mosaic(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                      size_t* out_len);
+// Where a picture shows the colour for "nothing here", and a few pixels around: 1.
+// Returns how many pixels, or SIZE_MAX when out of memory. Exposed for unit tests.
+size_t mosaic_nothing_mask(const uint8_t* rgba, int w, int h, uint8_t* mask);
+
 // STAC API with a TiTiler service (Planetary Computer): `url` is the root of
 // both, `layer` lists the three bands to use. Takes the newest photographs.
 int driver_stac_image(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
@@ -143,8 +152,10 @@ int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provid
 int driver_s3_tiles(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                     const provider_location_t* loc, char*** out_items, size_t* out_n);
 
-// Does a file name start like `pattern`? Gives the south-west corner it names, in metres.
-bool tile_name_corner(const char* pattern, const char* name, double* x, double* y);
+// Does a file name start like `pattern`? Gives the south-west corner it names, in metres. `near`: a
+// place of the survey, for names that leave out the first digits.
+bool tile_name_corner(const char* pattern, const char* name, const double near[2], double* x,
+                      double* y);
 // The start that all the names of the tiles at west side `x` have in common.
 bool tile_name_prefix(const char* pattern, double x, char* out, size_t out_len);
 // The tiles under `bbox` in one page of a bucket's listing, as elements of

@@ -42,6 +42,26 @@ void upstream_shutdown(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
+enum { N_LOCKS = 16 };
+static pthread_mutex_t g_url_locks[N_LOCKS];
+static void init_locks(void) {
+    for (int i = 0; i < N_LOCKS; i++)
+        pthread_mutex_init(&g_url_locks[i], NULL);
+}
+
+int upstream_fetch_once(step_context_t* ctx, const char* url, hash_t* blob) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, init_locks);
+    unsigned h = 0;
+    for (const char* c = url; *c; c++)
+        h = h * 31 + (unsigned char)*c;
+    pthread_mutex_lock(&g_url_locks[h % N_LOCKS]);
+    const int rc = fetch_and_cache(upstream_client(), step_runner_store(ctx),
+                                   step_runner_intent_map(ctx), url, blob);
+    pthread_mutex_unlock(&g_url_locks[h % N_LOCKS]);
+    return rc;
+}
+
 int upstream_fail_bad_body(step_context_t* ctx, const char* what, const char* url,
                            const uint8_t* body, size_t len, const char* expected) {
     char excerpt[401] = {0};

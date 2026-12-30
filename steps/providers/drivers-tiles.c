@@ -663,14 +663,13 @@ int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provid
 
 enum { X_DIGITS = 6, Y_DIGITS = 7 };
 
-// "{x4}" at `p`: which axis, and how many digits.
-static bool name_field(const char* p, char* axis, int* digits) {
-    if (p[0] != '{' || (p[1] != 'x' && p[1] != 'y') || p[2] < '1' || p[2] > '7' || p[3] != '}')
-        return false;
-    *axis = p[1];
-    *digits = p[2] - '0';
-    return *digits <= (p[1] == 'x' ? X_DIGITS : Y_DIGITS);
-}
+// "{x4}" or "{X2}" at `p`: which axis, how many digits, and the value of the last one
+// in metres. `turn`: after how many metres the digits start again, 0 for never.
+typedef struct name_field {
+    char axis;
+    int digits;
+    double unit, turn;
+} name_field_t;
 
 static double power_of_ten(int n) {
     double v = 1;
@@ -679,21 +678,37 @@ static double power_of_ten(int n) {
     return v;
 }
 
-bool tile_name_corner(const char* pattern, const char* name, double* x, double* y) {
+static bool name_field(const char* p, name_field_t* f) {
+    if (p[0] != '{' || !p[1] || !strchr("xyXY", p[1]) || p[2] < '1' || p[2] > '7' || p[3] != '}')
+        return false;
+    const bool turns = p[1] == 'X' || p[1] == 'Y';
+    f->axis = p[1] == 'x' || p[1] == 'X' ? 'x' : 'y';
+    f->digits = p[2] - '0';
+    const int all = f->axis == 'x' ? X_DIGITS : Y_DIGITS;
+    if (f->digits > (turns ? all - 3 : all))
+        return false;
+    f->unit = turns ? 1000 : power_of_ten(all - f->digits);
+    f->turn = turns ? f->unit * power_of_ten(f->digits) : 0;
+    return true;
+}
+
+bool tile_name_corner(const char* pattern, const char* name, const double near[2], double* x,
+                      double* y) {
     bool have_x = false, have_y = false;
-    char axis;
-    int digits;
+    name_field_t f;
     while (*pattern) {
-        if (name_field(pattern, &axis, &digits)) {
+        if (name_field(pattern, &f)) {
             double v = 0;
-            for (int i = 0; i < digits; i++, name++) {
+            for (int i = 0; i < f.digits; i++, name++) {
                 if (*name < '0' || *name > '9')
                     return false;
                 v = v * 10 + (*name - '0');
             }
-            v *= power_of_ten((axis == 'x' ? X_DIGITS : Y_DIGITS) - digits);
-            *(axis == 'x' ? x : y) = v;
-            *(axis == 'x' ? &have_x : &have_y) = true;
+            v *= f.unit;
+            if (f.turn > 0)
+                v += f.turn * round((near[f.axis == 'x' ? 0 : 1] - v) / f.turn);
+            *(f.axis == 'x' ? x : y) = v;
+            *(f.axis == 'x' ? &have_x : &have_y) = true;
             pattern += 4;
         } else if (*pattern == '#' ? *name >= '0' && *name <= '9' : *name == *pattern) {
             pattern++;
@@ -707,15 +722,14 @@ bool tile_name_corner(const char* pattern, const char* name, double* x, double* 
 
 bool tile_name_prefix(const char* pattern, double x, char* out, size_t out_len) {
     size_t n = 0;
-    char axis;
-    int digits;
+    name_field_t f;
     for (; *pattern && *pattern != '#'; pattern++) {
-        if (name_field(pattern, &axis, &digits)) {
-            if (axis == 'y')
+        if (name_field(pattern, &f)) {
+            if (f.axis == 'y')
                 break;
-            const long v = (long)floor(x / power_of_ten(X_DIGITS - digits));
-            const int m = snprintf(out + n, out_len - n, "%0*ld", digits, v);
-            if (v < 0 || m != digits || n + (size_t)m >= out_len)
+            const long v = (long)floor((f.turn > 0 ? fmod(x, f.turn) : x) / f.unit);
+            const int m = snprintf(out + n, out_len - n, "%0*ld", f.digits, v);
+            if (v < 0 || m != f.digits || n + (size_t)m >= out_len)
                 return false;
             n += (size_t)m;
             pattern += 3;
@@ -755,6 +769,8 @@ static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, si
         return -1;
     xml_text(xml, end, "IsTruncated", more, sizeof(more));
     last[0] = '\0';
+    const double near[2] = {(pk->bbox[0] + pk->bbox[2] - tile_m) / 2,
+                            (pk->bbox[1] + pk->bbox[3] - tile_m) / 2};
     const char* s = xml;
     while ((s = strstr(s, "<Contents>")) != NULL) {
         const char* e = strstr(s, "</Contents>");
@@ -774,7 +790,7 @@ static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, si
         if (key_len < sizeof(k_suffix) ||
             strcmp(key + key_len - sizeof(k_suffix) + 1, k_suffix) != 0 ||
             strncmp(key, folder, folder_len) != 0 ||
-            !tile_name_corner(ix->name, key + folder_len, &b[0], &b[1]))
+            !tile_name_corner(ix->name, key + folder_len, near, &b[0], &b[1]))
             continue;
         b[2] = b[0] + tile_m;
         b[3] = b[1] + tile_m;
