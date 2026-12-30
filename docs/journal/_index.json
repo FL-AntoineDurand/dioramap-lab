@@ -1,8 +1,8 @@
 {
-  "generated": "2026-12-30T13:39:53.336Z",
-  "total": 223,
+  "generated": "2026-12-30T13:43:05.193Z",
+  "total": 224,
   "categoryCounts": {
-    "development": 83,
+    "development": 84,
     "design": 17,
     "benchmark": 16,
     "bugfix": 27,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 184,
+    "concluded": 185,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -22,8 +22,8 @@
     "close-shape": 14,
     "ridges": 1,
     "walls": 9,
-    "synthetic": 23,
-    "v7": 65,
+    "synthetic": 24,
+    "v7": 66,
     "viewer": 6,
     "buildings": 1,
     "cache": 4,
@@ -47,15 +47,16 @@
     "tile-signals": 4,
     "hemisphere-segment": 3,
     "outlines": 5,
-    "bare-places": 1,
+    "bare-places": 2,
     "shadows": 1,
-    "wings": 2,
+    "wings": 3,
     "regularize": 4,
     "determinism": 1,
     "random": 1,
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
+    "planes": 2,
     "closed-shape": 1,
     "corners": 3,
     "rows": 1,
@@ -76,7 +77,6 @@
     "valley": 1,
     "sparse-points": 1,
     "dormer": 4,
-    "planes": 1,
     "rooftop-objects": 1,
     "chimneys": 1,
     "clustering": 4,
@@ -833,6 +833,26 @@
         "2026-12-30-faster-steps-on-the-processor"
       ],
       "path": "2026/12/2026-12-30-several-cores-in-one-step.md"
+    },
+    {
+      "id": "2026-12-30-slopes-with-few-points",
+      "date": "2026-12-30",
+      "title": "A roof counts when its points show its slope, not when it is large",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "bare-places",
+        "wings",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-roof-sides-without-a-plane",
+        "2026-12-30-roofs-over-bare-places"
+      ],
+      "path": "2026/12/2026-12-30-slopes-with-few-points.md"
     },
     {
       "id": "2026-12-30-walls-that-cut-corners",

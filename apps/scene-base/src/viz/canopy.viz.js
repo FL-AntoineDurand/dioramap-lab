@@ -151,7 +151,7 @@ export function render(ctx, decoded) {
          if (texSample.a < 0.3) discard;
          vec3 color = mix(vOrthoTint, texSample.rgb, 0.1);
          float edgeDark = smoothstep(0.3, 0.65, texSample.a);
-         color *= mix(0.35, 1.0, edgeDark);
+         color *= mix(0.5, 1.4, edgeDark);
          vec4 diffuseColor = vec4(color, 1.0);`);
   };
 
