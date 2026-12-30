@@ -75,6 +75,24 @@ int driver_wms_jpeg(step_context_t* ctx, const provider_t* p, const provider_ima
     return get_jpeg(ctx, url, src->label, layer, out, out_len);
 }
 
+int driver_arcgis_map(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                      size_t* out_len) {
+    (void)layer;
+    if (src->max_px > 0 && size_px > src->max_px)
+        size_px = src->max_px;
+    char url[1024];
+    const int m =
+        snprintf(url, sizeof(url),
+                 "%s/export?bbox=%.3f,%.3f,%.3f,%.3f&bboxSR=%d&imageSR=%d&size=%d,%d"
+                 "&format=jpg&f=image",
+                 src->url, bbox[0], bbox[1], bbox[2], bbox[3], p->epsg, p->epsg, size_px, size_px);
+    if (m < 0 || (size_t)m >= sizeof(url))
+        return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
+                         sizeof(url));
+    return get_jpeg(ctx, url, src->label, "photographs", out, out_len);
+}
+
 int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      int size_px, float* z, float** out) {
     if (src->fill_holes) {

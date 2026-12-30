@@ -12,16 +12,18 @@
 
 // To add a country: write its descriptor file, then list it here. Outlines overlap
 // by a few hundred metres at borders: list a new neighbour after the others, so
-// that places covered before keep their provider.
+// that places covered before keep their provider. New Brunswick is the exception: its
+// outline follows the rivers that make the border, the one of the United States does not.
 static const provider_t* const g_providers[] = {
     &provider_fr_ign,     &provider_nl_ahn,     &provider_de_be,      &provider_de_sn,
     &provider_de_bb,      &provider_de_sl,      &provider_de_by,      &provider_de_rp,
     &provider_ee_maa,     &provider_be_bru,     &provider_be_vlg,     &provider_ch_swisstopo,
-    &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12, &provider_us_3dep_13,
-    &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16, &provider_us_3dep_17,
-    &provider_us_3dep_18, &provider_us_3dep_19, &provider_nz_linz,    &provider_ca_on_15,
-    &provider_ca_on_16,   &provider_ca_on_17,   &provider_ca_on_18,   &provider_ca_qc_17,
-    &provider_ca_qc_18,   &provider_ca_qc_19,   &provider_ca_qc_20,   &provider_ca_qc_21,
+    &provider_ca_nb,      &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12,
+    &provider_us_3dep_13, &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16,
+    &provider_us_3dep_17, &provider_us_3dep_18, &provider_us_3dep_19, &provider_nz_linz,
+    &provider_ca_on_15,   &provider_ca_on_16,   &provider_ca_on_17,   &provider_ca_on_18,
+    &provider_ca_qc_17,   &provider_ca_qc_18,   &provider_ca_qc_19,   &provider_ca_qc_20,
+    &provider_ca_qc_21,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
@@ -112,14 +114,15 @@ void provider_enabled_countries(char* out, size_t out_len) {
         return;
     out[0] = '\0';
     size_t o = 0;
-    const char* last = NULL;
     for (size_t i = 0; i < N_PROVIDERS; i++) {
         if (g_disabled[i])
             continue;
-        // The zones of one country follow each other.
-        if (last && strcmp(last, g_providers[i]->country) == 0)
+        // A country with several descriptors is named once.
+        bool named = false;
+        for (size_t j = 0; j < i && !named; j++)
+            named = !g_disabled[j] && strcmp(g_providers[j]->country, g_providers[i]->country) == 0;
+        if (named)
             continue;
-        last = g_providers[i]->country;
         int w = snprintf(out + o, out_len - o, "%s%s", o ? ", " : "", g_providers[i]->country);
         if (w < 0 || (size_t)w >= out_len - o)
             return;

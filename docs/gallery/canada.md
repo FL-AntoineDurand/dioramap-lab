@@ -30,6 +30,24 @@ The photo server is slow: a first scene can take one to three minutes.
 </tr>
 </table>
 
+## New Brunswick
+
+| | |
+|---|---|
+| Laser survey | GeoNB, the newest of the surveys of 2015 to 2025 |
+| Points per m² | 10 to 55 |
+| Other layers | GeoNB photos (15 cm and coarser, colour only), 1 m terrain model, building outlines, parcels |
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="img/ca-fredericton.jpg"><img src="img/ca-fredericton.jpg" alt="Fredericton, the Legislative Assembly"></a><br><sub><b>Fredericton, the Legislative Assembly</b><br>45.9595, -66.6361, radius 110 m</sub></td>
+<td width="50%" valign="top"><a href="img/ca-hopewell.jpg"><img src="img/ca-hopewell.jpg" alt="Hopewell Rocks, on the Bay of Fundy"></a><br><sub><b>Hopewell Rocks, on the Bay of Fundy</b><br>45.8175, -64.5745, radius 200 m</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="img/ca-saint-john.jpg"><img src="img/ca-saint-john.jpg" alt="Saint John, houses drawn as models"></a><br><sub><b>Saint John, houses drawn as models</b><br>45.2692, -66.0554, radius 80 m</sub></td>
+</tr>
+</table>
+
 ## Quebec
 
 | | |

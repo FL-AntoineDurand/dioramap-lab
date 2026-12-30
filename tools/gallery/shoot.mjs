@@ -64,6 +64,9 @@ async function shoot(place) {
       return window.__viewer && window.__loading && !visible && !modelling;
     }, null, { timeout: TIMEOUT, polling: 500 });
     await tab.waitForTimeout(3000);
+    // Building models come after the scene, with a note on the page until the last one.
+    await tab.waitForFunction(() => !document.querySelector('.dioramap-loading-note'), null,
+      { timeout: TIMEOUT, polling: 500 });
     await tab.evaluate(frame, place);
     await tab.waitForTimeout(3000);
     await tab.screenshot({ path: png, timeout: TIMEOUT });

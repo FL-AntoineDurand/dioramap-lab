@@ -144,6 +144,7 @@ typedef struct provider_tile_index {
     // for the first four of the six digits of the tile's west side in metres, {y5}
     // for the first five of the seven of its south side, # for any digit. {X2} and
     // {Y2}: only the last two digits of the kilometres; the survey is under 100 km wide.
+    // Or the field with the address of a file (driver_arcgis_tile_index).
     const char* name;
     int name_epsg; // CRS of the places in the names; 0: the one of the scene
 } provider_tile_index_t;
@@ -292,6 +293,7 @@ extern const provider_t provider_ca_qc_18;
 extern const provider_t provider_ca_qc_19;
 extern const provider_t provider_ca_qc_20;
 extern const provider_t provider_ca_qc_21;
+extern const provider_t provider_ca_nb;
 extern const provider_t provider_us_3dep_10; // UTM zone
 extern const provider_t provider_us_3dep_11;
 extern const provider_t provider_us_3dep_12;
