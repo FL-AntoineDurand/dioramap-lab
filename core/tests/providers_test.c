@@ -121,8 +121,19 @@ static void test_places(void) {
     expect_place(46.8123, -71.2050, "ca-qc-19", "Quebec City");
     expect_place(48.2360, -79.0200, "ca-qc-17", "Rouyn-Noranda");
     expect_place(48.1230, -65.8300, "ca-qc-20", "Carleton");
-    expect_place(48.0060, -66.6730, NULL, "Campbellton, New Brunswick");
-    expect_place(47.3730, -68.3250, NULL, "Edmundston, New Brunswick");
+    expect_place(48.0060, -66.6730, "ca-nb", "Campbellton");
+    expect_place(47.3690, -68.3230, "ca-nb", "Edmundston");
+    expect_place(47.3560, -68.3300, "us-3dep-19", "Madawaska, across the river");
+    expect_place(45.2730, -66.0620, "ca-nb", "Saint John");
+    expect_place(46.0880, -64.7780, "ca-nb", "Moncton");
+    expect_place(44.7000, -66.8000, "ca-nb", "Grand Manan");
+    expect_place(45.1900, -67.2780, "us-3dep-19", "Calais, Maine");
+    expect_place(45.1950, -67.2770, "ca-nb", "St. Stephen, across the bridge");
+    expect_place(46.1300, -67.8400, "us-3dep-19", "Houlton, Maine");
+    expect_place(46.1510, -67.6000, "ca-nb", "Woodstock");
+    expect_place(44.8600, -66.9850, "us-3dep-19", "Lubec, Maine");
+    expect_place(44.8800, -66.9500, "ca-nb", "Campobello Island");
+    expect_place(45.8300, -64.2100, NULL, "Amherst, Nova Scotia");
     expect_place(45.0050, -74.7300, "ca-on-18", "Cornwall Island");
     expect_place(44.9950, -71.8000, "us-3dep-19", "Vermont");
     expect_place(49.8951, -97.1384, NULL, "Winnipeg");
@@ -176,7 +187,7 @@ static void test_enable(void) {
                         "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
                         "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                         "Belgium (Brussels), "
-                        "Belgium (Flanders), Switzerland, United States, New Zealand, Canada") == 0,
+                        "Belgium (Flanders), Switzerland, Canada, United States, New Zealand") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
@@ -937,6 +948,25 @@ static void test_opentopo_table(void) {
     check(dbf_files_in(dbf, sizeof(dbf) - 1, "URL", box, see_file, &s) == -1, "cut short");
 }
 
+static void test_nb_grid(void) {
+    const provider_t* p = provider_by_id("ca-nb");
+    const provider_survey_t s = {.url = "x/"};
+    char url[80];
+    double b[4];
+    check(p->terrain.sheet(&s, 2633500, 7455500, url, sizeof(url), b) &&
+              strcmp(url, "x/2017/dem/geotiff/nb_2017_dem_2630000_7450000.tif") == 0,
+          "terrain of Moncton");
+    check(b[0] == 2630000 && b[1] == 7450000 && b[2] == 2640000 && b[3] == 7460000, "its bounds");
+    // A scene is walked from sheet to sheet: from a line, on to the next one.
+    check(p->terrain.sheet(&s, 2480000, 7440000, url, sizeof(url), b) && b[0] == 2480000 &&
+              b[1] == 7440000,
+          "a line between sheets belongs to the one north and east");
+    check(!p->terrain.sheet(&s, 2305000, 7675000, url, sizeof(url), b), "no sheet there");
+    check(!p->terrain.sheet(&s, 2305000, 7680001, url, sizeof(url), b), "north of the grid");
+    check(!p->terrain.sheet(&s, 2720001, 7455500, url, sizeof(url), b), "east of the grid");
+    check(!p->terrain.sheet(&s, 2305000, 7270000, url, sizeof(url), b), "south of the grid");
+}
+
 static void test_nz_grid(void) {
     const provider_t* p = provider_by_id("nz-linz");
     const provider_survey_t s = {.url = "x/", .scale = 1000};
@@ -1197,6 +1227,7 @@ int main(void) {
     test_jp2();
     test_cog();
     test_opentopo_table();
+    test_nb_grid();
     test_nz_grid();
     test_tile_names();
     test_fill_empty();

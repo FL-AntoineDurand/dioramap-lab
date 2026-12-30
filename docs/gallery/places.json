@@ -247,6 +247,18 @@
         ]
       },
       {
+        "name": "New Brunswick",
+        "provider": "ca-nb",
+        "survey": "GeoNB, the newest of the surveys of 2015 to 2025",
+        "density": "10 to 55",
+        "layers": "GeoNB photos (15 cm and coarser, colour only), 1 m terrain model, building outlines, parcels",
+        "places": [
+          { "id": "ca-fredericton", "title": "Fredericton, the Legislative Assembly", "lat": 45.9595, "lon": -66.6361, "radius": 110, "camera": { "from": 20, "hour": 10 } },
+          { "id": "ca-hopewell", "title": "Hopewell Rocks, on the Bay of Fundy", "lat": 45.8175, "lon": -64.5745, "radius": 200, "camera": { "from": 120, "tilt": 22, "distance": 1.1, "hour": 9 } },
+          { "id": "ca-saint-john", "title": "Saint John, houses drawn as models", "lat": 45.2692, "lon": -66.0554, "radius": 80, "buildings": true, "camera": {} }
+        ]
+      },
+      {
         "name": "Quebec",
         "provider": "ca-qc-17, ca-qc-18, ca-qc-19, ca-qc-20, ca-qc-21",
         "survey": "national archive of regional surveys since 2017, the newest at the place",

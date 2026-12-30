@@ -147,6 +147,12 @@ Both licences ask for the source to be named.
 | **CanElevation, LiDAR point clouds** (point cloud; terrain is computed from it) | Natural Resources Canada, with provinces, cities and conservation authorities | [Open Government Licence - Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | **Imagerie orthorectifiée du Québec** (orthophotos, RGB) | Gouvernement du Québec, Ministère des Ressources naturelles et des Forêts | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.en) |
 
+**Canada, New Brunswick** (`geonb.snb.ca`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **GeoNB** LiDAR, 1 m terrain model, imagery (RGB), buildings, parcels | Service New Brunswick, Government of New Brunswick | [Open Government Licence - New Brunswick](https://www.snb.ca/e/2000/data-E.html) |
+
 **New Zealand** (`opentopography.s3.sdsc.edu`, `nz-imagery.s3.ap-southeast-2.amazonaws.com`,
 `nz-elevation.s3.ap-southeast-2.amazonaws.com`, `services.arcgis.com`):
 
