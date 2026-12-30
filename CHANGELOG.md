@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The processor is ready to schedule GPU steps**: a step marked as GPU runs alone on the card, on a thread
+  of its own, and its results are kept apart from those of a CPU build in the cache. No step uses the
+  GPU yet, and existing caches stay valid. CI checks that the CUDA build compiles (`-DDIORAMAP_CUDA=ON`, RTX 30 series and later).
 - **Buildings as textured models** (new pipeline `viewer-buildings`, new steps `model-buildings` and
   `flag-modelled-points`): the scene of `viewer-full` plus a closed model of each building, which the viewer
   draws with the aerial photo in place of the laser points (`buildings: true`, off by default). Each building is

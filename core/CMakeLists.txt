@@ -139,12 +139,13 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
 endif()
 
 # -----------------------------------------------------------------------------
-# CUDA (option wired; no targets yet — arrives in A11)
+# CUDA (docs/plan/PLAN-CUDA.md)
 # -----------------------------------------------------------------------------
 if(DIORAMAP_CUDA)
+    # RTX 30 series (Ampere) and later.
+    set(CMAKE_CUDA_ARCHITECTURES 86 CACHE STRING "GPU generations to build for")
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
-    message(STATUS "CUDA enabled (A11 will add targets)")
 endif()
 
 # -----------------------------------------------------------------------------
