@@ -24,12 +24,6 @@ int driver_wms_bil(step_context_t* ctx, const provider_t* p, const provider_elev
 int driver_wcs_geotiff(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                        const double bbox[4], int size_px, const char* layer, float** out);
 
-// The same with WCS 1.0.0, for services that wrap a 2.0.1 answer in a multipart
-// message.
-int driver_wcs_1_0_geotiff(step_context_t* ctx, const provider_t* p,
-                           const provider_elevation_t* src, const double bbox[4], int size_px,
-                           const char* layer, float** out);
-
 // Shared tail of the elevation drivers: no-data and holes. Owns `z`.
 int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      int size_px, float* z, float** out);

@@ -31,9 +31,9 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c`, `ee-maa.c` | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
-| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF (2.0.1 and 1.0.0) |
+| `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
 | `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, or the shapefiles of the Open LiDAR Data archive (§12) |
 | `steps/providers/lidar-ground.c` | terrain from the ground points of the LiDAR tiles |
@@ -131,9 +131,10 @@ These produce, or would produce, a plausible but wrong scene, with no error.
   the ground; other surveys remove it. `noise_class` leaves it out at extraction.
 - **Buildings listed twice (done).** ALKIS lists parts of a building beside the building, and
   underground structures. `drop` rules filter features by property value.
-- **Reduced copies of a terrain model (done).** Asked for 4.7 m cells, the Flemish service returned
-  a plateau of 65 to 252 m in flat land; at the model's own 1 m the same place is right. With
-  `cell_m`, the WCS 1.0.0 driver reads the model's own cells and resamples them here.
+- **Reduced copies of a terrain model (avoided).** Asked for 4.7 m cells, the Flemish terrain service
+  returns a plateau of 65 to 252 m in flat land. It was also down for a while on 2026-12-29, and every
+  Belgian scene with it. The terrain now comes from the point cloud: in Ghent the two differ by 1 cm in
+  the median, 47 cm at the 99th percentile.
 - **Photos toned apart (done).** The vegetation index takes red from the colour photo and infrared
   from the infrared photo. In France, the Netherlands and Berlin the red of the two photos
   agrees. In Flanders it does not (mean 114 against 133 in Antwerp), and roofs came out as trees.
@@ -165,7 +166,7 @@ IGN keeps whole-tile download. Moving it over is a separate decision.
 
 ## 7. Apps
 
-- **Location picker:** `countries: ['fr', 'nl', 'be', 'de']` enables basemaps and address search per
+- **Location picker:** `countries: ['fr', 'nl', 'be', 'de', 'ee']` enables basemaps and address search per
   country. The default remains France.
 - **Viewer SDK:** neutral error texts, credits from `scene-credits`.
 - **Lab UI:** its map covers all of them.
@@ -210,11 +211,12 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P4 | Range reads, used by `nl-ahn` | done |
 | P5 | Roof chain from an address (`v7-from-address.json`) | done: nine Dutch buildings run through, see below |
 | P6 | `de-be` (Berlin), archive tile index, text terrain tiles, noise class | done: seven places viewed or inspected, 15 of 17 buildings modelled |
-| P7 | `be-vlg` (Flanders, Brussels), WCS 1.0.0, vegetation index from the infrared photo alone | done: eight places inspected, four viewed; roofs at seven of eight addresses |
+| P7 | `be-vlg` (Flanders, Brussels), vegetation index from the infrared photo alone | done: eight places inspected, four viewed; roofs at seven of eight addresses |
 | P8 | `de-sn` (Saxony), terrain from the point cloud, GML | done: eight places inspected, four viewed; roofs at seven of nine addresses |
 | P9 | `ee-maa` (Estonia), high noise left out | done: eight places inspected, four viewed; roofs at ten addresses, four small buildings without a model |
 | P10 | `de-sl` (Saarland) | done: eight places inspected, four viewed; roofs at all nine addresses |
-| P11 | Next countries, from the archive where possible (§12) | open |
+| P11 | `be-bru` (Brussels: UrbIS buildings, parcels, addresses) | done: three places inspected; roofs at three of six addresses, see below |
+| P12 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -297,7 +299,7 @@ index files:
 | Survey | Share of the territory | Density | What else is missing |
 |---|---|---|---|
 | Berlin 2025 | all | about 22 pts/m² | nothing: done |
-| Flanders and Brussels 2013–2015 | all | 19–65 pts/m² | buildings, parcels and addresses of Brussels: otherwise done |
+| Flanders and Brussels 2013–2015 | all | 19–65 pts/m² | a street map of Brussels: otherwise done |
 | Saxony 2015–2023 | all | 4–24 pts/m² | a terrain service, not needed: done |
 | Estonia 2020–2023 | all | about 27 pts/m² in towns, 3 elsewhere | a terrain service, not needed: done |
 | Saarland 2025 | all | about 4 pts/m² | a terrain service, not needed: done |
@@ -341,10 +343,12 @@ and Voeren. A first scene takes 25 to 50 s.
 
 - The survey is from 2013-2015. The photos of summer 2015 are used on purpose, although newer ones
   exist, so that both show the same buildings and trees.
-- Brussels has no building outlines and no parcels: they come from its own services (UrbIS).
+- A scene on the border of Brussels shows the buildings of one side only. UrbIS has no street map for
+  the picker, and its search takes 3 to 5 s.
 - Class 1 holds buildings and trees alike.
 - In dense old towns the roof chain is slow: one block in Roeselare did not finish
-  in 15 minutes with a radius of 25 m, nor in 2 minutes with 15 m.
+  in 15 minutes with a radius of 25 m, nor in 2 minutes with 15 m. In Brussels three addresses of six
+  did not finish in 150 s (radius 15 m).
 
 **Saxony** publishes its 1 m terrain model as single downloads only, on a host our test machine does not
 reach. The terrain therefore comes from the laser points: the ground points of the tiles, averaged per
