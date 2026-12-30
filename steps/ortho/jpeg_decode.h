@@ -32,6 +32,10 @@ int jpeg_decode_rgba(const uint8_t* bytes, size_t len, decoded_image_t* out);
 
 void decoded_image_free(decoded_image_t* img);
 
+// Encode w × h RGB pixels, first row on top. Returns 0 with malloc'ed bytes in
+// `*out`, or -1.
+int jpeg_encode_rgb(const uint8_t* rgb, int w, int h, int quality, uint8_t** out, size_t* out_len);
+
 // Resample `src` (source RGBA, src_w × src_h) to a freshly-allocated heap
 // buffer at (dst_w × dst_h × 4 = dst_w * dst_h * 4) using bilinear
 // interpolation. If `flip_y` is true, the destination row 0 reads from the

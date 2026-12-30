@@ -99,6 +99,47 @@ int jpeg_decode_rgba(const uint8_t* bytes, size_t len, decoded_image_t* out) {
     return 0;
 }
 
+int jpeg_encode_rgb(const uint8_t* rgb, int w, int h, int quality, uint8_t** out,
+                    size_t* out_len) {
+    if (!rgb || w <= 0 || h <= 0 || !out || !out_len)
+        return -1;
+    struct jpeg_compress_struct cinfo;
+    jpeg_err_state_t es;
+    // Written by the library while it runs, read after a longjmp.
+    unsigned char* volatile* bytes = calloc(1, sizeof(*bytes));
+    if (!bytes)
+        return -1;
+    unsigned long len = 0;
+    cinfo.err = jpeg_std_error(&es.pub);
+    es.pub.error_exit = on_error_exit;
+    if (setjmp(es.jmp_buf)) {
+        jpeg_destroy_compress(&cinfo);
+        free(*bytes);
+        free((void*)bytes);
+        return -1;
+    }
+    jpeg_create_compress(&cinfo);
+    jpeg_mem_dest(&cinfo, (unsigned char**)bytes, &len);
+    cinfo.image_width = (JDIMENSION)w;
+    cinfo.image_height = (JDIMENSION)h;
+    cinfo.input_components = 3;
+    cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&cinfo);
+    jpeg_set_quality(&cinfo, quality, TRUE);
+    jpeg_start_compress(&cinfo, TRUE);
+    while (cinfo.next_scanline < cinfo.image_height) {
+        // The library does not write to its input.
+        JSAMPROW row = (JSAMPROW)(uintptr_t)(rgb + (size_t)cinfo.next_scanline * (size_t)w * 3);
+        jpeg_write_scanlines(&cinfo, &row, 1);
+    }
+    jpeg_finish_compress(&cinfo);
+    jpeg_destroy_compress(&cinfo);
+    *out = *bytes;
+    *out_len = len;
+    free((void*)bytes);
+    return 0;
+}
+
 void decoded_image_free(decoded_image_t* img) {
     if (!img) {
         return;

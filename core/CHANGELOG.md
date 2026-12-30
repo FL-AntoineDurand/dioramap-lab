@@ -16,6 +16,10 @@ Deploy mechanics live in `v3/deploy/README.md`.
 - New dependency: libtiff.
 - `laz_extract_*` take a class of points to leave out (`LAZ_DROP_NONE` for none).
 - zlib is now used directly; it already came with libtiff.
+- Providers `us-3dep-10` to `us-3dep-19`. `--providers` accepts the beginning of an id: `us`, `de`.
+- `laz_points_*`: points of plain LAS/LAZ files, projected, in a container that `laz_extract_*` and
+  `laz_ground_sums` accept in place of a tile.
+- `find-best-sun-time` and `cast-shadows-from-dsm`: faster, same output.
 - Providers `be-vlg` and `be-bru`.
 - Provider `de-sn`. `laz_build_sparse` takes the largest point spacing wanted (0 for every level),
   and `laz_ground_sums` adds up ground heights in a grid.

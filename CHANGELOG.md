@@ -127,6 +127,17 @@
   The location picker has it as `'ee'`.
 - **Saarland is the third German state** (`de-sl`): the 2025 survey, thinned by the state to
   4 points per m², photos of 2026, ALKIS buildings and parcels. The picker's `'de'` includes it.
+- **The United States are covered** (`us-3dep-10` to `us-3dep-19`, one per UTM zone; `us` in
+  `--providers` for all), without Alaska and Hawaii, where a USGS 3DEP survey is published. Photos
+  come from NAIP (0.6 m), buildings from USA Structures; there is no national map of parcels. The
+  location picker has it as `'us'`.
+- **Scenes appear sooner, in every country**: the search for the sun position, which took about half
+  of the time of a first scene, skips work that cannot change its answer. It is 2 to 6 times faster,
+  with the same result to the byte.
+- The search for the sun position works at American hours. In Europe nothing changes.
+- New shared drivers: Entwine Point Tiles (surveys as an octree of small LAZ files), photos from a
+  STAC catalogue, buildings from an ArcGIS feature service. Plain LAZ files can now be read and
+  projected.
 - Berlin and Estonia also leave out class 18, high noise, where a survey marks it.
 - **Terrain from the point cloud**, for places without a terrain service: the engine averages the
   ground points, and reads the tiles only as deep as that needs.

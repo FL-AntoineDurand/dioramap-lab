@@ -14,7 +14,9 @@
 #include "v3/lazperf.h"
 
 #include "drivers.h"
+#include "ept.h"
 #include "gml.h"
+#include "jpeg_decode.h"
 #include "provider.h"
 #include "raster.h"
 
@@ -62,6 +64,22 @@ static void test_places(void) {
     expect_place(51.4420, 4.9290, "nl-ahn", "Baarle-Nassau");
     expect_place(53.5511, 9.9937, NULL, "Hamburg");
     expect_place(40.4168, -3.7038, NULL, "Madrid");
+    expect_place(40.7484, -73.9857, "us-3dep-18", "New York");
+    expect_place(25.7780, -80.1330, "us-3dep-17", "Miami Beach");
+    expect_place(41.8790, -87.6360, "us-3dep-16", "Chicago");
+    expect_place(39.7393, -104.9848, "us-3dep-13", "Denver");
+    expect_place(34.0553, -118.2498, "us-3dep-11", "Los Angeles");
+    expect_place(47.6205, -122.3493, "us-3dep-10", "Seattle");
+    expect_place(44.3100, -69.7795, "us-3dep-19", "Augusta, Maine");
+    expect_place(39.0, -96.0001, "us-3dep-14", "Kansas, just west of a zone border");
+    expect_place(39.0, -96.0, "us-3dep-15", "Kansas, on the zone border");
+    expect_place(42.3314, -83.0458, "us-3dep-17", "Detroit");
+    expect_place(42.3000, -83.0300, NULL, "Windsor, across the river from Detroit");
+    expect_place(32.7157, -117.1611, "us-3dep-11", "San Diego");
+    expect_place(32.5149, -117.0382, NULL, "Tijuana");
+    expect_place(49.2827, -123.1207, NULL, "Vancouver");
+    expect_place(43.6532, -79.3832, NULL, "Toronto");
+    expect_place(61.2181, -149.9003, NULL, "Anchorage, left out");
 }
 
 static void test_descriptors(void) {
@@ -79,6 +97,8 @@ static void test_descriptors(void) {
             lon += p->outline[k][0] / (double)p->n_outline;
             lat += p->outline[k][1] / (double)p->n_outline;
         }
+        if (p->lon_range[0] < p->lon_range[1])
+            lon = (p->lon_range[0] + p->lon_range[1]) / 2;
         check(wgs84_to_projected(p->epsg, lon, lat, &x, &y) == 0, "projects");
         check(wgs84_to_projected(p->epsg, lon, lat + 0.001, &x2, &y2) == 0, "projects");
         check(fabs(y2 - y - 111.2) < 1.0 && fabs(x2 - x) < 15, "metres, north up");
@@ -100,8 +120,14 @@ static void test_enable(void) {
     provider_enabled_countries(names, sizeof(names));
     check(strcmp(names, "France, Netherlands, Germany (Berlin), Germany (Saxony), "
                         "Germany (Saarland), Estonia, Belgium (Brussels), "
-                        "Belgium (Flanders)") == 0,
+                        "Belgium (Flanders), United States") == 0,
           names);
+    check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
+    check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
+          "every zone of the country");
+    check(!provider_is_enabled(&provider_de_sn), "but not another German state");
+    check(provider_enable_only("u", err, sizeof(err)) == -1, "not half a word");
+    check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all again");
 }
 
 static void test_location(void) {
@@ -399,7 +425,47 @@ static void test_geotiff(void) {
     check(!geotiff_decode_f32((const uint8_t*)"<xml/>", 6, 3, 2, err, sizeof(err)), "XML");
 }
 
+static void test_ept(void) {
+    check(ept_survey_year("CO_DRCOG_2_2020") == 2020, "year at the end");
+    check(ept_survey_year("CA_SanFrancisco_1_B23") == 2023, "block of a year");
+    check(ept_survey_year("USGS_LPC_IL_4County_Cook_2017_LAS_2019") == 2017, "not the delivery");
+    check(ept_survey_year("NY_NewYorkCity") == 0, "no year");
+
+    json_t* g = json_loads("{\"type\":\"MultiPolygon\",\"coordinates\":["
+                           "[[[0,0],[10,0],[10,10],[0,10],[0,0]],[[4,4],[6,4],[6,6],[4,6],[4,4]]],"
+                           "[[[20,0],[30,0],[30,10],[20,10],[20,0]]]]}",
+                           0, NULL);
+    check(g != NULL, "test geometry");
+    check(geojson_contains(g, 2, 2) && geojson_contains(g, 25, 5), "both parts");
+    check(!geojson_contains(g, 5, 5) && !geojson_contains(g, 15, 5), "hole, and between parts");
+    json_decref(g);
+    check(!geojson_contains(NULL, 0, 0), "no geometry");
+}
+
+static void test_jpeg(void) {
+    enum { W = 32, H = 16 };
+    uint8_t rgb[W * H * 3];
+    for (int i = 0; i < W * H; i++) {
+        const bool left = i % W < W / 2;
+        rgb[3 * i] = left ? 200 : 20;
+        rgb[3 * i + 1] = 100;
+        rgb[3 * i + 2] = left ? 20 : 200;
+    }
+    uint8_t* jpeg = NULL;
+    size_t len = 0;
+    decoded_image_t img;
+    check(jpeg_encode_rgb(rgb, W, H, 90, &jpeg, &len) == 0 && len > 100, "encodes");
+    check(jpeg_decode_rgba(jpeg, len, &img) == 0 && img.w == W && img.h == H, "decodes");
+    const uint8_t* right = img.rgba + 4 * (W * 8 + 28);
+    check(abs(img.rgba[0] - 200) < 8 && abs(img.rgba[2] - 20) < 8, "left colour");
+    check(abs(right[0] - 20) < 8 && abs(right[2] - 200) < 8, "right colour");
+    decoded_image_free(&img);
+    free(jpeg);
+}
+
 int main(void) {
+    test_ept();
+    test_jpeg();
     test_places();
     test_descriptors();
     test_enable();

@@ -310,6 +310,7 @@ endforeach()
 
 add_library(dioramap_lazperf STATIC
     src/lazperf/decompress.cpp
+    src/lazperf/points.cpp
     src/lazperf/sparse_copc.cpp
 )
 target_include_directories(dioramap_lazperf PUBLIC include)
@@ -374,6 +375,11 @@ endif()
 # -----------------------------------------------------------------------------
 # Step packages. Each package is a library of step_def_t's + a register() fn.
 # -----------------------------------------------------------------------------
+# JPEG reading and writing, for the image drivers and the ortho steps.
+add_library(dioramap_jpeg STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho/jpeg_decode.c)
+target_include_directories(dioramap_jpeg PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho)
+target_link_libraries(dioramap_jpeg PUBLIC PkgConfig::JPEG m)
+
 # Country providers (steps/providers/provider.h): who publishes the open data
 # of a place, and the protocol drivers to read it. Used by the acquisition
 # steps below; not a step package itself.
@@ -388,6 +394,9 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/copc-range.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/lidar-ground.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/gml.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ept.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/stac-image.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/us-3dep.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-be.c
@@ -402,7 +411,8 @@ target_include_directories(dioramap_providers
 )
 target_link_libraries(dioramap_providers PUBLIC
     dioramap_lazperf
-    dioramap_runner dioramap_fetch jansson PkgConfig::TIFF PkgConfig::ZLIB m)
+    dioramap_runner dioramap_fetch dioramap_coords dioramap_jpeg jansson
+    PkgConfig::TIFF PkgConfig::ZLIB m)
 
 set(FETCHERS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetchers.c
@@ -492,7 +502,6 @@ target_link_libraries(dioramap_steps_registration PUBLIC dioramap_runner jansson
 # Depends on dioramap_steps_registration for raster_format.{h,c}.
 set(ORTHO_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho/ortho-steps.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho/jpeg_decode.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho/grid_shape.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho/build-ortho-rgb-rasters.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/ortho/build-ortho-irc-rasters.c
@@ -504,7 +513,7 @@ target_include_directories(dioramap_steps_ortho
 )
 target_link_libraries(dioramap_steps_ortho PUBLIC
     dioramap_providers
-    dioramap_runner dioramap_steps_registration jansson PkgConfig::JPEG m)
+    dioramap_runner dioramap_steps_registration dioramap_jpeg jansson m)
 
 # B6: classification chain (tile-ndvi, normal-scatter, near-building mask,
 # classify-vegetation). Re-uses the jpeg_decode helper from ortho and the

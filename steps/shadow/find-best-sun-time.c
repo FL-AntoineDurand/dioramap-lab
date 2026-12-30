@@ -158,7 +158,8 @@ typedef struct best_t {
 // the candidate was skipped (sun below floor) without scoring.
 static int evaluate_candidate(int y, int mo, int d, int h, int mi,
                               double lat, double lon, fbs_params_t* p,
-                              const float* maxZ, uint32_t cols, uint32_t rows,
+                              const float* maxZ, const shadow_ceiling_t* ceiling,
+                              uint32_t cols, uint32_t rows,
                               const float* photo_mask, float* scratch,
                               best_t* best) {
     best->candidates_evaluated++;
@@ -169,7 +170,7 @@ static int evaluate_candidate(int y, int mo, int d, int h, int mi,
     if (dir[2] <= p->altitude_floor) {
         return 0;
     }
-    cast_shadow_grid(maxZ, cols, rows, dir[0], dir[1], dir[2],
+    cast_shadow_grid(maxZ, ceiling, cols, rows, dir[0], dir[1], dir[2],
                      p->cell_size_m, p->epsilon_m, scratch);
     double score = soft_precision(scratch, photo_mask, (size_t)cols * rows);
     if (score > best->score) {
@@ -233,6 +234,11 @@ static int exec_fn(step_context_t* ctx) {
     size_t cells = (size_t)cols * rows;
     float* scratch = (float*)safe_malloc_array(cells, sizeof(float));
     if (!scratch) return -1;
+    shadow_ceiling_t ceiling;
+    if (shadow_ceiling_init(&ceiling, maxZ, cols, rows) != 0) {
+        free(scratch);
+        return -1;
+    }
 
     best_t best = {
         .year = params.year, .month = 6, .day = 15, .hour = 12, .minute = 0,
@@ -246,13 +252,18 @@ static int exec_fn(step_context_t* ctx) {
     static const int coarse_days[] = {1, 15};
     static const int coarse_hours[] = {9, 10, 11, 12, 13, 14, 15, 16, 17};
     static const int coarse_minutes[] = {0, 30};
+    // These hours are UTC, right for Europe. Elsewhere, shift them to local
+    // solar time.
+    const int shift_h = fabs(lon) > 30.0 ? (int)lround(-lon / 15.0) : 0;
     for (size_t mi = 0; mi < sizeof(coarse_months) / sizeof(int); mi++) {
         for (size_t di = 0; di < sizeof(coarse_days) / sizeof(int); di++) {
             for (size_t hi = 0; hi < sizeof(coarse_hours) / sizeof(int); hi++) {
                 for (size_t qi = 0; qi < sizeof(coarse_minutes) / sizeof(int); qi++) {
-                    evaluate_candidate(params.year, coarse_months[mi], coarse_days[di],
-                                       coarse_hours[hi], coarse_minutes[qi],
-                                       lat, lon, &params, maxZ, cols, rows,
+                    int y, mo, d, h, mn;
+                    offset_date(params.year, coarse_months[mi], coarse_days[di], coarse_hours[hi],
+                                coarse_minutes[qi], 0, shift_h * 60, &y, &mo, &d, &h, &mn);
+                    evaluate_candidate(y, mo, d, h, mn,
+                                       lat, lon, &params, maxZ, &ceiling, cols, rows,
                                        photo_mask, scratch, &best);
                 }
             }
@@ -268,7 +279,7 @@ static int exec_fn(step_context_t* ctx) {
                 offset_date(best.year, best.month, best.day, best.hour, best.minute,
                             dd, dm, &y, &mo, &d, &h, &mi);
                 evaluate_candidate(y, mo, d, h, mi, lat, lon, &params,
-                                   maxZ, cols, rows, photo_mask, scratch, &best);
+                                   maxZ, &ceiling, cols, rows, photo_mask, scratch, &best);
             }
         }
     }
@@ -278,18 +289,20 @@ static int exec_fn(step_context_t* ctx) {
     // last candidate was, not the winner. Recast explicitly.)
     uint8_t* fitted_buf = raster_alloc(cols, rows, 1);
     if (!fitted_buf) {
+        shadow_ceiling_free(&ceiling);
         free(scratch);
         return -1;
     }
     float* fitted = raster_channel_ptr(fitted_buf, cols, rows, 0);
     if (best.score >= 0) {
-        cast_shadow_grid(maxZ, cols, rows, best.sun_dx, best.sun_dy, best.sun_dz,
+        cast_shadow_grid(maxZ, &ceiling, cols, rows, best.sun_dx, best.sun_dy, best.sun_dz,
                          params.cell_size_m, params.epsilon_m, fitted);
     } else {
         // Pathological scene: no daylight candidates above floor. Mark all
         // lit so downstream deshadow degrades to a no-op.
         for (size_t i = 0; i < cells; i++) fitted[i] = 0.0f;
     }
+    shadow_ceiling_free(&ceiling);
     free(scratch);
 
     if (step_write_output_owned(ctx, "fitted-shadow-mask", fitted_buf,

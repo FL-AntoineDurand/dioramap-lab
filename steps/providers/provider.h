@@ -43,10 +43,11 @@ typedef struct provider_image {
     int (*fetch)(step_context_t* ctx, const provider_t* p, const struct provider_image* src,
                  const double bbox[4], int size_px, const char* layer, uint8_t** out,
                  size_t* out_len);
-    const char* label; // "IGN orthophoto WMS", for error reports
-    const char* url;   // service endpoint, without query
-    const char* layer; // default layer; a step's "layer" param overrides it
-    int max_px;        // largest side the service accepts; 0 = no known limit
+    const char* label;      // "IGN orthophoto WMS", for error reports
+    const char* url;        // service endpoint, without query
+    const char* layer;      // default layer; a step's "layer" param overrides it
+    const char* collection; // STAC collection (driver_stac_image)
+    int max_px;             // largest side the service accepts; 0 = no known limit
     // Infrared source only: the two photographs are toned differently, so the
     // vegetation index takes its red from this channel of the infrared one
     // (1 green, 2 blue). 0: red of the colour photo.
@@ -140,6 +141,9 @@ struct provider {
     // (a few hundred metres) at borders and coasts.
     const double (*outline)[2];
     size_t n_outline;
+    // Part of the outline this descriptor covers, west <= longitude < east, for a
+    // country cut into projection zones. {0, 0}: all of it.
+    double lon_range[2];
 
     provider_tiles_t tiles;
     provider_image_t ortho_rgb;
@@ -173,7 +177,9 @@ const provider_t* provider_by_id(const char* id);
 // scenes stay valid when the operator changes that set.
 const provider_t* provider_for_point(double lon, double lat);
 
-// Restrict the engine to a comma-separated list of provider ids. NULL or ""
+// Restrict the engine to a comma-separated list of provider ids, or of their
+// beginnings: "de" stands for every German state, "us" for every zone of the
+// United States. NULL or ""
 // enables all of them (the default). Returns -1 and fills `err` when an id is
 // unknown. Call at start-up, before any step runs.
 int provider_enable_only(const char* ids_csv, char* err, size_t err_len);
@@ -214,5 +220,15 @@ extern const provider_t provider_de_sl;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
+extern const provider_t provider_us_3dep_10; // UTM zone
+extern const provider_t provider_us_3dep_11;
+extern const provider_t provider_us_3dep_12;
+extern const provider_t provider_us_3dep_13;
+extern const provider_t provider_us_3dep_14;
+extern const provider_t provider_us_3dep_15;
+extern const provider_t provider_us_3dep_16;
+extern const provider_t provider_us_3dep_17;
+extern const provider_t provider_us_3dep_18;
+extern const provider_t provider_us_3dep_19;
 
 #endif
