@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States and Brandenburg (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, and Estonia. The United States are the first country outside Europe.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia and Brandenburg. The United States are the first country outside Europe.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -32,7 +32,7 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
@@ -40,6 +40,7 @@ acquisition steps, so a country added here is available to both.
 | `steps/providers/lidar-ground.c` | terrain from the ground points of the LiDAR tiles |
 | `steps/providers/copc-range.c` | partial reads of a remote COPC file |
 | `steps/providers/ept.c` | surveys published as Entwine Point Tiles, and the choice among them |
+| `steps/providers/laz-grid.c` | plain LAZ files on a regular grid of tiles, zipped or not: found by their address, downloaded whole |
 | `steps/providers/stac-image.c` | photos from a STAC catalogue, joined where a scene lies on several sheets |
 | `steps/providers/xyz-tiles.c` | terrain published as zipped text tiles (`x y z` per line) |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
@@ -56,10 +57,10 @@ The steps kept their names, parameters and outputs.
 1. Check that the point cloud is COPC and that RGB and colour-infrared photos
    are available in one projected CRS in metres. Buildings and parcels are optional, and
    so is terrain: `driver_lidar_ground` computes it from the point cloud.
-   Plain LAZ can be read (`laz_points_*`), but no driver downloads such tiles yet; zipped LAS needs
-   a reader first.
+   Plain LAZ on a regular grid of tiles works too (`driver_laz_grid`), more slowly; LAS that is not
+   compressed needs a reader first.
 2. Write `steps/providers/<cc>-<survey>.c`: EPSG code, outline, sources, class map,
-   credits. Add it to `registry.c` and `core/CMakeLists.txt`.
+   credits. Add it to `registry.c`, after its neighbours, and to `core/CMakeLists.txt`.
    Look first in the Open LiDAR Data archive (§12): a COPC copy may exist.
 3. If a service speaks a protocol no driver covers, add a driver, not a special case.
 4. Extend `core/tests/providers_test.c` (selection inside, outside and at the border).
@@ -224,7 +225,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P10 | `de-sl` (Saarland) | done: eight places inspected, four viewed; roofs at all nine addresses |
 | P11 | `be-bru` (Brussels: UrbIS buildings, parcels, addresses) | done: three places inspected; roofs at three of six addresses, see below |
 | P12 | United States: `us-3dep-10` to `-19`, Entwine Point Tiles, STAC photos, solar time | done: 15 places inspected, three viewed; roofs of all 23 buildings at eleven addresses |
-| P13 | Next countries, from the archive where possible (§12) | open |
+| P13 | `de-bb` (Brandenburg), plain LAZ tiles | done: eight places inspected, two viewed; roofs of all 28 buildings at eight addresses |
+| P14 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -374,6 +376,23 @@ of Leipzig, Görlitz, the rocks of Rathen, a farm and the state border. A first 
 - With 4 to 10 points per m² the roof chain splits roofs into many small faces. Two addresses
   in the old town of Görlitz did not finish in 150 s.
 - Everything above ground is one class (20).
+
+**Brandenburg** is not in the archive. The state publishes one zipped LAZ file per square kilometre, with
+the kilometres in its name, so no list of tiles is needed: the engine asks for the first bytes of the
+file. The points are in the order of the flight and the file has no index, so the whole file is read, over
+four connections, and kept in the store. The terrain comes from a service, which spares the four or more files
+that the 1.2 km surroundings would need.
+
+**Checked in Brandenburg** (2026-12-30): the old market of Potsdam, Sanssouci, a corner where four files meet,
+Cottbus, Eberswalde, Brandenburg an der Havel, Frankfurt (Oder), Senftenberg and Rüdersdorf. A first scene takes
+12 to 56 s, 81 s with four files.
+
+**Known limits in Brandenburg**
+
+- The state flies and publishes its survey lot by lot. On 2026-12-30, 118 of 290 tiles sampled over the state
+  existed: the south-west, the north and parts of the west are missing (Prenzlau, Schwedt, Lübbenau, Bad Belzig).
+- Everything above ground is one class (20), or class 0 for all echoes of a pulse but the last.
+- The years differ between lots (2018 to 2023 in the three files looked at), and the photos are newer.
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

@@ -105,12 +105,15 @@ typedef struct provider_tile_index {
 typedef struct provider_tiles {
     int (*find)(step_context_t* ctx, const provider_t* p, const struct provider_tiles* src,
                 const provider_location_t* loc, char*** items, size_t* n);
-    const char* label;                    // "IGN LiDAR HD", names the survey in error reports
-    const char* url;                      // query service (WFS driver)
+    const char* label; // "IGN LiDAR HD", names the survey in error reports
+    // Query service (WFS driver), or the address of a tile with {x} and {y}, the
+    // kilometres of its south-west corner (driver_laz_grid).
+    const char* url;
     const char* layer;                    // WFS type name
     const provider_tile_index_t* indexes; // newest first (static index driver)
     size_t n_indexes;
     const char* file_property; // property holding the tile URL
+    double tile_m;             // side of a tile (driver_laz_grid)
 } provider_tiles_t;
 
 // ---------------------------------------------------------------------------
@@ -215,6 +218,7 @@ void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n);
 extern const provider_t provider_fr_ign;
 extern const provider_t provider_nl_ahn;
 extern const provider_t provider_de_be;
+extern const provider_t provider_de_bb;
 extern const provider_t provider_de_sn;
 extern const provider_t provider_de_sl;
 extern const provider_t provider_be_bru;

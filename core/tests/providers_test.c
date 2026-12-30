@@ -45,7 +45,10 @@ static void test_places(void) {
     expect_place(53.0833, 4.8000, "nl-ahn", "Texel");
     expect_place(52.5200, 13.4050, "de-be", "Berlin");
     expect_place(52.4390, 13.2230, "de-be", "Berlin-Zehlendorf");
-    expect_place(52.3906, 13.0645, NULL, "Potsdam, next to Berlin");
+    expect_place(52.3906, 13.0645, "de-bb", "Potsdam, next to Berlin");
+    expect_place(51.7597, 14.3336, "de-bb", "Cottbus");
+    expect_place(53.3165, 13.8625, "de-bb", "Prenzlau");
+    expect_place(51.6164, 13.0861, "de-sn", "on the border with Brandenburg, inside both outlines");
     expect_place(51.0519, 13.7416, "de-sn", "Dresden");
     expect_place(51.3397, 12.3731, "de-sn", "Leipzig");
     expect_place(51.4825, 11.9700, NULL, "Halle, next to Saxony");
@@ -118,8 +121,9 @@ static void test_enable(void) {
     check(strstr(err, "atlantis") != NULL, err);
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
-    check(strcmp(names, "France, Netherlands, Germany (Berlin), Germany (Saxony), "
-                        "Germany (Saarland), Estonia, Belgium (Brussels), "
+    check(strcmp(names, "France, Netherlands, Germany (Berlin), "
+                        "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), Estonia, "
+                        "Belgium (Brussels), "
                         "Belgium (Flanders), United States") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
@@ -299,17 +303,52 @@ static const uint8_t k_zip_stored[] = {
     0x00, 0x00, 0x00, 0x4d, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
+// a.xml, with an extra field and a comment, then T.LAZ.
+static const uint8_t k_zip_two[] = {
+    0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xd4, 0x1c,
+    0xd1, 0x01, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x05, 0x00, 0x06, 0x00, 0x61, 0x2e,
+    0x78, 0x6d, 0x6c, 0x01, 0x00, 0x02, 0x00, 0x61, 0x62, 0x3c, 0x61, 0x2f, 0x3e, 0x50, 0x4b, 0x03,
+    0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x29, 0x8e, 0xba, 0x27, 0x06,
+    0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x54, 0x2e, 0x4c, 0x41, 0x5a,
+    0x70, 0x6f, 0x69, 0x6e, 0x74, 0x73, 0x50, 0x4b, 0x01, 0x02, 0x14, 0x03, 0x14, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xd4, 0x1c, 0xd1, 0x01, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00,
+    0x00, 0x00, 0x05, 0x00, 0x06, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01,
+    0x00, 0x00, 0x00, 0x00, 0x61, 0x2e, 0x78, 0x6d, 0x6c, 0x01, 0x00, 0x02, 0x00, 0x61, 0x62, 0x63,
+    0x50, 0x4b, 0x01, 0x02, 0x14, 0x03, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00,
+    0x29, 0x8e, 0xba, 0x27, 0x06, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x2d, 0x00, 0x00, 0x00, 0x54, 0x2e,
+    0x4c, 0x41, 0x5a, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x6d,
+    0x00, 0x00, 0x00, 0x56, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
 static void test_xyz(void) {
     size_t len = 0;
-    char* a = zip_first_file(k_zip_stored, sizeof(k_zip_stored), 1000, &len);
+    char* a = zip_read_file(k_zip_stored, sizeof(k_zip_stored), "", 1000, &len);
     check(a && len == 39, "stored file");
     free(a);
-    a = zip_first_file(k_zip_deflated, sizeof(k_zip_deflated), 1000, &len);
+    a = zip_read_file(k_zip_deflated, sizeof(k_zip_deflated), "", 1000, &len);
     check(a && len == 39, "deflated file");
     size_t dummy;
-    check(!zip_first_file(k_zip_deflated, sizeof(k_zip_deflated), 10, &dummy), "size limit");
+    check(!zip_read_file(k_zip_deflated, sizeof(k_zip_deflated), "", 10, &dummy), "size limit");
     for (size_t cut = 0; cut < sizeof(k_zip_deflated); cut++)
-        check(!zip_first_file(k_zip_deflated, cut, 1000, &dummy), "truncated archive is refused");
+        check(!zip_read_file(k_zip_deflated, cut, "", 1000, &dummy),
+              "truncated archive is refused");
+
+    // By name: a decoy before the file, as agencies add metadata.
+    check(zip_read_file(k_zip_deflated, sizeof(k_zip_deflated), ".laz", 1000, &dummy) == NULL,
+          "no such file in the archive");
+    char* grid = zip_read_file(k_zip_deflated, sizeof(k_zip_deflated), ".xyz", 1000, &dummy);
+    check(grid != NULL, "file found by its ending");
+    free(grid);
+    grid = zip_read_file(k_zip_two, sizeof(k_zip_two), ".laz", 1000, &dummy);
+    check(grid && dummy == 6 && memcmp(grid, "points", 6) == 0, "second file, capital letters");
+    free(grid);
+
+    char url[32];
+    check(tile_url("t_33{x}-{y}.zip", 368, 5807, url, sizeof(url)) &&
+              strcmp(url, "t_33368-5807.zip") == 0,
+          url);
+    check(!tile_url("a-long-address/{x}/{y}/tile.zip", 368, 5807, url, 20), "too long");
 
     float z[4];
     check(xyz_to_grid(a, len, 0, 0, 1, 2, z) == 3, "three points");

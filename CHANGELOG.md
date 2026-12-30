@@ -131,6 +131,12 @@
   The location picker has it as `'ee'`.
 - **Saarland is the third German state** (`de-sl`): the 2025 survey, thinned by the state to
   4 points per m², photos of 2026, ALKIS buildings and parcels. The picker's `'de'` includes it.
+- **Brandenburg is the fourth German state** (`de-bb`), where the state has published its laser
+  survey: about 40% of its area so far, Potsdam, Cottbus and Frankfurt (Oder) included. Elsewhere a scene
+  fails with `NO_DATA`. About 17 points per m², 20 cm photos, terrain model, ALKIS buildings and
+  parcels. The picker's `'de'` includes it.
+- New shared driver for plain LAZ files on a regular grid, zipped or not. Such a file has no index: a
+  first scene downloads it whole, up to 140 MB, and the next ones around it find it in the cache.
 - **The United States are covered** (`us-3dep-10` to `us-3dep-19`, one per UTM zone; `us` in
   `--providers` for all), without Alaska and Hawaii, where a USGS 3DEP survey is published. Photos
   come from NAIP (0.6 m), buildings from USA Structures; there is no national map of parcels. The

@@ -10,13 +10,15 @@
 
 #include "provider.h"
 
-// To add a country: write its descriptor file, then list it here.
+// To add a country: write its descriptor file, then list it here. Outlines overlap
+// by a few hundred metres at borders: list a new neighbour after the others, so
+// that places covered before keep their provider.
 static const provider_t* const g_providers[] = {
     &provider_fr_ign,     &provider_nl_ahn,     &provider_de_be,      &provider_de_sn,
-    &provider_de_sl,      &provider_ee_maa,     &provider_be_bru,     &provider_be_vlg,
-    &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12, &provider_us_3dep_13,
-    &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16, &provider_us_3dep_17,
-    &provider_us_3dep_18, &provider_us_3dep_19,
+    &provider_de_bb,      &provider_de_sl,      &provider_ee_maa,     &provider_be_bru,
+    &provider_be_vlg,     &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12,
+    &provider_us_3dep_13, &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16,
+    &provider_us_3dep_17, &provider_us_3dep_18, &provider_us_3dep_19,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 

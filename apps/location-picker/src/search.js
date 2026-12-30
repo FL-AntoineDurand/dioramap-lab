@@ -22,7 +22,7 @@ const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').to
 
 // Fuzzy geocoders always find something. With several countries, a result that
 // holds the longest word of the query goes before one that does not, and first of
-// all when it has the house number too.
+// all when it has the house number too. Then the one that holds more of the words.
 export function matchesFirst(results, query) {
   const words = plain(query).split(' ');
   const word = words.reduce((a, b) => (b.length > a.length ? b : a), '');
@@ -32,7 +32,11 @@ export function matchesFirst(results, query) {
     if (!label.includes(word)) return 2;
     return number && label.split(' ').includes(number) ? 0 : 1;
   };
-  return [...results].sort((a, b) => rank(a) - rank(b));
+  const held = (r) => {
+    const label = ` ${plain(r.label)}`;
+    return words.filter((w) => label.includes(` ${w}`)).length;
+  };
+  return [...results].sort((a, b) => rank(a) - rank(b) || held(b) - held(a));
 }
 
 async function geocode(country, query, limit) {

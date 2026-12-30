@@ -5,6 +5,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <ctype.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -34,7 +35,20 @@ static uint32_t le32(const uint8_t* p) {
     return le16(p) | le16(p + 2) << 16;
 }
 
-char* zip_first_file(const uint8_t* zip, size_t len, size_t max_len, size_t* out_len) {
+// Does the directory entry at `e` name a file that ends in `suffix`?
+static bool entry_ends_with(const uint8_t* e, size_t room, const char* suffix) {
+    enum { ENTRY_LEN = 46 };
+    const size_t name = le16(e + 28), want = strlen(suffix);
+    if (name < want || name > room - ENTRY_LEN)
+        return false;
+    for (size_t i = 0; i < want; i++)
+        if (tolower(e[ENTRY_LEN + name - want + i]) != suffix[i])
+            return false;
+    return true;
+}
+
+char* zip_read_file(const uint8_t* zip, size_t len, const char* suffix, size_t max_len,
+                    size_t* out_len) {
     enum { END_LEN = 22, ENTRY_LEN = 46, LOCAL_LEN = 30, MAX_COMMENT = 65535 };
     enum { STORED = 0, DEFLATED = 8 };
     if (!zip || len < END_LEN)
@@ -48,9 +62,15 @@ char* zip_first_file(const uint8_t* zip, size_t len, size_t max_len, size_t* out
             return NULL;
         end--;
     }
-    const size_t entry = le32(zip + end + 16);
-    if (entry > len || len - entry < ENTRY_LEN || le32(zip + entry) != 0x02014b50)
-        return NULL;
+    size_t entry = le32(zip + end + 16);
+    for (;;) {
+        if (entry > len || len - entry < ENTRY_LEN || le32(zip + entry) != 0x02014b50)
+            return NULL;
+        if (entry_ends_with(zip + entry, len - entry, suffix))
+            break;
+        entry += ENTRY_LEN + le16(zip + entry + 28) + le16(zip + entry + 30) +
+                 le16(zip + entry + 32); // name, extra field, comment
+    }
     const uint32_t method = le16(zip + entry + 10);
     const size_t packed = le32(zip + entry + 20);
     const size_t size = le32(zip + entry + 24);
@@ -189,7 +209,7 @@ static int build_grid(void* vjob, uint8_t** out, size_t* out_len) {
     const size_t cells = (size_t)job->n * (size_t)job->n;
     size_t len = 0;
     // No line of such a file is near 100 characters long.
-    char* text = zip_first_file(resp.body, resp.body_len, cells * 100, &len);
+    char* text = zip_read_file(resp.body, resp.body_len, "", cells * 100, &len);
     free(resp.body);
     float* z = text ? malloc(cells * sizeof(float)) : NULL;
     const size_t points = z ? xyz_to_grid(text, len, job->x0, job->y0, job->cell_m, job->n, z) : 0;
@@ -213,8 +233,7 @@ static void* run_job(void* vjob) {
     return NULL;
 }
 
-// `pattern` with {x} and {y} replaced.
-static bool tile_url(const char* pattern, long x, long y, char* out, size_t out_len) {
+bool tile_url(const char* pattern, long x, long y, char* out, size_t out_len) {
     size_t o = 0;
     for (const char* s = pattern; *s;) {
         const bool is_x = strncmp(s, "{x}", 3) == 0;
