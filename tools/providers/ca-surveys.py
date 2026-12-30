@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Antoine Durand
-"""Print the survey tables of steps/providers/ca-on.c.
+"""Print the survey tables of steps/providers/ca-on.c and ca-qc.c.
 
 Canada publishes its laser points survey by survey, in files named after their
 place. Run this when new surveys are out, and replace the tables with what it
 prints. It downloads the national list of files (110 MB) into the folder given, and
-does not download it again when it is there.
+does not download it again when it is there. For
+Quebec it also reads the header of one file of each survey.
 
     python3 -I tools/providers/ca-surveys.py /tmp/ca-surveys
 """
 import collections
+import math
 import os
 import re
 import struct
 import sys
 import urllib.request
 import zipfile
+from xml.etree import ElementTree
 
 ROOT = "https://canelevation-lidar-point-clouds.s3.ca-central-1.amazonaws.com/pointclouds_nuagespoints/"
 INDEX = "Index_LiDARtiles_tuileslidar"
+PHOTOS = (
+    "https://servicesmatriciels.mern.gouv.qc.ca/erdas-iws/ogc/wms/Imagerie"
+    "?service=WMS&request=GetCapabilities&version=1.3.0"
+)
 ONTARIO = (-95.2, 41.6, -74.2, 57.0)
 OTTAWA = "VILLE_OTTAWA/"  # names after the local grid, MTM zone 9, points in UTM zone 18
 OTTAWA_BOUNDS = (391000, 4977000, 482000, 5062000)
@@ -33,6 +40,10 @@ UTM = [
     re.compile(r"utmz(\d\d)_1km_e(\d+)_n(\d+)"),
 ]
 LOCAL = re.compile(r"^()(\d{3})(\d{4})$")
+# Names after the grid of Quebec, MTM zones 3 to 10: 24_2635365f07_dc.
+MTM = re.compile(r"^(\d\d|20\d{6})_(\d{3})(\d{4})[fF](\d\d)_(?:dc|DC)$")
+# The same, but only the last two digits of the kilometres: 17_5086_dc.
+SHORT = "QC/Quebec_Levis_2017"
 
 
 def index_rows(folder):
@@ -75,6 +86,89 @@ def pattern(names, spots):
     return "".join(out)
 
 
+def utm(lon, lat, zone):
+    """East and north in metres, to a few metres: enough for the bounds of a survey."""
+    e2, k, a = 0.00669438, 0.9996, 6378137.0
+    p, d = math.radians(lat), math.radians(lon - (6 * zone - 183))
+    n = a / math.sqrt(1 - e2 * math.sin(p) ** 2)
+    t, c, q = math.tan(p) ** 2, e2 / (1 - e2) * math.cos(p) ** 2, d * math.cos(p)
+    m = a * (
+        (1 - e2 / 4 - 3 * e2**2 / 64) * p
+        - (3 * e2 / 8 + 3 * e2**2 / 32) * math.sin(2 * p)
+        + 15 * e2**2 / 256 * math.sin(4 * p)
+    )
+    east = k * n * (q + (1 - t + c) * q**3 / 6 + (5 - 18 * t + t * t) * q**5 / 120)
+    north = k * (m + n * math.tan(p) * (q * q / 2 + (5 - t + 9 * c) * q**4 / 24))
+    return 500000 + east, north
+
+
+def zone_of_points(survey, name):
+    """The UTM zone the points of a file are in. None: another grid."""
+    ask = urllib.request.Request("%s%s/%s.copc.laz" % (ROOT, survey, name), headers={"Range": "bytes=0-9999"})
+    m = re.search(rb"UTM zone (\d\d)N", get(ask))
+    return m and int(m[1])
+
+
+def get(ask):
+    for last in (False, False, True):
+        try:
+            with urllib.request.urlopen(ask, timeout=60) as r:
+                return r.read()
+        except OSError:
+            if last:
+                raise
+
+
+def photographs():
+    """The colour layers of Quebec's map service: surveys of regions first, then strips of
+    shores and mines, then patches made for the inventory of forests. The newest first."""
+    ns = "{http://www.opengis.net/wms}"
+    rows = []
+    for layer in ElementTree.fromstring(get(PHOTOS)).iter(ns + "Layer"):
+        name, box = layer.findtext(ns + "Name") or "", layer.find(ns + "EX_GeographicBoundingBox")
+        m = re.match(r"Orthomosaique_(\d{4})_.*_(\d\d)cm_RVB$", name)
+        if m and box is not None and "_CMQ_" not in name:  # Quebec City: broken on the server
+            w, e, s, n = (float(v.text) for v in box)
+            rows.append((("Partenariat" not in name) + ("Ecofor" in name), -int(m[1]), int(m[2]), name, w, s, e, n))
+    print("static const provider_survey_t k_photos[] = {")
+    for _, _, _, name, *b in sorted(rows):
+        print('    PHOTOS("%s", %.2f, %.2f, %.2f, %.2f),' % (name, *b))
+    print("};")
+
+
+def quebec(folder):
+    surveys = collections.defaultdict(lambda: ([], []))
+    for (provider, project, name), box in index_rows(folder):
+        survey, m = provider + "/" + project, MTM.match(name)
+        if m:
+            start = "%s_{x3}{y4}%s." % (m[1] if len(m[1]) == 2 else m[1][:4] + "####", name[m.end(3) :])
+            key = (survey, start, 2942 + int(m[4]))
+        elif survey == SHORT:
+            key = (survey, "17_{X2}{Y2}_dc.", 2949)
+        else:
+            continue
+        if "_TB_" in survey:
+            continue  # beds of rivers, most points without a class
+        surveys[key][0].append(name)
+        surveys[key][1].append(box)
+    zones = collections.defaultdict(list)
+    for (survey, start, epsg), (names, boxes) in surveys.items():
+        zone = zone_of_points(survey, names[0]) if len(names) >= MIN_TILES else None
+        if not zone:
+            continue
+        w, s, e, n = (f(b[k] for b in boxes) for k, f in enumerate((min, min, max, max)))
+        spots = [utm(x, y, zone) for x in (w, e) for y in (s, n)]
+        b = [f(p[k] for p in spots) for f, k in ((min, 0), (min, 1), (max, 0), (max, 1))]
+        b = [int(v // 1000 + up) * 1000 for v, up in zip(b, (-1, -1, 2, 2))]
+        year = int("20" + start[:2] if start[2] == "_" else start[:4])
+        zones[zone].append((-year, survey, start, epsg, b))
+    for zone, rows in sorted(zones.items()):
+        print("static const provider_tile_index_t k_quebec_%d[] = {" % zone)
+        for _, survey, start, epsg, b in sorted(rows):
+            print('    NAMED_IN(%d, "%s", "%s", %d, %d, %d, %d),' % (epsg, survey, start, *b))
+        print("};")
+
+
 def main(folder):
     os.makedirs(folder, exist_ok=True)
     surveys = collections.defaultdict(lambda: ([], []))
@@ -110,3 +204,5 @@ def main(folder):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    quebec(sys.argv[1])
+    photographs()

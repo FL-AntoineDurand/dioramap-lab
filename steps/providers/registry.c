@@ -20,7 +20,8 @@ static const provider_t* const g_providers[] = {
     &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12, &provider_us_3dep_13,
     &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16, &provider_us_3dep_17,
     &provider_us_3dep_18, &provider_us_3dep_19, &provider_nz_linz,    &provider_ca_on_15,
-    &provider_ca_on_16,   &provider_ca_on_17,   &provider_ca_on_18,
+    &provider_ca_on_16,   &provider_ca_on_17,   &provider_ca_on_18,   &provider_ca_qc_17,
+    &provider_ca_qc_18,   &provider_ca_qc_19,   &provider_ca_qc_20,   &provider_ca_qc_21,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 

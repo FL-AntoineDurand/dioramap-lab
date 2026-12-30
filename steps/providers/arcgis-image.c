@@ -2,14 +2,12 @@
 // Copyright 2026 Antoine Durand
 // Photographs from ArcGIS image services. An agency may have several, one for each
 // round of surveys, and the newest does not cover everything yet.
-
 //
 // These servers draw every picture anew and can take a minute for it. So all the
 // bands are asked for at once, as one TIFF file that serves the colour and the
 // infrared picture.
 
 #include <math.h>
-#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +20,7 @@
 #include "jpeg_decode.h"
 #include "upstream.h"
 
-enum { JPEG_QUALITY = 90, N_LOCKS = 16 };
+enum { JPEG_QUALITY = 90 };
 // Less than this is a dark roof or a shadow, not a missing picture.
 static const double k_some = 0.002;
 
@@ -37,26 +35,6 @@ size_t fill_empty_pixels(uint8_t* pixels, const uint8_t* other, int bands, size_
         left += memcmp(q, k_zero, (size_t)bands) == 0;
     }
     return left;
-}
-
-// The steps for the two pictures of a scene run side by side: the second one waits
-// here for the file the first one is downloading, and then finds it in the cache.
-static pthread_mutex_t g_locks[N_LOCKS];
-static void init_locks(void) {
-    for (int i = 0; i < N_LOCKS; i++)
-        pthread_mutex_init(&g_locks[i], NULL);
-}
-static int fetch_once(step_context_t* ctx, const char* url, hash_t* blob) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, init_locks);
-    unsigned h = 0;
-    for (const char* c = url; *c; c++)
-        h = h * 31 + (unsigned char)*c;
-    pthread_mutex_lock(&g_locks[h % N_LOCKS]);
-    const int rc = fetch_and_cache(upstream_client(), step_runner_store(ctx),
-                                   step_runner_intent_map(ctx), url, blob);
-    pthread_mutex_unlock(&g_locks[h % N_LOCKS]);
-    return rc;
 }
 
 static int read_memory(void* user, uint64_t at, size_t len, uint8_t* to) {
@@ -80,7 +58,7 @@ static int get_bands(step_context_t* ctx, const provider_t* p, const provider_im
                          sizeof(url));
     hash_t blob;
     store_handle_t h;
-    if (fetch_once(ctx, url, &blob) != 0)
+    if (upstream_fetch_once(ctx, url, &blob) != 0)
         return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s request failed", src->label);
     if (store_lookup(step_runner_store(ctx), &blob, &h) != 0)
         return step_fail(ctx, V3_ERR_INTERNAL, "cached picture vanished from the store");

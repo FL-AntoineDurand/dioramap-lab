@@ -140,6 +140,13 @@ The outlines of the surveys come from
 
 Both licences ask for the source to be named.
 
+**Canada, Quebec** (`canelevation-lidar-point-clouds.s3.ca-central-1.amazonaws.com`, `servicesmatriciels.mern.gouv.qc.ca`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **CanElevation, LiDAR point clouds** (point cloud; terrain is computed from it) | Natural Resources Canada, with provinces, cities and conservation authorities | [Open Government Licence - Canada](https://open.canada.ca/en/open-government-licence-canada) |
+| **Imagerie orthorectifiée du Québec** (orthophotos, RGB) | Gouvernement du Québec, Ministère des Ressources naturelles et des Forêts | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.en) |
+
 **New Zealand** (`opentopography.s3.sdsc.edu`, `nz-imagery.s3.ap-southeast-2.amazonaws.com`,
 `nz-elevation.s3.ap-southeast-2.amazonaws.com`, `services.arcgis.com`):
 
