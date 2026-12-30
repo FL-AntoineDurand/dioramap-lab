@@ -26,10 +26,6 @@
 #define LOST_MIN_PTS        12u     // fewer get no outline
 #define LOST_TILT_ERR       0.035   // the points show the slope of the roof to within 2 degrees
 #define LOST_NOISE_M        0.02    // least error to count with
-#define BELOW_M             0.25    // what lies this far under a roof cannot be seen through it
-#define BELOW_REACH_M       1.5     // look this deep,
-#define BELOW_PLAN_M        0.25    // and this far around each point
-#define BELOW_SHARE         0.2     // points seen there, by the number on the roof
 #define LOST_MAX_SEEDS      32
 
 void v7_grm_params_default(v7_grm_params_t* p) {
@@ -1195,33 +1191,6 @@ static uint32_t grow_patch(const near_t* near, const v7_grm_params_t* p, const u
     return n;
 }
 
-// Points just under the patch, by the number of its own points. A roof is
-// opaque: what the laser sees under it is a hedge, a tree or a railing.
-static int count_below(const near_t* near, const v7_grm_params_t* p, const v7_plane_fit_t* fit, const uint32_t* idx,
-                       uint32_t n, uint8_t* seen, uint32_t* todo, kd_neighbor_t** nbrs, int* cap, uint32_t* below) {
-    const int up = p->up_axis;
-    const double sign = fit->normal[up] < 0.0 ? -1.0 : 1.0;
-    uint32_t m = 0;
-    int rc = 0;
-    for (uint32_t i = 0; i < n && rc == 0; i++) {
-        double q[3]; query_pt(near->positions, idx[i], q);
-        int found = 0;
-        if (radius_search_grow(near->tree, q, BELOW_REACH_M, nbrs, cap, &found) != 0) { rc = -1; break; }
-        for (int k = 0; k < found && k < *cap; k++) {
-            const uint32_t nb = (uint32_t)(*nbrs)[k].idx;
-            const double* r = near->positions + (size_t)nb * 3;
-            double plan2 = 0.0;
-            for (int a = 0; a < 3; a++) if (a != up) plan2 += (r[a] - q[a]) * (r[a] - q[a]);
-            if (seen[nb] || plan2 > BELOW_PLAN_M * BELOW_PLAN_M) continue;
-            if (sign * signed_dist(fit->normal, fit->d, r) > -BELOW_M) continue;
-            seen[nb] = 1; todo[m++] = nb;
-        }
-    }
-    for (uint32_t i = 0; i < m; i++) seen[todo[i]] = 0;
-    *below = m;
-    return rc;
-}
-
 // The largest flat patch of unowned points. best->n stays 0 when there is none.
 static int find_patch(const double* positions, const float* weights, size_t n_pts,
                       const uint32_t* pool, size_t n_pool, const near_t* near,
@@ -1229,10 +1198,9 @@ static int find_patch(const double* positions, const float* weights, size_t n_pt
     uint8_t*  seen  = (uint8_t*)calloc(n_pts, 1);
     uint8_t*  tried = (uint8_t*)calloc(n_pts, 1);
     uint32_t* queue = (uint32_t*)safe_malloc_array(n_pts, sizeof(uint32_t));
-    uint32_t* under = (uint32_t*)safe_malloc_array(n_pts, sizeof(uint32_t));
     int cap = 64, rc = 0;
     kd_neighbor_t* nbrs = (kd_neighbor_t*)malloc((size_t)cap * sizeof(kd_neighbor_t));
-    if (!seen || !tried || !queue || !under || !nbrs) rc = -1;
+    if (!seen || !tried || !queue || !nbrs) rc = -1;
     for (size_t i = 0; rc == 0 && i < n_pool; i++) {
         const uint32_t gi = pool[i];
         if (!unowned[gi] || tried[gi]) continue;
@@ -1256,15 +1224,12 @@ static int find_patch(const double* positions, const float* weights, size_t n_pt
         for (uint32_t k = 0; k < n; k++) tried[queue[k]] = 1;
         if (!shows_slope(&fit, n) || n <= best->n || fit.rms > LOST_MAX_RMS_M
             || tilt_deg(fit.normal, p->up_axis) > p->wall_tilt_deg) continue;
-        uint32_t below = 0;
-        if (count_below(near, p, &fit, queue, n, seen, under, &nbrs, &cap, &below) != 0) { rc = -1; break; }
-        if ((double)below > BELOW_SHARE * (double)n) continue;
         uint32_t* idx = (uint32_t*)safe_realloc_array(best->idx, n, sizeof(uint32_t));
         if (!idx) { rc = -1; break; }
         memcpy(idx, queue, n * sizeof(uint32_t));
         best->idx = idx; best->n = n; best->fit = fit;
     }
-    free(seen); free(tried); free(queue); free(under); free(nbrs);
+    free(seen); free(tried); free(queue); free(nbrs);
     return rc;
 }
 
