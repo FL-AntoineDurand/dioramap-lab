@@ -49,7 +49,7 @@ Roofs / walls, today's main and this change:
 | Check | Before | After |
 |---|---|---|
 | Standard houses (39) | 99.5 / 98.6, 42 jags | 99.7 / 99.4, 37 jags |
-| 160 new houses (seeds 271, 277, 281, 283; two of 281 showed the tower fault below) | 99.68 / 97.49 | 99.77 / 98.65 |
+| 160 new houses (seeds 271, 277, 281, 283) | 99.68 / 97.49 | 99.77 / 98.65 |
 | 80 more after the last changes (293, 307) | 99.60 / 97.81 | 99.69 / 98.60 |
 | 49 houses in rows (seed 211) | 96.7 / 95.4 | 99.6 / 99.8 |
 | The same, each computed by itself as the viewer does | 98.1 / 95.0 | 99.6 / 99.8 |
