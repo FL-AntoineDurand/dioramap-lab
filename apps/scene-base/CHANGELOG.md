@@ -6,6 +6,11 @@ documented minor bump.
 
 ## Unreleased
 
+- **Scenes are no longer too dark.** The last drawing pass (`scene/postprocess/edl`) wrote linear light to the screen
+  without the conversion to sRGB. It now converts, and has two settings for the look, `uExposure` and `uContrast`.
+  The parts that made up for the darkness are set again: weaker sun, ground in a cast shadow keeps some light instead of being black,
+  lighter trees, and the contrast of the surroundings is applied to the photo's own values. The scene is drawn
+  with half-float colours, for smooth shadows. Scenes without point discs (most of the lab) look the same, apart from the weaker sun.
 - **Building models** (`viz/buildings`): textured roofs and plain walls from the `building-models`
   artifact, in place of the laser points they stand for. New `scene/replaced-points`: a composer that
   draws points registers its instanced mesh, and another one says which points to leave out. The disc

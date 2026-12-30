@@ -6,6 +6,8 @@ add/remove curated `EXPOSED_VISIBILITY_TOGGLES` entries (PLAN-VIEWER-SDK-PORT
 
 ## Unreleased
 
+- **Natural colours.** Scenes were darker and harsher than the aerial photo, because a colour conversion was missing.
+  They are now brighter, with readable shadows. No option to set; every embed looks different after the update.
 - **Buildings as textured models**, with `buildings: true` in `init`. The scene appears as before.
   Each model takes the place of the laser points of its building when it is ready: roofs with the
   aerial photo, plain walls. Buildings without a good model stay as points. The first visit to a place
