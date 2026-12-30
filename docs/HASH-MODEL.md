@@ -163,6 +163,8 @@ step_identity = hash(
 - **`canonical_json(params)`**: the step's pipeline-supplied params, serialized in a canonical (key-sorted, whitespace-stripped) form so two equivalent param JSONs produce the same bytes.
 - **`sorted_read_hashes_joined`**: for each declared read, look up its content hash in the current run's artifact map, concatenate the hashes in ascending byte order, feed into the hash. Sort order is on hash bytes, not on read names — this means the step author can reorder `reads[]` in `step_def_t` without invalidating cache.
 
+- **`"gpu"`**, only for a step with `compute_location = STEP_CL_GPU`: its results differ from those of the CPU build in the last digits, so the two do not share entries.
+
 No other field enters. The runner computes this just before invoking `cached_compute`.
 
 ### 4.2 Sub-scope identity
