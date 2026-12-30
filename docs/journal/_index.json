@@ -1,9 +1,9 @@
 {
   "generated": "2026-12-30T00:40:48.720Z",
-  "total": 207,
+  "total": 208,
   "categoryCounts": {
     "benchmark": 11,
-    "bugfix": 21,
+    "bugfix": 22,
     "development": 79,
     "experiment": 10,
     "design": 16,
@@ -12,7 +12,7 @@
     "review": 14
   },
   "statusCounts": {
-    "concluded": 168,
+    "concluded": 169,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -25,7 +25,7 @@
     "export": 2,
     "real-data": 4,
     "large-buildings": 1,
-    "v7": 50,
+    "v7": 51,
     "providers": 1,
     "berlin": 1,
     "classification": 4,
@@ -43,7 +43,7 @@
     "dormer": 4,
     "grow-refit-merge": 4,
     "planes": 1,
-    "corners": 1,
+    "corners": 2,
     "rooftop-objects": 1,
     "chimneys": 1,
     "clustering": 4,
@@ -70,7 +70,7 @@
     "ground-truth": 6,
     "skip-wall-planes": 1,
     "design": 10,
-    "roof": 1,
+    "roof": 2,
     "cost-function": 7,
     "make-shared": 3,
     "plan": 2,
@@ -509,7 +509,9 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1
+    "feasibility": 1,
+    "outline": 1,
+    "terraced-houses": 1
   },
   "milestones": [
     {
@@ -618,6 +620,25 @@
         "2026-12-29-lod2-benchmark-files"
       ],
       "path": "2026/12/2026-12-30-lod2-benchmark-four-areas.md"
+    },
+    {
+      "id": "2026-12-29-outline-from-the-contour",
+      "date": "2026-12-29",
+      "title": "A large roof with too few corners takes its outline from the points",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "roof",
+        "outline",
+        "corners",
+        "terraced-houses",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-berlin-buildings-marked-as-trees"
+      ],
+      "path": "2026/12/2026-12-29-outline-from-the-contour.md"
     },
     {
       "id": "2026-12-29-berlin-buildings-marked-as-trees",
