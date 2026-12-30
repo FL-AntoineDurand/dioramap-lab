@@ -11,9 +11,9 @@
 #define KADASTER "https://api.pdok.nl/kadaster/"
 
 static const provider_tile_index_t k_indexes[] = {
-    {"AHN6", AHN_INDEX "AHN6_KM_PC_COPC.json"}, // 2025-, in progress
-    {"AHN5", AHN_INDEX "AHN5_KM_PC.json"},      // 2023-2025
-    {"AHN4", AHN_INDEX "AHN4_KM_PC.json"},      // 2020-2022, whole country
+    {.edition = "AHN6", .url = AHN_INDEX "AHN6_KM_PC_COPC.json"}, // 2025-, in progress
+    {.edition = "AHN5", .url = AHN_INDEX "AHN5_KM_PC.json"},      // 2023-2025
+    {.edition = "AHN4", .url = AHN_INDEX "AHN4_KM_PC.json"},      // 2020-2022, whole country
 };
 
 // BAG keeps the whole life of a building; these states mean "not standing".

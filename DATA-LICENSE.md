@@ -131,4 +131,15 @@ agency, the name of the data and their date are credited.
 The outlines of the surveys come from
 [hobu/usgs-lidar](https://github.com/hobu/usgs-lidar). Both agencies ask to be credited.
 
+**New Zealand** (`opentopography.s3.sdsc.edu`, `nz-imagery.s3.ap-southeast-2.amazonaws.com`,
+`nz-elevation.s3.ap-southeast-2.amazonaws.com`, `services.arcgis.com`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **Airborne laser surveys** (point cloud) | regional councils and Toitū Te Whenua LINZ, copy on OpenTopography | CC BY 4.0; the page of each survey on OpenTopography names its owner |
+| **Aerial photographs** (RGB and infrared), **New Zealand LiDAR 1m DEM** (terrain) | councils and LINZ, on the LINZ open data buckets | CC BY 4.0 |
+| **NZ Building Outlines**, **NZ Primary Parcels** | LINZ | CC BY 4.0 |
+
+The credit is "Toitū Te Whenua LINZ and regional councils, CC BY 4.0", with a link to OpenTopography.
+
 The code in this repository is licensed separately under Apache-2.0 (see `LICENSE`).

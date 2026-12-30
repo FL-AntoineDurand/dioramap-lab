@@ -2,7 +2,7 @@
 
 # Gallery
 
-46 places, each built from open data with `viewer-full` and drawn by the viewer as it comes, without
+50 places, each built from open data with `viewer-full` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings, trees and ground are laser points coloured by the aerial photo. The area around the scene is the
 photo laid over a coarse terrain.
@@ -22,6 +22,7 @@ photo laid over a coarse terrain.
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="united-states.md"><img src="img/us-capitol.jpg" alt="United States: Washington, the Capitol"></a><br><sub><b><a href="united-states.md">United States</a></b> (4 places)<br>Washington, the Capitol</sub></td>
+<td width="50%" valign="top"><a href="new-zealand.md"><img src="img/nz-sky-tower.jpg" alt="New Zealand: Auckland, the Sky Tower"></a><br><sub><b><a href="new-zealand.md">New Zealand</a></b> (4 places)<br>Auckland, the Sky Tower</sub></td>
 </tr>
 </table>
 
@@ -42,6 +43,7 @@ photo laid over a coarse terrain.
 | [Switzerland](switzerland.md) | Switzerland and Liechtenstein | swissSURFACE3D | 15 to 20, and 25 to 40 where flown since 2024 | `ch-swisstopo` |
 | [Estonia](estonia.md) |  | airborne laser scanning, 2020 to 2023 | about 27 in towns, 3 elsewhere | `ee-maa` |
 | [United States](united-states.md) |  | USGS 3DEP, survey by survey | 1 or more, often much more in cities | `us` |
+| [New Zealand](new-zealand.md) |  | surveys of the regional councils since 2010, the newest at the place | 2 to 50, mostly 7 to 25 | `nz-linz` |
 
 Known limits of each: [provider notes](../plan/PLAN-PROVIDERS.md#12-after-the-netherlands-the-archive-germany-and-what-blocks-others). Licences: [DATA-LICENSE.md](../../DATA-LICENSE.md).
 

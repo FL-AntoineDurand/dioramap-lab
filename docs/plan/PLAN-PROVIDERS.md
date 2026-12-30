@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland and New Zealand (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe, New Zealand the first south of the equator.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -32,11 +32,11 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `ch-swisstopo.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones) | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `ch-swisstopo.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones), `nz-linz.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
-| `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, or the shapefiles of the Open LiDAR Data archive (§12) |
+| `steps/providers/drivers-tiles.c` | LiDAR tile index: WFS, whole GeoJSON files, the shapefiles of the Open LiDAR Data archive (§12), or the tables of OpenTopography |
 | `steps/providers/lidar-ground.c` | terrain from the ground points of the LiDAR tiles |
 | `steps/providers/copc-range.c` | partial reads of a remote COPC file |
 | `steps/providers/ept.c` | surveys published as Entwine Point Tiles, and the choice among them |
@@ -47,6 +47,7 @@ acquisition steps, so a country added here is available to both.
 | `steps/providers/whole-file.c` | download of a large file over four connections, unpacked and kept in the store |
 | `steps/providers/stac-image.c` | photos from a STAC catalogue, joined where a scene lies on several sheets |
 | `steps/providers/jp2-tiles.c` | photos published as large JPEG 2000 files, read in part |
+| `steps/providers/cog.c`, `cog-sheets.c` | photos and terrain published as large tiled GeoTIFF files, read in part, survey after survey |
 | `steps/providers/xyz-tiles.c` | terrain published as tiles: zipped text (`x y z` per line) or GeoTIFF |
 | `steps/providers/raster.c` | GeoTIFF decoding, no-data normalisation, hole filling |
 | `steps/providers/upstream.c` | shared HTTP client, failure on unexpected bodies |
@@ -196,6 +197,7 @@ requests (§10).
 |---|---|---|---|---|---|
 | **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
 | **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Building outlines and parcels, open | Open, credit required [10] | Done, see §12 |
+| **New Zealand** | Region by region, almost all of the country, LAZ, mostly 7 to 25 pts/m² | RGB and infrared, 5 to 40 cm, open | National, open | CC BY 4.0 | Done, see §12 |
 | **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | NAIP, RGB and infrared, 0.6 m | USA Structures; no national parcel map | 3DEP on AWS: US public domain [12] | Done, see §12 |
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
 | **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
@@ -237,7 +239,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P14 | `de-by` (Bavaria), building outlines from whole shapefiles | done: twelve places inspected, two viewed; roofs of all 44 buildings at eight addresses |
 | P15 | `de-rp` (Rhineland-Palatinate), photos from partial reads of JPEG 2000 files | done: eleven places inspected, two viewed; roofs of all 35 buildings at seven addresses |
 | P16 | `ch-swisstopo` (Switzerland, Liechtenstein), LAS files, greenness instead of infrared | done: twelve places inspected, two viewed; roofs of all 43 buildings at nine addresses |
-| P17 | Next countries, from the archive where possible (§12) | open |
+| P17 | `nz-linz` (New Zealand), photos and terrain from partial reads of GeoTIFF files, southern summer | done: 13 places inspected, six viewed; roofs of all 31 buildings at eleven addresses. Picker entry missing |
+| P18 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -468,6 +471,29 @@ in each half of the country some 10 s more for the outlines.
 - Artificial lawns are green, and marked as grass.
 - The outlines are of one edition of the map (February 2026), named in the descriptor: move it when a newer one is out.
 - Heights are those of the national levelling network (LN02).
+
+**New Zealand** has one national grid (EPSG:2193), but its laser surveys and photos are flown region by region. Two tables in
+`nz-linz.c` list them, 77 laser surveys and the photo surveys in four bands, each with its bounds. `tools/providers/nz-surveys.py`
+writes the tables again when new surveys are out.
+
+- `driver_opentopo_index`: the laser surveys are on OpenTopography, each with a zipped table of its files. The newest one that covers
+  the most of the scene is used. The files are plain LAZ, mostly 5 to 50 MB, downloaded whole.
+- `driver_cog_photos`: photos are GeoTIFF files of 170 MB and more, named after the sheets of the Topo50 map. A file holds smaller copies
+  of itself and is cut into tiles, so only the tiles under the scene are read, at the size needed. The newest survey comes first, but
+  photos of 12.5 cm or finer go before others up to four years newer. Older surveys fill what the first does not show. Colour and infrared come
+  from the same tiles, which are kept in the store.
+- `driver_cog_terrain`: the same for the national 1 m terrain model, one file per map sheet.
+
+**Checked in New Zealand** (2026-12-30): Auckland and its port, Wellington, Christchurch, Queenstown, Nelson, Dunedin, Napier, Rotorua,
+Invercargill, Russell, Milford Sound, and Geraldine between river and fields. A first scene takes about 20 s.
+
+**Known limits in New Zealand**
+
+- The location picker has no entry for it: the official background map (LINZ Basemaps) needs a key.
+- Some old surveys tell only ground from the rest.
+- Six photo surveys of 2025 and 2026 have raw 16-bit tones and are left out. Older ones cover all but 0.4% of the photographed area.
+- Where no survey shows the open sea, the surroundings are white.
+- At the edge of a survey a scene shows only the part that this survey covers.
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

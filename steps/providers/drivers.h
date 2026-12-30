@@ -27,6 +27,13 @@ int driver_jp2_tiles(step_context_t* ctx, const provider_t* p, const provider_im
                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
                      size_t* out_len);
 
+// Surveys made of large GeoTIFF files that can be read in pieces, on a grid of the
+// agency's own (`sheet`). Each place shows the first survey of the list that has a
+// picture of it. `layer` lists the three bands to use, "4,1,2".
+int driver_cog_photos(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                      const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                      size_t* out_len);
+
 // For countries without infrared photographs: a picture made from the colour
 // one, whose vegetation index says how green a place is. Leaves come out above
 // 0.1, as in a real one, when `leaf_green` suits the photographs: measure it
@@ -57,6 +64,10 @@ int finish_elevation(step_context_t* ctx, const provider_t* p, const provider_el
 // Resampled here (bilinear). A tile the agency does not publish is a hole.
 int driver_xyz_tiles(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
                      const double bbox[4], int size_px, const char* layer, float** out);
+
+// The same kind of files as driver_cog_photos, with float32 heights.
+int driver_cog_terrain(step_context_t* ctx, const provider_t* p, const provider_elevation_t* src,
+                       const double bbox[4], int size_px, const char* layer, float** out);
 
 // Terrain from the point cloud itself, for places without a terrain service:
 // the mean height of the points whose class is in the source's `ground` list.
@@ -111,6 +122,12 @@ bool vector_is_dropped(const provider_vector_t* src, json_t* feature);
 int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
 
+// Surveys on OpenTopography: a zipped dBASE table lists the files of each one, with
+// their bounds and their address in the field `file_property`. Same choice between
+// surveys as above. The files are plain LAZ, downloaded whole.
+int driver_opentopo_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                          const provider_location_t* loc, char*** items, size_t* n);
+
 // Surveys published as Entwine Point Tiles (ept.h). `url` lists them as GeoJSON,
 // with the outline, the name and the address of each. Takes the newest that
 // covers the most of the scene and has points there.
@@ -163,6 +180,12 @@ typedef struct dbf_field {
     uint32_t offset, width;              // inside a row
 } dbf_field_t;
 int dbf_find_field(const uint8_t* dbf, size_t len, const char* name, dbf_field_t* out);
+
+// Rows of such a table of files whose bounds touch the bbox. `each` gets the bounds
+// and the address, and returns -1 to stop. Returns -1 when it did, or when the bytes
+// are not such a table.
+int dbf_files_in(const uint8_t* dbf, size_t len, const char* file_property, const double bbox[4],
+                 int (*each)(void* user, const double bounds[4], const char* url), void* user);
 
 // Tiles of one parsed index that intersect the bbox, as copc-tile-urls
 // elements sorted by name, and the share of the bbox they cover (0..1).
