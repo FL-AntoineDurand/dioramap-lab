@@ -316,8 +316,12 @@ static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
     char** best = NULL;
     size_t n_best = 0;
     double best_cov = 0;
-    for (size_t i = 0; i < src->n_indexes && best_cov < 1.0; i++) {
+    bool joined = false; // the survey before this one is in `best`
+    for (size_t i = 0; i < src->n_indexes; i++) {
         const provider_tile_index_t* ix = &src->indexes[i];
+        // The names of tiles that are cut do not tell how much of them is left.
+        if (best_cov >= 1.0 && !(ix->goes_on && joined))
+            continue;
         const double* b = ix->bounds;
         if (b[0] < b[2] && (b[0] >= loc->bbox[2] || b[2] <= loc->bbox[0] || b[1] >= loc->bbox[3] ||
                             b[3] <= loc->bbox[1]))
@@ -346,6 +350,21 @@ static int find_in_generations(step_context_t* ctx, const provider_tiles_t* src,
             fetch_cache_forget(im, key);
             return -1;
         }
+        if (ix->goes_on && joined && n > 0) {
+            char** grown = realloc(best, (n_best + n) * sizeof(*best));
+            if (!grown) {
+                free_items(items, n);
+                free_items(best, n_best);
+                return step_fail(ctx, V3_ERR_INTERNAL, "out of memory");
+            }
+            best = grown;
+            memcpy(best + n_best, items, n * sizeof(*best));
+            free(items);
+            n_best += n;
+            best_cov = fmin(best_cov + cov, 1);
+            continue;
+        }
+        joined = cov > best_cov;
         if (cov > best_cov) {
             free_items(best, n_best);
             best = items;
@@ -740,6 +759,7 @@ int driver_arcgis_tile_index(step_context_t* ctx, const provider_t* p, const pro
 // ---------------------------------------------------------------------------
 
 enum { X_DIGITS = 6, Y_DIGITS = 7 };
+enum { DEGREES = 4326 };
 
 // "{x4}" or "{X2}" at `p`: which axis, how many digits, and the value of the last one
 // in metres. `turn`: after how many metres the digits start again, 0 for never.
@@ -770,6 +790,98 @@ static bool name_field(const char* p, name_field_t* f) {
     return true;
 }
 
+// Two digits, or -1.
+static int two_digits(const char* s) {
+    return s[0] >= '0' && s[0] <= '9' && s[1] >= '0' && s[1] <= '9' ? (s[0] - '0') * 10 + s[1] - '0'
+                                                                    : -1;
+}
+
+// The numbers and letters of Canadian map sheets go from the south-east corner to the
+// west, then back in the next row. South-west corner of cell `i`, `cols` in a row.
+static void snake(int i, int cols, double width, double height, double* lon, double* lat) {
+    const int row = i / cols, col = i % cols;
+    *lon += width * (row % 2 ? col : cols - 1 - col);
+    *lat += height * row;
+}
+
+// "083H", a national map sheet (NTS) of 2 by 1 degree. Returns the end, or NULL.
+static const char* nts_sheet(const char* name, double* lon, double* lat) {
+    const int column = two_digits(name);
+    if (column < 0 || name[2] < '0' || name[2] > '9' || (name[3] | 32) < 'a' ||
+        (name[3] | 32) > 'p')
+        return NULL;
+    *lon = -56 - 8 * column;
+    *lat = 40 + 4 * (name[2] - '0');
+    snake((name[3] | 32) - 'a', 4, 2, 1, lon, lat);
+    return name + 4;
+}
+
+// "SW": moves to that quarter of a cell. Returns the end, or NULL.
+static const char* nts_quarter(const char* name, double width, double height, double* lon,
+                               double* lat) {
+    if ((name[0] != 'N' && name[0] != 'S') || (name[1] != 'E' && name[1] != 'W'))
+        return NULL;
+    *lon += name[1] == 'E' ? width / 2 : 0;
+    *lat += name[0] == 'N' ? height / 2 : 0;
+    return name + 2;
+}
+
+// "083H12SE18SW": one of the 16 sheets of a national one, its quarter, one of the 48
+// blocks there, and the quarter of that.
+static const char* nts_corner(const char* name, double* lon, double* lat) {
+    name = nts_sheet(name, lon, lat);
+    const int sheet = name ? two_digits(name) : -1;
+    if (sheet < 1 || sheet > 16)
+        return NULL;
+    snake(sheet - 1, 4, 0.5, 0.25, lon, lat);
+    name = nts_quarter(name + 2, 0.5, 0.25, lon, lat);
+    const int block = name ? two_digits(name) : -1;
+    if (block < 1 || block > 48)
+        return NULL;
+    snake(block - 1, 8, 0.25 / 8, 0.125 / 6, lon, lat);
+    return nts_quarter(name + 2, 0.25 / 8, 0.125 / 6, lon, lat);
+}
+
+// "092g025_3_4_2", a sheet of British Columbia (BCGS): one of the 10 by 10 sheets of a
+// national one, from the south-west, then quarters of quarters of quarters.
+static const char* bcgs_corner(const char* name, double* lon, double* lat) {
+    name = nts_sheet(name, lon, lat);
+    // Three digits, 001 to 100.
+    const int tens = name && (name[0] == '0' || name[0] == '1') ? two_digits(name + 1) : -1;
+    const int sheet = tens < 0 ? -1 : (name[0] - '0') * 100 + tens - 1;
+    if (sheet < 0 || sheet > 99)
+        return NULL;
+    *lon += 0.2 * (sheet % 10);
+    *lat += 0.1 * (sheet / 10);
+    name += 3;
+    double side = 0.1;
+    for (int i = 0; i < 3; i++, name += 2, side /= 2) {
+        if (name[0] != '_' || name[1] < '1' || name[1] > '4')
+            return NULL;
+        *lon += side * ((name[1] - '1') % 2);
+        *lat += side / 2 * ((name[1] - '1') / 2);
+    }
+    return name;
+}
+
+// Names that are map sheets, which give the corner in degrees.
+typedef struct sheet_names {
+    const char* field;
+    const char* (*corner)(const char* name, double* lon, double* lat);
+    double size[2];
+} sheet_names_t;
+static const sheet_names_t k_sheet_names[] = {
+    {"{bcgs}", bcgs_corner, {0.025, 0.0125}},
+    {"{nts}", nts_corner, {0.25 / 16, 0.125 / 12}},
+};
+
+static const sheet_names_t* sheet_field(const char* pattern) {
+    for (size_t i = 0; i < sizeof(k_sheet_names) / sizeof(k_sheet_names[0]); i++)
+        if (strncmp(pattern, k_sheet_names[i].field, strlen(k_sheet_names[i].field)) == 0)
+            return &k_sheet_names[i];
+    return NULL;
+}
+
 bool tile_name_corner(const char* pattern, const char* name, const double near[2], double* x,
                       double* y) {
     bool have_x = false, have_y = false;
@@ -788,6 +900,12 @@ bool tile_name_corner(const char* pattern, const char* name, const double near[2
             *(f.axis == 'x' ? x : y) = v;
             *(f.axis == 'x' ? &have_x : &have_y) = true;
             pattern += 4;
+        } else if (sheet_field(pattern)) {
+            name = sheet_field(pattern)->corner(name, x, y);
+            if (!name)
+                return false;
+            have_x = have_y = true;
+            pattern += strlen(sheet_field(pattern)->field);
         } else if (*pattern == '#' ? *name >= '0' && *name <= '9' : *name == *pattern) {
             pattern++;
             name++;
@@ -801,7 +919,7 @@ bool tile_name_corner(const char* pattern, const char* name, const double near[2
 bool tile_name_prefix(const char* pattern, double x, char* out, size_t out_len) {
     size_t n = 0;
     name_field_t f;
-    for (; *pattern && *pattern != '#'; pattern++) {
+    for (; *pattern && *pattern != '#' && !sheet_field(pattern); pattern++) {
         if (name_field(pattern, &f)) {
             if (f.axis == 'y')
                 break;
@@ -839,7 +957,7 @@ static bool xml_text(const char* from, const char* to, const char* tag, char* ou
 // Adds the tiles of one page of a listing. `last` receives its last key, or "" when
 // there are no more pages. Returns -1 when the page is not a listing.
 static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, size_t bucket_len,
-                            double tile_m, tile_pick_t* pk, char* last, size_t last_len) {
+                            const double tile[2], tile_pick_t* pk, char* last, size_t last_len) {
     const char* folder = ix->url + bucket_len;
     const char* end = xml + strlen(xml);
     char more[8] = "";
@@ -847,8 +965,8 @@ static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, si
         return -1;
     xml_text(xml, end, "IsTruncated", more, sizeof(more));
     last[0] = '\0';
-    const double near[2] = {(pk->bbox[0] + pk->bbox[2] - tile_m) / 2,
-                            (pk->bbox[1] + pk->bbox[3] - tile_m) / 2};
+    const double near[2] = {(pk->bbox[0] + pk->bbox[2] - tile[0]) / 2,
+                            (pk->bbox[1] + pk->bbox[3] - tile[1]) / 2};
     const char* s = xml;
     while ((s = strstr(s, "<Contents>")) != NULL) {
         const char* e = strstr(s, "</Contents>");
@@ -870,21 +988,32 @@ static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, si
             strncmp(key, folder, folder_len) != 0 ||
             !tile_name_corner(ix->name, key + folder_len, near, &b[0], &b[1]))
             continue;
-        b[2] = b[0] + tile_m;
-        b[3] = b[1] + tile_m;
+        b[2] = b[0] + tile[0];
+        b[3] = b[1] + tile[1];
         if (pick_touches(pk, b) && pick_add(pk, b, url, tag, 0) != 0)
             return -1;
     }
     return 0;
 }
 
+// Width and height of the tiles of a survey, in the units of its names.
+static void size_of_tile(const provider_tile_index_t* ix, double usual, double tile[2]) {
+    tile[0] = ix->tile_m > 0 ? ix->tile_m : usual;
+    tile[1] = tile[0];
+    for (const char* at = ix->name; *at; at++)
+        if (sheet_field(at))
+            memcpy(tile, sheet_field(at)->size, 2 * sizeof(double));
+}
+
 int s3_page_select(const char* xml, const provider_tile_index_t* ix, double tile_m,
                    const double bbox[4], char*** items, size_t* n, char* last, size_t last_len) {
     tile_pick_t pk = {.bbox = bbox, .edition = ix->edition};
+    double tile[2];
+    size_of_tile(ix, tile_m, tile);
     const char* host = strstr(ix->url, "://");
     const char* folder = host ? strchr(host + 3, '/') : NULL;
-    if (!folder || add_listed_tiles(xml, ix, (size_t)(folder + 1 - ix->url), tile_m, &pk, last,
-                                    last_len) != 0) {
+    if (!folder ||
+        add_listed_tiles(xml, ix, (size_t)(folder + 1 - ix->url), tile, &pk, last, last_len) != 0) {
         free_items(pk.items, pk.n);
         return -1;
     }
@@ -918,7 +1047,9 @@ static int read_s3_names(step_context_t* ctx, const provider_tiles_t* src,
             double lon, lat, x, y;
             if (projected_to_wgs84(loc->provider->epsg, loc->bbox[i & 1 ? 2 : 0],
                                    loc->bbox[i & 2 ? 3 : 1], &lon, &lat) != 0 ||
-                wgs84_to_projected(ix->name_epsg, lon, lat, &x, &y) != 0)
+                (ix->name_epsg == DEGREES
+                     ? (x = lon, y = lat, 0)
+                     : wgs84_to_projected(ix->name_epsg, lon, lat, &x, &y)) != 0)
                 return step_fail(ctx, V3_ERR_INTERNAL, "cannot place the scene in EPSG:%d",
                                  ix->name_epsg);
             turned[0] = fmin(turned[0], x);
@@ -933,8 +1064,9 @@ static int read_s3_names(step_context_t* ctx, const provider_tiles_t* src,
     int rc = 0;
     // One column of tiles after the other. Where the names do not start with the
     // column, the start is the same for all of them.
-    for (double x = floor(bbox[0] / src->tile_m) * src->tile_m; rc == 0 && x < bbox[2];
-         x += src->tile_m) {
+    double tile[2];
+    size_of_tile(ix, src->tile_m, tile);
+    for (double x = floor(bbox[0] / tile[0]) * tile[0]; rc == 0 && x < bbox[2]; x += tile[0]) {
         if (!tile_name_prefix(ix->name, x, start, sizeof(start))) {
             rc = step_fail(ctx, V3_ERR_INTERNAL, "bad pattern of tile names %s", ix->name);
             break;
@@ -959,8 +1091,8 @@ static int read_s3_names(step_context_t* ctx, const provider_tiles_t* src,
             }
             char* xml = strndup((const char*)h.bytes, h.len);
             store_release(store, &h);
-            if (!xml || add_listed_tiles(xml, ix, (size_t)(folder - ix->url), src->tile_m, &pk,
-                                         last, sizeof(last)) != 0) {
+            if (!xml || add_listed_tiles(xml, ix, (size_t)(folder - ix->url), tile, &pk, last,
+                                         sizeof(last)) != 0) {
                 fetch_cache_forget(im, key);
                 rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s list of tiles (%s) cannot be read",
                                src->label, ix->edition);

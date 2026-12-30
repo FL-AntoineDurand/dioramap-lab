@@ -48,6 +48,28 @@ The photo server is slow: a first scene can take one to three minutes.
 </tr>
 </table>
 
+## Cities of the west
+
+| | |
+|---|---|
+| Laser survey | CanElevation, surveys of 2016 to 2024 |
+| Points per m² | 4 to 25 |
+| Other layers | Photos of the cities (7.5 to 10 cm, colour only), terrain from the laser points |
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="img/ca-vancouver.jpg"><img src="img/ca-vancouver.jpg" alt="Vancouver, the city centre"></a><br><sub><b>Vancouver, the city centre</b><br>49.2838, -123.1187, radius 150 m</sub></td>
+<td width="50%" valign="top"><a href="img/ca-chilliwack.jpg"><img src="img/ca-chilliwack.jpg" alt="Chilliwack, a street of houses"></a><br><sub><b>Chilliwack, a street of houses</b><br>49.168, -121.951, radius 80 m</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="img/ca-edmonton.jpg"><img src="img/ca-edmonton.jpg" alt="Edmonton, the Alberta Legislature"></a><br><sub><b>Edmonton, the Alberta Legislature</b><br>53.5336, -113.5065, radius 120 m</sub></td>
+<td width="50%" valign="top"><a href="img/ca-red-deer.jpg"><img src="img/ca-red-deer.jpg" alt="Red Deer, the park of the city hall"></a><br><sub><b>Red Deer, the park of the city hall</b><br>52.269, -113.811, radius 110 m</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="img/ca-winnipeg.jpg"><img src="img/ca-winnipeg.jpg" alt="Winnipeg, the Manitoba Legislative Building"></a><br><sub><b>Winnipeg, the Manitoba Legislative Building</b><br>49.8845, -97.147, radius 110 m</sub></td>
+</tr>
+</table>
+
 ## Quebec
 
 | | |

@@ -277,6 +277,7 @@ pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
 pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 pkg_check_modules(OPENJP2 REQUIRED IMPORTED_TARGET libopenjp2)
+pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
 
 # Run journal (L6.1) — SQLite-backed history of completed pipeline runs.
@@ -405,7 +406,9 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ca-on.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ca-qc.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ca-nb.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ca-west.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/wms-mosaic.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/pmtiles.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/arcgis-image.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/greenness.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ch-swisstopo.c
@@ -431,7 +434,7 @@ target_include_directories(dioramap_providers
 target_link_libraries(dioramap_providers PUBLIC
     dioramap_lazperf
     dioramap_runner dioramap_fetch dioramap_coords dioramap_jpeg jansson
-    PkgConfig::TIFF PkgConfig::ZLIB PkgConfig::OPENJP2 m)
+    PkgConfig::TIFF PkgConfig::ZLIB PkgConfig::OPENJP2 PkgConfig::WEBP m)
 
 set(FETCHERS_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/fetchers/fetchers.c

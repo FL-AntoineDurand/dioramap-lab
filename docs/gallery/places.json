@@ -243,7 +243,7 @@
           { "id": "ca-cn-tower", "title": "Toronto, the CN Tower", "lat": 43.6422, "lon": -79.3875, "radius": 200, "camera": { "from": 150, "distance": 3.2, "at": [0, 0, 190], "tilt": 18 } },
           { "id": "ca-kingston", "title": "Kingston, the City Hall", "lat": 44.2298, "lon": -76.4808, "radius": 120, "camera": { "from": 130 } },
           { "id": "ca-niagara", "title": "Niagara Falls, the Horseshoe Fall", "lat": 43.0790, "lon": -79.0785, "radius": 200, "camera": { "from": 45, "hour": 9.5 } },
-          { "id": "ca-thunder-bay", "title": "Thunder Bay, houses drawn as models", "lat": 48.4300, "lon": -89.2350, "radius": 60, "buildings": true, "camera": {} }
+          { "id": "ca-thunder-bay", "title": "Thunder Bay, houses drawn as models", "lat": 48.4300, "lon": -89.2350, "radius": 60, "camera": {} }
         ]
       },
       {
@@ -255,7 +255,21 @@
         "places": [
           { "id": "ca-fredericton", "title": "Fredericton, the Legislative Assembly", "lat": 45.9595, "lon": -66.6361, "radius": 110, "camera": { "from": 20, "hour": 10 } },
           { "id": "ca-hopewell", "title": "Hopewell Rocks, on the Bay of Fundy", "lat": 45.8175, "lon": -64.5745, "radius": 200, "camera": { "from": 120, "tilt": 22, "distance": 1.1, "hour": 9 } },
-          { "id": "ca-saint-john", "title": "Saint John, houses drawn as models", "lat": 45.2692, "lon": -66.0554, "radius": 80, "buildings": true, "camera": {} }
+          { "id": "ca-saint-john", "title": "Saint John, houses drawn as models", "lat": 45.2692, "lon": -66.0554, "radius": 80, "camera": {} }
+        ]
+      },
+      {
+        "name": "Cities of the west",
+        "provider": "ca-vancouver, ca-chilliwack, ca-edmonton, ca-red-deer, ca-winnipeg",
+        "survey": "CanElevation, surveys of 2016 to 2024",
+        "density": "4 to 25",
+        "layers": "Photos of the cities (7.5 to 10 cm, colour only), terrain from the laser points",
+        "places": [
+          { "id": "ca-vancouver", "title": "Vancouver, the city centre", "lat": 49.2838, "lon": -123.1187, "radius": 150, "camera": { "from": 200, "distance": 2.2, "at": [0, 0, 45], "hour": 11 } },
+          { "id": "ca-chilliwack", "title": "Chilliwack, a street of houses", "lat": 49.1680, "lon": -121.9510, "radius": 80, "camera": {} },
+          { "id": "ca-edmonton", "title": "Edmonton, the Alberta Legislature", "lat": 53.5336, "lon": -113.5065, "radius": 120, "camera": { "from": 160, "hour": 11 } },
+          { "id": "ca-red-deer", "title": "Red Deer, the park of the city hall", "lat": 52.2690, "lon": -113.8110, "radius": 110, "camera": {} },
+          { "id": "ca-winnipeg", "title": "Winnipeg, the Manitoba Legislative Building", "lat": 49.8845, "lon": -97.1470, "radius": 110, "camera": { "from": 20, "hour": 10 } }
         ]
       },
       {
@@ -268,7 +282,7 @@
         "places": [
           { "id": "ca-quebec", "title": "Quebec City, the Château Frontenac", "lat": 46.8120, "lon": -71.2050, "radius": 130, "camera": { "from": 110, "distance": 1.8, "at": [0, 0, 20], "hour": 9 } },
           { "id": "ca-montmorency", "title": "Montmorency Falls", "lat": 46.8900, "lon": -71.1480, "radius": 170, "camera": { "from": 150, "tilt": 25 } },
-          { "id": "ca-levis", "title": "Lévis, houses drawn as models", "lat": 46.8100, "lon": -71.1800, "radius": 80, "buildings": true, "camera": {} },
+          { "id": "ca-levis", "title": "Lévis, houses drawn as models", "lat": 46.8100, "lon": -71.1800, "radius": 80, "camera": {} },
           { "id": "ca-saguenay", "title": "Saguenay, the old port of Chicoutimi", "lat": 48.4300, "lon": -71.0620, "radius": 150, "camera": { "from": 30, "hour": 9 } }
         ]
       }

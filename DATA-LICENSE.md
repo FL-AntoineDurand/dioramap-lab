@@ -153,6 +153,18 @@ Both licences ask for the source to be named.
 |---|---|---|
 | **GeoNB** LiDAR, 1 m terrain model, imagery (RGB), buildings, parcels | Service New Brunswick, Government of New Brunswick | [Open Government Licence - New Brunswick](https://www.snb.ca/e/2000/data-E.html) |
 
+**Canada, cities of the west** (laser points: the national archive, as for Ontario; photographs: copies of the cities' own files, made
+into map tiles by [Data for Canada](https://source.coop/dataforcanada/d4c-datapkg-orthoimagery), `data.source.coop`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| Imagery 2022 (RGB, 7.5 cm) | City of Vancouver | [Open Government Licence - Vancouver](https://opendata.vancouver.ca/pages/licence/) |
+| Imagery 2020 (RGB, 7.5 cm) | City of Burnaby | [Open Government Licence - Burnaby](https://data.burnaby.ca/pages/open-government-licence) |
+| Imagery 2025 (RGB, 10 cm) | City of Chilliwack | [Open Data License - City of Chilliwack](https://opendata.chilliwack.com/Chilliwack_Open_Data_License/Open_Data_License-City_of_Chilliwack.pdf) |
+| Imagery 2025 (RGB, 7.5 cm) | City of Edmonton | [Open Data Terms of Use](https://www.edmonton.ca/sites/default/files/public-files/assets/Web-version2.1-OpenDataAgreement.pdf) |
+| Imagery 2025 (RGB, 7.5 cm) | The City of Red Deer | [Open Government Licence - The City of Red Deer](https://data.reddeer.ca/About) |
+| Imagery 2024 (RGB, 7.5 cm) | City of Winnipeg | [Open Government Licence - Winnipeg](https://data.winnipeg.ca/open-data-licence) |
+
 **New Zealand** (`opentopography.s3.sdsc.edu`, `nz-imagery.s3.ap-southeast-2.amazonaws.com`,
 `nz-elevation.s3.ap-southeast-2.amazonaws.com`, `services.arcgis.com`):
 
