@@ -31,14 +31,13 @@ static int add_tile(step_context_t* ctx, const provider_elevation_t* src, const 
     uint8_t* bytes = NULL;
     size_t len = 0;
     bool bad_file = false;
-    int rc = tile_read_part(client, obj, bbox, cell_m, &bytes, &len, &bad_file);
+    int rc = tile_read_part(ctx, client, obj, bbox, cell_m, &bytes, &len, &bad_file);
     if (rc != 0 && !bad_file)
         rc = step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s: download of %s failed", src->label, url);
     else if (rc != 0 || laz_ground_sums(bytes, len, bbox, cell_m, src->ground,
                                         strnlen((const char*)src->ground, sizeof(src->ground)),
                                         size_px, sum, count) != 0)
-        rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s: %s is not readable",
-                       src->label, url);
+        rc = step_fail(ctx, V3_ERR_UPSTREAM_FORMAT, "%s: %s is not readable", src->label, url);
     free(bytes);
     json_decref(obj);
     return rc;

@@ -88,6 +88,12 @@ int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const pr
 int driver_ept_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                      const provider_location_t* loc, char*** items, size_t* n);
 
+// Plain LAZ files in the scene CRS, one per square tile of a regular grid, alone
+// or in a zip archive. A tile the agency does not publish is left out. Such a
+// file has no index: it is downloaded whole, and kept for the next scene.
+int driver_laz_grid(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                    const provider_location_t* loc, char*** items, size_t* n);
+
 // Polygons of a shapefile whose bounds touch the bbox, in file order. `*hits`
 // is malloc'ed. Returns -1 when the bytes are not a polygon shapefile.
 typedef struct shapefile_hit {
