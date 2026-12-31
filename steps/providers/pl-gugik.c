@@ -96,6 +96,12 @@ static const double k_outline[][2] = {
 // 0: never classified. 12: overlapping flight lines, up to 60% of the points, not classified.
 static const provider_class_map_t k_classes[] = {{0, 1}, {12, 1}};
 
+// Photos of 10 cm and finer. They cover most of the country, not all of it. The other
+// service of GUGiK covers it all, but its terms forbid programs that collect pictures.
+static const provider_survey_t k_photos[] = {
+    {.layer = "Raster", .bounds = {14.0, 48.9, 24.3, 55.0}},
+};
+
 const provider_t provider_pl_gugik = {
     .id = "pl-gugik",
     .country = "Poland",
@@ -108,10 +114,11 @@ const provider_t provider_pl_gugik = {
               .indexes = k_years,
               .n_indexes = sizeof(k_years) / sizeof(k_years[0]),
               .file_property = "fname"},
-    .ortho_rgb = {.fetch = driver_wms_jpeg,
+    .ortho_rgb = {.fetch = driver_wms_mosaic,
                   .label = "GUGiK orthophoto WMS",
                   .url = SERVICES "/ORTO/WMS/HighResolution",
-                  .layer = "Raster",
+                  .surveys = k_photos,
+                  .n_surveys = sizeof(k_photos) / sizeof(k_photos[0]),
                   .max_px = 4096,
                   .northing_first = true},
     // No infrared service: files only, not everywhere.
