@@ -1,18 +1,18 @@
 {
   "generated": "2026-12-30T13:43:05.193Z",
-  "total": 231,
+  "total": 232,
   "categoryCounts": {
     "development": 87,
     "design": 17,
     "benchmark": 16,
     "bugfix": 28,
-    "experiment": 13,
+    "experiment": 14,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 192,
+    "concluded": 193,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
@@ -21,9 +21,9 @@
   "tagCounts": {
     "close-shape": 14,
     "ridges": 1,
-    "walls": 11,
-    "synthetic": 29,
-    "v7": 72,
+    "walls": 12,
+    "synthetic": 30,
+    "v7": 73,
     "viewer": 7,
     "buildings": 1,
     "cache": 4,
@@ -82,7 +82,7 @@
     "clustering": 4,
     "round-parts": 1,
     "dome": 1,
-    "overhang": 6,
+    "overhang": 7,
     "jags": 2,
     "watertight": 3,
     "ablation": 2,
@@ -541,7 +541,7 @@
     "closing": 1,
     "contest": 1,
     "roofs": 1,
-    "rejected": 1
+    "rejected": 2
   },
   "milestones": [
     {
@@ -630,6 +630,26 @@
     }
   ],
   "entries": [
+    {
+      "id": "2026-12-31-overhang-of-near-eaves",
+      "date": "2026-12-31",
+      "title": "An overhang guessed from near eaves: better guess, no better models",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "walls",
+        "overhang",
+        "synthetic",
+        "rejected",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-a-hedge-ends",
+        "2026-12-30-eaves-that-agree"
+      ],
+      "path": "2026/12/2026-12-31-overhang-of-near-eaves.md"
+    },
     {
       "id": "2026-12-30-a-hedge-ends",
       "date": "2026-12-30",
