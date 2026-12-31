@@ -129,8 +129,9 @@ typedef struct provider_vector {
                  const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
     const char* label;
     const char* url;
-    const char* layer;                // WFS type name; NULL when the URL names the collection
-    int page_size;                    // OGC API Features: items per request
+    const char* layer;   // WFS type name; NULL when the URL names the collection
+    bool northing_first; // boxes are asked with the northing first (driver_wfs_geojson)
+    int page_size;       // OGC API Features: items per request
     const provider_drop_rule_t* drop; // ends with an empty rule; NULL = keep everything
     const provider_file_t* files;     // by district (driver_shapefiles)
     size_t n_files;

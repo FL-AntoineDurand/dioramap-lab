@@ -63,14 +63,18 @@ static int write_collection(step_context_t* ctx, json_t* features, uint8_t** out
 
 int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                        const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
+    // The long name of a CRS is the one that stands for its own order of axes. GeoJSON
+    // comes with the easting first either way.
+    const char* crs = src->northing_first ? "urn:ogc:def:crs:EPSG::" : "EPSG:";
+    const int e = src->northing_first ? 1 : 0;
     char url[2048];
     int n = snprintf(url, sizeof(url),
                      "%s?SERVICE=WFS&VERSION=2.0.0"
                      "&REQUEST=GetFeature&TYPENAMES=%s"
-                     "&COUNT=%d&BBOX=%.3f,%.3f,%.3f,%.3f,EPSG:%d"
-                     "&SRSNAME=EPSG:%d&OUTPUTFORMAT=application/json",
-                     src->url, src->layer, max_count, bbox[0], bbox[1], bbox[2], bbox[3], p->epsg,
-                     p->epsg);
+                     "&COUNT=%d&BBOX=%.3f,%.3f,%.3f,%.3f,%s%d"
+                     "&SRSNAME=%s%d&OUTPUTFORMAT=application/json",
+                     src->url, src->layer, max_count, bbox[e], bbox[1 - e], bbox[2 + e],
+                     bbox[3 - e], crs, p->epsg, crs, p->epsg);
     if (n < 0 || (size_t)n >= sizeof(url))
         return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
                          sizeof(url));
