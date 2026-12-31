@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec and New Brunswick in Canada (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province: Ontario, Quebec, New Brunswick.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province: Ontario, Quebec, New Brunswick, then the cities of the west that publish their photos.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -198,7 +198,7 @@ requests (§10).
 | **Netherlands** (AHN) | National. COPC confirmed for AHN4, AHN5 and AHN6, reported for AHN2–3 [1]. 19 to 36 pts/m² measured in three discs; ≥ 10 specified [2] | National WMS, RGB and infrared, 8 cm and 25 cm [3][4] | National, open: BAG buildings [5], cadastral map [6] | AHN1–4 CC0, AHN5/6 CC BY 4.0 [7]; photos and parcels CC BY 4.0; BAG public domain | **Best** |
 | **Switzerland** (swissSURFACE3D) | National. COPC only for areas flown since 2024, in stages to 2029; older data is zipped LAS. Mean 15–20, then 25–40 pts/m² [8] | RGB open. The 4-band product is on request with a quote; infrared is announced in SWISSIMAGE from 2026 [9] | Building outlines and parcels, open | Open, credit required [10] | Done, see §12 |
 | **New Zealand** | Region by region, almost all of the country, LAZ, mostly 7 to 25 pts/m² | RGB and infrared, 5 to 40 cm, open | National, open | CC BY 4.0 | Done, see §12 |
-| **Canada** | National archive of regional surveys, 1 km COPC tiles, 7 to 100 pts/m² | By province. Ontario: RGB and infrared, 16 to 20 cm, open. Quebec: RGB, 10 to 20 cm, open. New Brunswick: RGB, 15 cm and coarser, open | National outlines in one 7 GB file; New Brunswick has its own, and parcels | Open Government Licences | Ontario, Quebec and New Brunswick done, see §12 |
+| **Canada** | National archive of regional surveys, 1 km COPC tiles, 7 to 100 pts/m² | By province. Ontario: RGB and infrared, 16 to 20 cm, open. Quebec: RGB, 10 to 20 cm, open. New Brunswick: RGB, 15 cm and coarser, open. Cities of the west: RGB, 7.5 to 10 cm, open | National outlines in one 7 GB file; New Brunswick has its own, and parcels | Open Government Licences | Ontario, Quebec, New Brunswick and six cities done, see §12 |
 | **USA** (USGS 3DEP) | Large but project by project. COPC in UTM on Planetary Computer, listed for 2012–2022 [11]; EPT on AWS [12] | NAIP, RGB and infrared, 0.6 m | USA Structures; no national parcel map | 3DEP on AWS: US public domain [12] | Done, see §12 |
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
 | **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
@@ -244,7 +244,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P18 | `ca-on-15` to `ca-on-18` (Ontario), tiles found by name in a bucket, photos from an ArcGIS image service | done: twelve places inspected, seven viewed; models of buildings seen at three addresses. Outlines and picker entry missing |
 | P19 | `ca-qc-17` to `ca-qc-21` (Quebec), tiles named in a local grid, photos from a WMS with a layer for each survey | done: ten places inspected, four viewed. Montréal and picker entry missing |
 | P20 | `ca-nb` (New Brunswick), laser files listed by an ArcGIS service, terrain from partial reads of GeoTIFF files | done: eight places inspected, roofs at seven addresses. Picker entry missing |
-| P21 | Next countries, from the archive where possible (§12) | open |
+| P21 | `ca-vancouver`, `ca-chilliwack`, `ca-edmonton`, `ca-red-deer`, `ca-winnipeg`, photos from PMTiles archives | done: 19 places inspected, building models at three. Picker entry missing |
+| P22 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -568,6 +569,30 @@ Saint Andrews. The roof pipeline ran at seven addresses, 24 buildings, in 8 to 2
 - Surveys older than 2015 have 1 point per m² and another height system, and are left out.
 - The photos have no date or survey in their answer, and may be some years older than the laser points.
 - The location picker has no entry for it.
+
+**Cities of the west** (`ca-west.c`): Vancouver with Burnaby, Chilliwack, Edmonton, Red Deer and Winnipeg. British Columbia, Alberta and
+Manitoba have no free photos of the whole province, but these cities publish theirs, so each city is a descriptor and its outline is where
+the photos are.
+
+- The cities publish whole files of many gigabytes. The project Data for Canada made map tiles of them, in one PMTiles archive per city
+  and year. `driver_pmtiles` reads the directory of the archive and the tiles of the scene, and turns the picture from web mercator to
+  the CRS of the scene.
+- Names of laser tiles: `{bcgs}` and `{nts}` stand for map sheets of British Columbia and of Canada, whose numbers give the place.
+- Edmonton and Winnipeg have two surveys each, cut along a common line. A tile named after a square kilometre may hold only a corner of
+  it there. `goes_on` marks the second survey: when the first one has tiles for the scene, those of the second are added.
+- In the surveys of Alberta the vegetation classes hold every tall object, as in the United States, so they become class 1.
+- Building models only where a survey marks class 6: Chilliwack in part, and Winnipeg.
+
+**Checked in the west** (2026-12-30): 19 places, among them the centre of each city, forest, houses, and the lines between two surveys. A
+first scene takes 5 to 15 s.
+
+**Known limits in the west**
+
+- Laser points of Vancouver and Burnaby are from 2016, photos from 2022 and 2020: newer buildings are flat pictures on the ground.
+- Under large roofs the terrain is guessed from the ground around them.
+- Most of Winnipeg has 3 to 4 points per m².
+- Around the cities (Richmond, Surrey, St. Albert) there are laser points but no free photos.
+- The location picker has no entry for these cities.
 
 **Saarland** publishes its survey thinned to one point per half metre, with buildings (class 6) and
 vegetation (class 20) told apart. Like Saxony it adds computed points: class 30 where the ground is

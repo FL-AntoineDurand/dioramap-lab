@@ -42,7 +42,9 @@ typedef struct provider_location provider_location_t;
 typedef struct provider_survey {
     const char* url;   // folder of the sheets, with the slash at its end, or service
     int scale;         // of the grid, for agencies that cut it at several scales
-    double bounds[4];  // of all the sheets, scene CRS (driver_wms_mosaic: degrees)
+                       // (driver_pmtiles: pixels on the side of a tile)
+    double bounds[4];  // of all the sheets, scene CRS (degrees for driver_wms_mosaic
+                       // and driver_pmtiles)
     const char* layer; // of a WMS (driver_wms_mosaic)
 } provider_survey_t;
 // The sheet of a survey that holds the point (x, y): its address and its bounds.
@@ -74,7 +76,7 @@ typedef struct provider_image {
     double cell_m;
     int first_year;
     // Surveys, the preferred one first (driver_cog_photos, driver_arcgis_image,
-    // driver_wms_mosaic).
+    // driver_wms_mosaic, driver_pmtiles).
     // `layer` lists the bands to use, "4,1,2".
     const provider_survey_t* surveys;
     size_t n_surveys;
@@ -146,7 +148,13 @@ typedef struct provider_tile_index {
     // {Y2}: only the last two digits of the kilometres; the survey is under 100 km wide.
     // Or the field with the address of a file (driver_arcgis_tile_index).
     const char* name;
+    // {bcgs} and {nts}: Canadian map sheets, "092g025_3_4_2" and "083H12SE18SW", with
+    // name_epsg 4326.
     int name_epsg; // CRS of the places in the names; 0: the one of the scene
+    double tile_m; // side of its tiles, when it is not the usual one of the source
+    // Its tiles are cut where the survey before it in the list ends, so that a scene
+    // on that line takes the tiles of both.
+    bool goes_on;
 } provider_tile_index_t;
 
 // COPC tiles covering a bbox. The driver returns `n` JSON objects (malloc'ed
@@ -294,6 +302,8 @@ extern const provider_t provider_ca_qc_19;
 extern const provider_t provider_ca_qc_20;
 extern const provider_t provider_ca_qc_21;
 extern const provider_t provider_ca_nb;
+extern const provider_t provider_ca_vancouver, provider_ca_chilliwack, provider_ca_edmonton,
+    provider_ca_red_deer, provider_ca_winnipeg;
 extern const provider_t provider_us_3dep_10; // UTM zone
 extern const provider_t provider_us_3dep_11;
 extern const provider_t provider_us_3dep_12;

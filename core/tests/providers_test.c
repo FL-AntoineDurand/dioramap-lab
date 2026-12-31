@@ -16,6 +16,8 @@
 #include <unistd.h>
 #include <zlib.h>
 
+#include <webp/encode.h>
+
 #include "v3/coords.h"
 #include "v3/lazperf.h"
 
@@ -25,6 +27,7 @@
 #include "gml.h"
 #include "jp2-tiles.h"
 #include "jpeg_decode.h"
+#include "pmtiles.h"
 #include "provider.h"
 #include "raster.h"
 
@@ -108,7 +111,6 @@ static void test_places(void) {
     expect_place(42.3000, -83.0300, "ca-on-17", "Windsor, across the river from Detroit");
     expect_place(32.7157, -117.1611, "us-3dep-11", "San Diego");
     expect_place(32.5149, -117.0382, NULL, "Tijuana");
-    expect_place(49.2827, -123.1207, NULL, "Vancouver");
     expect_place(43.6532, -79.3832, "ca-on-17", "Toronto");
     expect_place(45.4236, -75.7009, "ca-on-18", "Ottawa");
     expect_place(45.4765, -75.7013, "ca-qc-18", "Gatineau, across the river");
@@ -134,9 +136,16 @@ static void test_places(void) {
     expect_place(44.8600, -66.9850, "us-3dep-19", "Lubec, Maine");
     expect_place(44.8800, -66.9500, "ca-nb", "Campobello Island");
     expect_place(45.8300, -64.2100, NULL, "Amherst, Nova Scotia");
+    expect_place(49.2827, -123.1207, "ca-vancouver", "Vancouver");
+    expect_place(49.2488, -122.9805, "ca-vancouver", "Burnaby");
+    expect_place(49.1666, -123.1336, NULL, "Richmond, no free photographs");
+    expect_place(49.1680, -121.9510, "ca-chilliwack", "Chilliwack");
+    expect_place(53.5444, -113.4909, "ca-edmonton", "Edmonton");
+    expect_place(52.2690, -113.8110, "ca-red-deer", "Red Deer");
+    expect_place(49.8951, -97.1384, "ca-winnipeg", "Winnipeg");
+    expect_place(51.0447, -114.0719, NULL, "Calgary");
     expect_place(45.0050, -74.7300, "ca-on-18", "Cornwall Island");
     expect_place(44.9950, -71.8000, "us-3dep-19", "Vermont");
-    expect_place(49.8951, -97.1384, NULL, "Winnipeg");
     expect_place(-36.8485, 174.7633, "nz-linz", "Auckland");
     expect_place(-41.2865, 174.7762, "nz-linz", "Wellington");
     expect_place(-34.4270, 172.6810, "nz-linz", "Cape Reinga");
@@ -1021,6 +1030,28 @@ static void test_tile_names(void) {
           "on the other side of the hundred");
     check(!tile_name_corner("17_{X4}{Y2}_dc.", "17_150303_dc.", near, &x, &y), "too many of them");
 
+    // Map sheets, in degrees.
+    check(tile_name_corner("bc_{bcgs}_", "bc_092g005_3_2_3_xyes_8_utm10_20170714.copc.laz", near,
+                           &x, &y) &&
+              fabs(x + 123.15) < 1e-9 && fabs(y - 49.0625) < 1e-9,
+          "a sheet of British Columbia");
+    check(tile_name_corner("bc_{bcgs}_", "bc_082l100_1_1_4_xyes", near, &x, &y) &&
+              fabs(x + 118.175) < 1e-9 && fabs(y - 50.9125) < 1e-9,
+          "sheet 100");
+    check(!tile_name_corner("bc_{bcgs}_", "bc_082l000_1_1_4_x", near, &x, &y), "no sheet 0");
+    check(!tile_name_corner("bc_{bcgs}_", "bc_082l101_1_1_4_x", near, &x, &y), "nor 101");
+    check(!tile_name_corner("bc_{bcgs}_", "bc_082l010_1_5_4_x", near, &x, &y), "four quarters");
+    check(!tile_name_corner("bc_{bcgs}_", "bc_082q010_1_1_4_x", near, &x, &y), "no letter q");
+    check(!tile_name_corner("bc_{bcgs}_", "bc_082l", near, &x, &y), "sheet cut short");
+    check(tile_name_corner("pc_{nts}_", "pc_083A05SW48SW_20171016.copc.laz", near, &x, &y) &&
+              fabs(x + 113.78125) < 1e-9 && fabs(y - 52.3541666667) < 1e-9,
+          "a national sheet");
+    check(!tile_name_corner("pc_{nts}_", "pc_083A17SW48SW_", near, &x, &y), "16 sheets");
+    check(!tile_name_corner("pc_{nts}_", "pc_083A05SW49SW_", near, &x, &y), "48 blocks");
+    check(!tile_name_corner("pc_{nts}_", "pc_083A05SW48S", near, &x, &y), "block cut short");
+    check(tile_name_prefix("pc_{nts}_", -113.8, start, sizeof(start)) && strcmp(start, "pc_") == 0,
+          "sheets have no column");
+
     check(tile_name_prefix("17_{X2}{Y2}_dc.", 207000, start, sizeof(start)) &&
               strcmp(start, "17_07") == 0,
           "a column of short names");
@@ -1221,7 +1252,138 @@ static void test_jp2(void) {
     check(!jp2_decode_tile(&h, k_jp2 + h.start, 4, k_noise, sizeof(k_noise), &w, &ht), "no tile 4");
 }
 
+// An archive with three tiles of one colour: zoom 1, north-west (blue), and the two
+// north of the equator beside Greenwich at zoom 2, behind a second directory.
+static size_t add_tile(uint8_t* to, size_t at, const uint8_t rgb[3], size_t* len) {
+    enum { SIDE = 256 };
+    uint8_t* px = malloc((size_t)SIDE * SIDE * 3);
+    check(px != NULL, "tile");
+    for (size_t i = 0; i < (size_t)SIDE * SIDE; i++)
+        memcpy(px + 3 * i, rgb, 3);
+    uint8_t* webp = NULL;
+    *len = WebPEncodeLosslessRGB(px, SIDE, SIDE, SIDE * 3, &webp);
+    check(*len > 0, "tile packed");
+    memcpy(to + at, webp, *len);
+    WebPFree(webp);
+    free(px);
+    return at + *len;
+}
+
+static size_t put_varint(uint8_t* to, uint64_t v) {
+    size_t n = 0;
+    for (; v >= 0x80; v >>= 7)
+        to[n++] = (uint8_t)(v | 0x80);
+    to[n++] = (uint8_t)v;
+    return n;
+}
+
+static size_t pack_directory(uint8_t* to, size_t cap, const uint64_t* numbers, size_t n) {
+    uint8_t plain[128];
+    size_t len = 0;
+    for (size_t i = 0; i < n; i++)
+        len += put_varint(plain + len, numbers[i]);
+    z_stream z = {.next_in = plain, .avail_in = (uInt)len, .next_out = to, .avail_out = (uInt)cap};
+    check(deflateInit2(&z, 9, Z_DEFLATED, 16 + MAX_WBITS, 8, Z_DEFAULT_STRATEGY) == Z_OK &&
+              deflate(&z, Z_FINISH) == Z_STREAM_END,
+          "directory packed");
+    deflateEnd(&z);
+    return z.total_out;
+}
+
+static void put_le64(uint8_t* to, uint64_t v) {
+    for (int i = 0; i < 8; i++)
+        to[i] = (uint8_t)(v >> (8 * i));
+}
+
+typedef struct memory_file {
+    const uint8_t* bytes;
+    size_t len;
+    bool cut_off;
+} memory_file_t;
+
+static int read_memory(void* user, uint64_t at, size_t len, uint8_t* to) {
+    const memory_file_t* f = user;
+    if (f->cut_off || at > f->len || len > f->len - at)
+        return -1;
+    memcpy(to, f->bytes + at, len);
+    return 0;
+}
+
+static void test_pmtiles(void) {
+    check(pmtiles_tile_id(0, 0, 0) == 0 && pmtiles_tile_id(1, 0, 0) == 1 &&
+              pmtiles_tile_id(1, 0, 1) == 2 && pmtiles_tile_id(1, 1, 1) == 3 &&
+              pmtiles_tile_id(1, 1, 0) == 4 && pmtiles_tile_id(12, 3423, 1763) == 19078479 &&
+              pmtiles_tile_id(19, 93000, 170001) == 151070771392,
+          "numbers of tiles");
+
+    enum { ROOT = 127, LEAVES = 1000, TILES = 2000, SIZE = 16384 };
+    static uint8_t file[SIZE];
+    size_t len[3], end = TILES;
+    end = add_tile(file, end, (const uint8_t[]){0, 0, 255}, &len[0]);
+    end = add_tile(file, end, (const uint8_t[]){255, 0, 0}, &len[1]);
+    end = add_tile(file, end, (const uint8_t[]){0, 255, 0}, &len[2]);
+    check(end < SIZE, "tiles fit");
+    // Numbers of the entries, runs, lengths, places (0: after the one before).
+    const uint64_t west = pmtiles_tile_id(2, 1, 1), east = pmtiles_tile_id(2, 2, 1);
+    check(west < east, "order of the tiles");
+    const uint64_t leaf[] = {2, west, east - west, 1, 1, len[1], len[2], len[0] + 1, 0};
+    const size_t leaf_len = pack_directory(file + LEAVES, 500, leaf, 9);
+    const uint64_t root[] = {2, 1, 4, 1, 0, len[0], leaf_len, 1, 1};
+    const size_t root_len = pack_directory(file + ROOT, 500, root, 9);
+    memcpy(file, "PMTiles\3", 8);
+    put_le64(file + 8, ROOT);
+    put_le64(file + 16, root_len);
+    put_le64(file + 40, LEAVES);
+    put_le64(file + 48, leaf_len);
+    put_le64(file + 56, TILES);
+    put_le64(file + 64, end - TILES);
+    memcpy(file + 97, (const uint8_t[]){2, 1, 4, 1, 2}, 5);
+
+    memory_file_t f = {file, end, false};
+    cog_window_t w;
+    char err[160];
+    const double half = 20037508.342789244, fine = half / 512, coarse = half / 256;
+    const int pick[3] = {0, 1, 2};
+    uint8_t rgb[3];
+    const double box[4] = {-1e6, 1e6, 1e6, 3e6};
+    check(pmtiles_read_window(read_memory, &f, end, 256, box, fine, &w, err, sizeof(err)) == COG_OK,
+          err);
+    check(cog_sample_u8(&w, -5e5, 2e6, pick, 3, rgb) && rgb[0] == 255 && rgb[1] == 0,
+          "west of Greenwich, red");
+    check(cog_sample_u8(&w, 5e5, 2e6, pick, 3, rgb) && rgb[0] == 0 && rgb[1] == 255,
+          "east of it, green");
+    cog_window_free(&w);
+    check(pmtiles_read_window(read_memory, &f, end, 256, box, coarse, &w, err, sizeof(err)) ==
+              COG_OK,
+          "the coarser level is enough");
+    check(cog_sample_u8(&w, -5e5, 2e6, pick, 3, rgb) && rgb[2] == 255, "blue");
+    check(!cog_sample_u8(&w, 5e5, 2e6, pick, 3, rgb), "no tile there");
+    cog_window_free(&w);
+
+    const double south[4] = {-1e6, -3e6, 1e6, -1e6};
+    check(pmtiles_read_window(read_memory, &f, end, 256, south, fine, &w, err, sizeof(err)) ==
+              COG_OUTSIDE,
+          "no tile at all");
+    check(pmtiles_read_window(read_memory, &f, end, 512, box, fine, &w, err, sizeof(err)) ==
+              COG_BAD_FILE,
+          "tiles of another size");
+    f.cut_off = true;
+    check(pmtiles_read_window(read_memory, &f, end, 256, box, fine, &w, err, sizeof(err)) ==
+              COG_HTTP,
+          "download failed");
+    f.cut_off = false;
+    file[LEAVES + 12] ^= 0xFF;
+    check(pmtiles_read_window(read_memory, &f, end, 256, box, fine, &w, err, sizeof(err)) ==
+              COG_BAD_FILE,
+          "a damaged directory");
+    file[99] = 1;
+    check(pmtiles_read_window(read_memory, &f, end, 256, box, fine, &w, err, sizeof(err)) ==
+              COG_BAD_FILE,
+          "not pictures");
+}
+
 int main(void) {
+    test_pmtiles();
     test_ept();
     test_jpeg();
     test_jp2();

@@ -439,15 +439,13 @@ static int get_range(cog_client_t* c, const char* url, uint64_t at, size_t len,
     return rc;
 }
 
-typedef struct remote {
-    cog_client_t* client;
-    const char* url;
-    uint64_t size;
-    fetch_response_t head;
-} remote_t;
+int cog_read_head(cog_client_t* c, const char* url, size_t len, fetch_response_t* resp) {
+    return get_range(c, url, 0, len, resp);
+}
 
 typedef struct part_job {
-    const remote_t* file;
+    cog_client_t* client;
+    const char* url;
     uint64_t at;
     size_t len;
 } part_job_t;
@@ -456,7 +454,7 @@ typedef struct part_job {
 static int download_part(void* vjob, uint8_t** out, size_t* out_len) {
     const part_job_t* job = vjob;
     fetch_response_t resp;
-    if (get_range(job->file->client, job->file->url, job->at, job->len, &resp) != 0 ||
+    if (get_range(job->client, job->url, job->at, job->len, &resp) != 0 ||
         resp.body_len != job->len) {
         free(resp.body);
         return -1;
@@ -466,22 +464,18 @@ static int download_part(void* vjob, uint8_t** out, size_t* out_len) {
     return 0;
 }
 
-static int read_remote(void* user, uint64_t at, size_t len, uint8_t* to) {
-    const remote_t* r = user;
-    if (at + len <= r->head.body_len) {
-        memcpy(to, r->head.body + at, len);
-        return 0;
-    }
+int cog_read_part(cog_client_t* c, const char* url, uint64_t size, uint64_t at, size_t len,
+                  uint8_t* to) {
     char key[640];
-    snprintf(key, sizeof(key), "%s#%llu#%llu+%zu", r->url, (unsigned long long)r->size,
+    snprintf(key, sizeof(key), "%s#%llu#%llu+%zu", url, (unsigned long long)size,
              (unsigned long long)at, len);
     const hash_t identity = hash_namespaced("cog-part-1", key, strlen(key));
-    part_job_t job = {r, at, len};
-    store_t* store = step_runner_store(r->client->ctx);
+    part_job_t job = {c, url, at, len};
+    store_t* store = step_runner_store(c->ctx);
     hash_t part;
     store_handle_t h;
-    if (cached_compute(step_runner_intent_map(r->client->ctx), store, &identity, download_part,
-                       &job, &part) != 0 ||
+    if (cached_compute(step_runner_intent_map(c->ctx), store, &identity, download_part, &job,
+                       &part) != 0 ||
         store_lookup(store, &part, &h) != 0)
         return -1;
     const bool ok = h.len == len;
@@ -489,6 +483,22 @@ static int read_remote(void* user, uint64_t at, size_t len, uint8_t* to) {
         memcpy(to, h.bytes, len);
     store_release(store, &h);
     return ok ? 0 : -1;
+}
+
+typedef struct remote {
+    cog_client_t* client;
+    const char* url;
+    uint64_t size;
+    fetch_response_t head;
+} remote_t;
+
+static int read_remote(void* user, uint64_t at, size_t len, uint8_t* to) {
+    const remote_t* r = user;
+    if (at + len <= r->head.body_len) {
+        memcpy(to, r->head.body + at, len);
+        return 0;
+    }
+    return cog_read_part(r->client, r->url, r->size, at, len, to);
 }
 
 cog_result_t cog_read_window(cog_client_t* client, const char* url, const double bbox[4],

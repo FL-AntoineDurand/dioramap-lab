@@ -43,6 +43,12 @@ int driver_cog_photos(step_context_t* ctx, const provider_t* p, const provider_i
                       const double bbox[4], int size_px, const char* layer, uint8_t** out,
                       size_t* out_len);
 
+// Photographs published as map tiles in PMTiles archives (pmtiles.h), one archive per
+// survey: `surveys`, the preferred one first. Only the tiles of the scene are read.
+int driver_pmtiles(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
+                   const double bbox[4], int size_px, const char* layer, uint8_t** out,
+                   size_t* out_len);
+
 // ArcGIS map service that shows photographs: `url` is its address.
 int driver_arcgis_map(step_context_t* ctx, const provider_t* p, const provider_image_t* src,
                       const double bbox[4], int size_px, const char* layer, uint8_t** out,

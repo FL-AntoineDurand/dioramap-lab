@@ -52,6 +52,13 @@ typedef int (*cog_read_t)(void* user, uint64_t at, size_t len, uint8_t* to);
 cog_result_t cog_decode_window(cog_read_t read, void* user, uint64_t size, const double bbox[4],
                                double cell_m, cog_window_t* out, char* err, size_t err_len);
 
+// Pieces of any other file on such a server. The first `len` bytes, or all of a
+// shorter file, and its size; not kept. Then `len` bytes at `at`, kept for the next
+// scenes. Both return 0, or -1.
+int cog_read_head(cog_client_t* client, const char* url, size_t len, fetch_response_t* resp);
+int cog_read_part(cog_client_t* client, const char* url, uint64_t size, uint64_t at, size_t len,
+                  uint8_t* to);
+
 // The bands in `pick` at (x, y), interpolated between the cells that have a
 // picture. False where there is none.
 bool cog_sample_u8(const cog_window_t* w, double x, double y, const int* pick, int n_pick,

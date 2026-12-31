@@ -28,6 +28,10 @@
 - **Small slopes get a plane of their own** (`v7-grow-refit-merge` v16): a flat patch of points counts as a roof when
   its points show its slope to within 2 degrees, no longer from a fixed size on. On new synthetic houses with bare places
   walls go from 93.9 to 94.2, other houses stay the same.
+- **Canada: cities of the west**: Vancouver with Burnaby (`ca-vancouver`), Chilliwack, Edmonton, Red Deer and Winnipeg. Laser
+  surveys of 2016 to 2024, photos of the cities of 7.5 to 10 cm. The photos have no infrared. Not in the location picker yet.
+- New shared driver: photos in PMTiles archives, of which only the tiles of the scene are read. The engine now needs `libwebp`.
+- A survey can go on where another one ends (`goes_on`): a scene on the line between them takes the points of both.
 - **Canada: New Brunswick** (`ca-nb`), the whole province: laser surveys of 2015 to 2025, photos, 1 m terrain model, building
   outlines and parcels of GeoNB; roofs too. The photos have no infrared. Not in the location picker yet.
 - New shared drivers: laser files listed by an ArcGIS service, and photos from an ArcGIS map service.

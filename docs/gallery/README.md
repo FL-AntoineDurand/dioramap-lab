@@ -2,7 +2,7 @@
 
 # Gallery
 
-63 places, each built from open data with `viewer-buildings` and drawn by the viewer as it comes, without
+68 places, each built from open data with `viewer-buildings` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings are [textured models](../plan/PLAN-BUILDING-MODELS.md) (`buildings: true` in the viewer, off by default). Trees,
 ground, and the buildings without a good model, such as the largest ones, are laser points coloured by the aerial
@@ -27,7 +27,7 @@ photo laid over a coarse terrain.
 <td width="50%" valign="top"><a href="new-zealand.md"><img src="img/nz-sky-tower.jpg" alt="New Zealand: Auckland, the Sky Tower"></a><br><sub><b><a href="new-zealand.md">New Zealand</a></b> (4 places)<br>Auckland, the Sky Tower</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="canada.md"><img src="img/ca-ottawa.jpg" alt="Canada: Ottawa, Parliament Hill"></a><br><sub><b><a href="canada.md">Canada</a></b>: Ontario, New Brunswick, Quebec (12 places)<br>Ottawa, Parliament Hill</sub></td>
+<td width="50%" valign="top"><a href="canada.md"><img src="img/ca-ottawa.jpg" alt="Canada: Ottawa, Parliament Hill"></a><br><sub><b><a href="canada.md">Canada</a></b>: Ontario, New Brunswick, Cities of the west, Quebec (17 places)<br>Ottawa, Parliament Hill</sub></td>
 </tr>
 </table>
 
@@ -51,6 +51,7 @@ photo laid over a coarse terrain.
 | [New Zealand](new-zealand.md) |  | surveys of the regional councils since 2010, the newest at the place | 2 to 50, mostly 7 to 25 | `nz-linz` |
 | [Canada](canada.md) | Ontario | national archive of regional surveys since 2016, the newest at the place | 7 to 50, mostly 13 to 25 | `ca-on-15, ca-on-16, ca-on-17, ca-on-18` |
 | [Canada](canada.md) | New Brunswick | GeoNB, the newest of the surveys of 2015 to 2025 | 10 to 55 | `ca-nb` |
+| [Canada](canada.md) | Cities of the west | CanElevation, surveys of 2016 to 2024 | 4 to 25 | `ca-vancouver, ca-chilliwack, ca-edmonton, ca-red-deer, ca-winnipeg` |
 | [Canada](canada.md) | Quebec | national archive of regional surveys since 2017, the newest at the place | 10 to 100, mostly 20 to 90 | `ca-qc-17, ca-qc-18, ca-qc-19, ca-qc-20, ca-qc-21` |
 
 Known limits of each: [provider notes](../plan/PLAN-PROVIDERS.md#12-after-the-netherlands-the-archive-germany-and-what-blocks-others). Licences: [DATA-LICENSE.md](../../DATA-LICENSE.md).
