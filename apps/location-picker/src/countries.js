@@ -6,7 +6,8 @@
 //
 // geocode(query, limit) → { url, parse(json) → [{ label, lon, lat }] }, or null
 // when the service cannot look up such a query. With `text: true`, parse gets the
-// answer as text.
+// answer as text. A result may have `locate`, { url, parse(json) → { lon, lat } },
+// instead of a place: it is asked when the result is chosen.
 
 const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
   '&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
@@ -36,6 +37,12 @@ const GEOSN = 'https://geodienste.sachsen.de';
 const saxonWms = (service, layers) => `${GEOSN}/${service}/guest?SERVICE=WMS&VERSION=1.3.0` +
   `&REQUEST=GetMap&LAYERS=${layers}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png` +
   '&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
+
+// Its ready-made tiles (WMTS) are opaque across the border: these are not.
+const spanishWms = (service, layer) => `https://www.ign.es/wms-inspire/${service}?SERVICE=WMS&VERSION=1.3.0` +
+  `&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png` +
+  '&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
+const CARTOCIUDAD = 'https://www.cartociudad.es/geocoder/api/geocoder';
 
 const BRANDENBURG = 'https://isk.geobasis-bb.de';
 
@@ -740,6 +747,47 @@ export const COUNTRIES = {
         label: htmlText(attrs.label).replace(' # ', ' '),
         lon: attrs.lon,
         lat: attrs.lat,
+      })),
+    }),
+  },
+
+  // Spain
+  es: {
+    center: [-3.7, 40.0],
+    zoom: 5,
+    extent: [-18.3, 27.5, 4.4, 43.9],
+    plan: {
+      type: 'raster',
+      tiles: [spanishWms('ign-base', 'IGNBaseTodo-nofondo')],
+      tileSize: 512,
+      minzoom: 4,
+      maxzoom: 19,
+      bounds: [-18.3, 27.5, 4.4, 43.9],
+      attribution: 'CC BY 4.0 <a href="https://www.scne.es">scne.es</a>',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [spanishWms('pnoa-ma', 'OI.OrthoimageCoverage')],
+      tileSize: 512,
+      minzoom: 4,
+      maxzoom: 19,
+      bounds: [-18.3, 27.5, 4.4, 43.9],
+      attribution: 'PNOA CC BY 4.0 <a href="https://www.scne.es">scne.es</a>',
+    },
+    geocode: (q, limit) => ({
+      url: `${CARTOCIUDAD}/candidates?no_process=municipio,provincia,comunidad%20autonoma` +
+           `&limit=${limit}&q=${encodeURIComponent(q)}`,
+      // Only addresses and named places come with coordinates.
+      parse: (json) => json.map((r) => ({
+        label: r.address.replace(/\s+/g, ' '),
+        lon: r.lng,
+        lat: r.lat,
+        ...(r.lat || r.lng ? {} : {
+          locate: {
+            url: `${CARTOCIUDAD}/find?type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.address)}`,
+            parse: ({ lng, lat }) => ({ lon: lng, lat }),
+          },
+        }),
       })),
     }),
   },

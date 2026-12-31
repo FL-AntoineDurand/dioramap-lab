@@ -2,7 +2,7 @@
 
 # Gallery
 
-68 places, each built from open data with `viewer-buildings` and drawn by the viewer as it comes, without
+73 places, each built from open data with `viewer-buildings` and drawn by the viewer as it comes, without
 retouching. Only the camera and the time of day were chosen, and the controls and parcel lines hidden.
 Buildings are [textured models](../plan/PLAN-BUILDING-MODELS.md) (`buildings: true` in the viewer, off by default). Trees,
 ground, and the buildings without a good model, such as the largest ones, are laser points coloured by the aerial
@@ -19,14 +19,15 @@ photo laid over a coarse terrain.
 <td width="50%" valign="top"><a href="germany.md"><img src="img/de-munich.jpg" alt="Germany: Munich, the Frauenkirche"></a><br><sub><b><a href="germany.md">Germany</a></b>: Bavaria, Rhineland-Palatinate, Berlin, Brandenburg, Saxony, Saarland (18 places)<br>Munich, the Frauenkirche</sub></td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="spain.md"><img src="img/es-trujillo.jpg" alt="Spain: Trujillo castle"></a><br><sub><b><a href="spain.md">Spain</a></b>: Mainland, Balearic Islands, Ceuta and Melilla, Navarra, Canary Islands (5 places)<br>Trujillo castle</sub></td>
 <td width="50%" valign="top"><a href="switzerland.md"><img src="img/ch-chillon.jpg" alt="Switzerland: Chillon castle, on Lake Geneva"></a><br><sub><b><a href="switzerland.md">Switzerland</a></b> (5 places)<br>Chillon castle, on Lake Geneva</sub></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="estonia.md"><img src="img/ee-tallinn.jpg" alt="Estonia: Tallinn, the town hall square"></a><br><sub><b><a href="estonia.md">Estonia</a></b> (4 places)<br>Tallinn, the town hall square</sub></td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="united-states.md"><img src="img/us-capitol.jpg" alt="United States: Washington, the Capitol"></a><br><sub><b><a href="united-states.md">United States</a></b> (4 places)<br>Washington, the Capitol</sub></td>
-<td width="50%" valign="top"><a href="new-zealand.md"><img src="img/nz-sky-tower.jpg" alt="New Zealand: Auckland, the Sky Tower"></a><br><sub><b><a href="new-zealand.md">New Zealand</a></b> (4 places)<br>Auckland, the Sky Tower</sub></td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="new-zealand.md"><img src="img/nz-sky-tower.jpg" alt="New Zealand: Auckland, the Sky Tower"></a><br><sub><b><a href="new-zealand.md">New Zealand</a></b> (4 places)<br>Auckland, the Sky Tower</sub></td>
 <td width="50%" valign="top"><a href="canada.md"><img src="img/ca-ottawa.jpg" alt="Canada: Ottawa, Parliament Hill"></a><br><sub><b><a href="canada.md">Canada</a></b>: Ontario, New Brunswick, Cities of the west, Quebec (17 places)<br>Ottawa, Parliament Hill</sub></td>
 </tr>
 </table>
@@ -45,6 +46,9 @@ photo laid over a coarse terrain.
 | [Germany](germany.md) | Brandenburg | airborne laser scanning of the state, about 40% of it published | 31 in Potsdam | `de-bb` |
 | [Germany](germany.md) | Saxony | airborne laser scanning, 2015 to 2023 | 4 to 24 | `de-sn` |
 | [Germany](germany.md) | Saarland | airborne laser scanning, 2025 | about 4 | `de-sl` |
+| [Spain](spain.md) | Mainland, Balearic Islands, Ceuta and Melilla | PNOA LiDAR, third survey (2023) in Aragon and the east of Extremadura, second (2015 to 2021) elsewhere | 8 to 10 in the third survey, 0.5 to 4 in the second | `es-pnoa-29, es-pnoa-30, es-pnoa-31` |
+| [Spain](spain.md) | Navarra | PNOA LiDAR, survey of Navarra (2017) | 10 to 70 | `es-navarra` |
+| [Spain](spain.md) | Canary Islands | PNOA LiDAR, third survey (2023) | about 5 | `es-canarias` |
 | [Switzerland](switzerland.md) | Switzerland and Liechtenstein | swissSURFACE3D | 15 to 20, and 25 to 40 where flown since 2024 | `ch-swisstopo` |
 | [Estonia](estonia.md) |  | airborne laser scanning, 2020 to 2023 | about 27 in towns, 3 elsewhere | `ee-maa` |
 | [United States](united-states.md) |  | USGS 3DEP, survey by survey | 1 or more, often much more in cities | `us` |

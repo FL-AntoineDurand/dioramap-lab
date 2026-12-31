@@ -15,7 +15,7 @@ import { init } from '@dioramap/location-picker';
 
 init({
   container: '#picker',
-  countries: ['fr', 'nl', 'be', 'de', 'ch', 'ee', 'us'],
+  countries: ['fr', 'nl', 'be', 'de', 'ch', 'ee', 'es', 'us'],
   onConfirm: ({ lat, lon, radius }) => console.log(lat, lon, radius),
 });
 ```
