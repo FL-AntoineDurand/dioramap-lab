@@ -27,7 +27,8 @@ was tuned on. With `--random`, add `--patchy` for bent rows whose roof lost most
 `--wings` for houses with two to four wings or round towers at several heights, `--bare` for
 houses with places along ridges, hips and valleys where the laser saw nothing, `--rows` for houses side by
 side, or `--clutter` for trees, hedges, cars and ledges at the walls, which must not become roofs. Any of them can be scanned with `--one-side`: walls then cast a shadow, which
-is bare like a place where a roof reflects nothing. `--trees` hangs trees over the edges of the roofs, and
+is bare like a place where a roof reflects nothing. `--trees` hangs trees over the edges of the roofs, `--windows`
+gives every wall windows and glass doors that the laser partly goes through, and
 `--pulses 1` scans with 3 points per m² instead of 21. When a
 change is an improvement, run once more with `--save-baseline` and commit `baseline.json`
 with it.

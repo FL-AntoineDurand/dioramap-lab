@@ -226,6 +226,7 @@ def main():
     ap.add_argument("--clutter", action="store_true", help="with --random: N plain houses and N with wings, with trees, hedges, low boxes and ledges at their walls")
     ap.add_argument("--one-side", action="store_true", help="scan every house from one side only, so that walls cast a shadow; without baseline")
     ap.add_argument("--trees", action="store_true", help="trees hang over the edges of every roof; without baseline")
+    ap.add_argument("--windows", action="store_true", help="every wall has windows, and the laser goes through some of the glass; without baseline")
     ap.add_argument("--pulses", type=float, metavar="N", help="laser pulses per m2 in each of the three strips, 7 when not given; without baseline")
     ap.add_argument("--seed", type=int, default=1, help="scan noise, and shapes with --random")
     ap.add_argument("--jobs", type=int, default=2)
@@ -238,7 +239,7 @@ def main():
         ap.error("--bin and --out are required")
     if (args.patchy or args.wings or args.rows or args.bare or args.clutter) and not args.random:
         ap.error("--patchy, --wings, --rows, --bare and --clutter go with --random")
-    other_scan = args.one_side or args.trees or args.pulses is not None
+    other_scan = args.one_side or args.trees or args.windows or args.pulses is not None
     if args.pulses is not None and args.pulses <= 0:
         ap.error("--pulses must be more than 0")
     if (args.random or other_scan) and args.save_baseline:
@@ -248,6 +249,7 @@ def main():
     houses = make(args.random, args.seed) if args.random else catalogue()
     for i, house in enumerate(houses.values()):
         house.one_side = args.one_side
+        house.windows = args.windows
         house.pulses = args.pulses or house.pulses
         if args.trees:
             with_trees(house, args.seed * 1000 + i)

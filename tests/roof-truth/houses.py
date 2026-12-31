@@ -87,6 +87,7 @@ class Face:
 
 class House:
     one_side = False        # scanned from one side only, so that walls cast a shadow
+    windows = False         # walls have windows, and the laser goes through some of the glass
     pulses = 7.0            # per m2 and flight strip
 
     def __init__(self, name, blocks, slope=(0.0, 0.0), weak=None, bare=None):

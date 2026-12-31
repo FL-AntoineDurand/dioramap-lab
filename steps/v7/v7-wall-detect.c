@@ -624,7 +624,7 @@ static const step_write_t v7_wall_detect_writes[] = {
 
 const step_def_t v7_wall_detect_def = {
     .name             = "v7-wall-detect",
-    .version          = 8,  // v8: a quarter of the eaves has to agree on an overhang guessed for the house; v7: planes typed OTHER carry no walls; v6: outlines from v7-roof-outlines; v5: a wall that two buildings share has no overhang; v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
+    .version          = 9,  // v9: a line of points under an eave is no wall when the view goes on beside it (hedges, cars); v8: a quarter of the eaves has to agree on an overhang guessed for the house; v7: planes typed OTHER carry no walls; v6: outlines from v7-roof-outlines; v5: a wall that two buildings share has no overhang; v4: only ground seen under an eave moves its wall in; v3: walls built from the roof outlines
     .reads            = v7_wall_detect_reads,
     .n_reads          = sizeof(v7_wall_detect_reads) / sizeof(v7_wall_detect_reads[0]),
     .writes           = v7_wall_detect_writes,

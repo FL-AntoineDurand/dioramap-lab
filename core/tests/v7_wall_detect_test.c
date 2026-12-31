@@ -218,6 +218,55 @@ static void test_shared_wall_has_no_overhang(void) {
     }
 }
 
+// A hedge just inside one eave, and the ground deeper under the same eave where
+// the hedge ends: the wall stands behind that ground, not in the hedge.
+static void test_hedge_is_no_wall(void) {
+    fprintf(stderr, "== test_hedge_is_no_wall\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    for (double y = 0.5; y < 2.0; y += 0.5)
+        for (double z = 1.2; z < 2.8; z += 0.5) add_point(7.8, y, z, -1);
+    for (double z = 3.4; z < 5.0; z += 0.25) add_point(7.3, 0.0, z, 90);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK(find_wall(&out, 1, 0, 7.3) >= 0);
+    CHECK(find_wall(&out, 1, 0, 7.8) < 0);
+    v7_wd_outputs_free(&out);
+}
+
+// Points in the rooms, seen through the windows, do not speak against a wall.
+static void test_windows_keep_the_wall(void) {
+    fprintf(stderr, "== test_windows_keep_the_wall\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    for (double y = 0.5; y < 4.0; y += 0.5)
+        for (double z = 1.2; z < 5.0; z += 0.5) {
+            add_point(7.4, y, z, -1);
+            add_point(7.0, y, z + 0.1, -1);
+            if (y < 2.0) add_point(6.8, 0.0, z + 0.1, 90);
+        }
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK(find_wall(&out, 1, 0, 7.4) >= 0);
+    v7_wd_outputs_free(&out);
+}
+
+// One stray point beside a wall that the laser hardly hit does not make it a hedge.
+static void test_stray_point_keeps_the_wall(void) {
+    fprintf(stderr, "== test_stray_point_keeps_the_wall\n");
+    reset();
+    add_roof(1, 0, 0, 8, 6, 5.0, 0.0);
+    add_ground(0, 0, 8, 6);
+    for (int i = 0; i < 6; i++) add_point(7.4, 1.0 + 0.4 * i, 1.2 + 0.3 * i, -1);
+    add_point(7.0, 1.5, 4.5, -1);
+    v7_wd_outputs_t out = run();
+    CHECK(out.n_wall_planes == 4);
+    CHECK(find_wall(&out, 1, 0, 7.4) >= 0);
+    v7_wd_outputs_free(&out);
+}
+
 // Nothing seen under the eaves: the default overhang applies.
 static void test_default_overhang(void) {
     fprintf(stderr, "== test_default_overhang\n");
@@ -355,6 +404,9 @@ int main(void) {
     test_box_without_overhang();
     test_overhang_from_points();
     test_shared_wall_has_no_overhang();
+    test_hedge_is_no_wall();
+    test_windows_keep_the_wall();
+    test_stray_point_keeps_the_wall();
     test_default_overhang();
     test_one_wrong_eave_moves_one_wall();
     test_next_roof_side_is_not_ground();

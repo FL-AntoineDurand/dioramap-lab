@@ -26,6 +26,8 @@
 #define WALL_MIN_HEIGHT  0.20
 #define SEEN_WINDOW_M    0.16   // thickness of a wall as seen by the LiDAR
 #define SEEN_MIN_POINTS  5
+#define BESIDE_M         0.50   // a point this far along the eave from any point of a line is beside the line
+#define BESIDE_MAX       0.33   // points seen behind a line but beside it, per point of the line, at most
 #define EAVES_AGREE      0.25   // part of the length of the eaves that has to show ground this far under them
 #define SEEN_CLEAR_M     0.40   // height margin to roof and floor for a point to be on a wall
 #define EDGE_END_M       1.00   // stretch near an edge end where the next wall's points show up
@@ -262,11 +264,37 @@ static int cmp_double(const void* a, const void* b) {
     return (x > y) - (x < y);
 }
 
+// A point under an eave: how far behind the eave, and where along it.
+typedef struct under { double inward, along; } under_t;
+
+static int cmp_under(const void* a, const void* b) {
+    const under_t *p = (const under_t*)a, *q = (const under_t*)b;
+    return p->inward != q->inward ? (p->inward > q->inward) - (p->inward < q->inward)
+                                  : (p->along > q->along) - (p->along < q->along);
+}
+
+// Points clearly deeper than the line that are seen beside it, not through it.
+static size_t seen_beside(const under_t* line, size_t n_line, const under_t* pts, size_t n) {
+    const double middle = 0.5 * (line[0].inward + line[n_line - 1].inward);
+    size_t beside = 0;
+    for (size_t i = n; i-- > 0 && pts[i].inward > middle + SEEN_WINDOW_M;) {
+        bool near = false;
+        for (size_t k = 0; k < n_line && !near; k++) near = fabs(line[k].along - pts[i].along) < BESIDE_M;
+        beside += !near;
+    }
+    return beside;
+}
+
 // Look for wall points and ground points behind the eave. `buf` has room for
-// 2 * n_points values, and settle_overhangs needs one per eave.
-static void measure_overhang(const scene_t* s, eave_t* e, double cap, double* buf) {
-    double* on_wall = buf;
-    double* on_floor = buf + s->n_points;
+// 2 * n_points values.
+//
+// A wall runs along the whole eave. A hedge or a car in front of it gives a
+// line of points too, but it ends, and beside it the view goes on to the ground
+// and the wall behind. Points straight behind the line say nothing: the LiDAR
+// sees into the rooms through the windows.
+static void measure_overhang(const scene_t* s, eave_t* e, double cap, under_t* buf) {
+    under_t* on_wall = buf;
+    under_t* on_floor = buf + s->n_points;
     size_t n_wall = 0, n_floor = 0;
     const double trim = e->len > 3.0 * EDGE_END_M ? EDGE_END_M : e->len / 3.0;
     for (size_t i = 0; i < s->n_points; i++) {
@@ -278,20 +306,27 @@ static void measure_overhang(const scene_t* s, eave_t* e, double cap, double* bu
         const double roof = height_at(e->roof->plane, x, z);
         if (y > roof - SEEN_CLEAR_M) continue;
         const v7_wd_input_plane_t* below = floor_at(s, e->roof, e->ground, x, z, roof);
-        if (y > floor_height(s, below, x, z) + SEEN_CLEAR_M) on_wall[n_wall++] = inward;
-        else if (inward > 0.0 && below == e->ground) on_floor[n_floor++] = inward;   // not the next side of a hip roof
+        const under_t p = {inward, t};
+        if (y > floor_height(s, below, x, z) + SEEN_CLEAR_M) on_wall[n_wall++] = p;
+        else if (inward > 0.0 && below == e->ground) on_floor[n_floor++] = p;   // not the next side of a hip roof
     }
-    qsort(on_floor, n_floor, sizeof(double), cmp_double);
-    e->at_least = n_floor > 3 ? on_floor[n_floor - 3] : 0.0;  // two strays are allowed
-    qsort(on_wall, n_wall, sizeof(double), cmp_double);
+    qsort(on_floor, n_floor, sizeof(*on_floor), cmp_under);
+    e->at_least = n_floor > 3 ? on_floor[n_floor - 3].inward : 0.0;  // two strays are allowed
+    qsort(on_wall, n_wall, sizeof(*on_wall), cmp_under);
+    size_t first = 0;
     for (size_t lo = 0, hi = 0; lo < n_wall; lo++) {
-        while (hi < n_wall && on_wall[hi] - on_wall[lo] <= SEEN_WINDOW_M) hi++;
-        if (hi - lo > e->n_seen) {
-            e->n_seen = hi - lo;
-            e->seen = 0.5 * (on_wall[lo] + on_wall[hi - 1]);
+        while (hi < n_wall && on_wall[hi].inward - on_wall[lo].inward <= SEEN_WINDOW_M) hi++;
+        if (hi - lo > e->n_seen) { e->n_seen = hi - lo; first = lo; }
+    }
+    if (e->n_seen >= SEEN_MIN_POINTS) {
+        const under_t* line = on_wall + first;
+        const size_t beside = seen_beside(line, e->n_seen, on_wall, n_wall) + seen_beside(line, e->n_seen, on_floor, n_floor);
+        if ((double)beside <= BESIDE_MAX * (double)e->n_seen) {
+            e->seen = 0.5 * (line[0].inward + line[e->n_seen - 1].inward);
+            return;
         }
     }
-    if (e->n_seen < SEEN_MIN_POINTS) e->n_seen = 0;
+    e->n_seen = 0;
 }
 
 static bool same_line(const eave_t* a, const eave_t* b) {
@@ -580,8 +615,9 @@ int v7_wd_compute(
     bool*   taken = (bool*)safe_calloc_array(n_planes, sizeof(bool));
     size_t n_ring_points = 0;
     for (size_t r = 0; r < n_rings; r++) n_ring_points += rings[r].n_points;
-    double* buf   = (double*)safe_malloc_array(2 * n_points + n_ring_points, sizeof(double));
-    if (!s.roofs || !taken || !buf) goto cleanup;
+    double* buf   = (double*)safe_malloc_array(n_points + n_ring_points, sizeof(double));
+    under_t* under = (under_t*)safe_malloc_array(2 * n_points, sizeof(under_t));
+    if (!s.roofs || !taken || !buf || !under) goto cleanup;
 
     for (size_t i = 0; i < n_points; i++) buf[i] = positions[3 * i + 1];
     qsort(buf, n_points, sizeof(double), cmp_double);
@@ -630,7 +666,7 @@ int v7_wd_compute(
             for (int k = 0; k < e->n_samples; k++) any |= e->open[k];
             if (!any) { free(e->open); memset(e, 0, sizeof(*e)); continue; }
             e->ground = nearest_ground(&s, e, owner_inout, planes, n_planes);
-            measure_overhang(&s, e, params->overhang_cap_m, buf);
+            measure_overhang(&s, e, params->overhang_cap_m, under);
             e->shared = is_shared(e, shared, n_shared);
             edge_eaves[edge] = e;
             n_eaves++;
@@ -659,6 +695,7 @@ cleanup:
     free(s.roofs);
     free(taken);
     free(buf);
+    free(under);
     if (rc != 0) v7_wd_outputs_free(out);
     return rc;
 }
