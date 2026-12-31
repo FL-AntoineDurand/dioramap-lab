@@ -109,6 +109,16 @@ int driver_wfs_geojson(step_context_t* ctx, const provider_t* p, const provider_
     return rc;
 }
 
+// Some services answer with an error where there is nothing.
+static bool says_nothing_here(const provider_vector_t* src, const fetch_response_t* resp) {
+    if (!src->nothing_here || resp->body_len > 4096)
+        return false;
+    char* text = strndup((const char*)resp->body, resp->body_len);
+    const bool found = text && strstr(text, src->nothing_here);
+    free(text);
+    return found;
+}
+
 int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                    const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
     char url[2048];
@@ -130,7 +140,9 @@ int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vect
         return step_fail(ctx, V3_ERR_UPSTREAM_HTTP, "%s query (WFS %s) failed", src->label,
                          src->layer);
     }
-    json_t* all = gml_to_features((const char*)resp.body, resp.body_len);
+    json_t* all = says_nothing_here(src, &resp)
+                      ? json_array()
+                      : gml_to_features((const char*)resp.body, resp.body_len);
     int rc;
     if (!all) {
         rc = upstream_fail_bad_body(ctx, src->label, url, resp.body, resp.body_len,

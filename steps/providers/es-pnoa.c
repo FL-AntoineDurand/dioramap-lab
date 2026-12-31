@@ -6,8 +6,7 @@
 //
 // The infrared photographs are only published as whole files, so the greenness of the
 // colour ones stands in for them, and the terrain comes from the laser points. The
-// cadastre's service did not answer from our test machine: buildings are the points
-// the survey marks as such, and there are no parcels.
+// cadastre has the outlines of buildings and parcels, but not of Navarra, which keeps its own.
 
 #include "drivers.h"
 
@@ -53,6 +52,7 @@ static const provider_tile_index_t k_canaries[] = {
 
 static const provider_credit_t k_credits[] = {
     {"PNOA © Instituto Geográfico Nacional, scne.es, CC BY 4.0", "https://pnoa.ign.es/"},
+    {"Dirección General del Catastro", "https://www.catastro.hacienda.gob.es/"},
     {"Open LiDAR Data (Flai)", "https://registry.opendata.aws/open-lidar-data/"},
 };
 
@@ -430,11 +430,11 @@ static const provider_class_map_t k_classes_navarra[] = {
 
 // Greenness measured at 15 places: at 0.02, 42% of the points the survey calls high
 // vegetation are green, most others being in the shade, and 5% of the points on roofs.
-#define ZONE(name, id_text, epsg_code, ring, west, east, surveys, classes, ...)                    \
+#define ZONE(name, id_text, epsg_code, ring, west, east, surveys, classes, cadastre, ...)          \
     const provider_t provider_es_##name = {                                                        \
         .id = "es-" id_text,                                                                       \
         .country = "Spain",                                                                        \
-        .rev = 1,                                                                                  \
+        .rev = 2,                                                                                  \
         .epsg = epsg_code, /* ETRS89 or REGCAN95 / UTM; heights in EVRS or of the island */        \
         .outline = ring,                                                                           \
         .n_outline = sizeof(ring) / sizeof(ring[0]),                                               \
@@ -457,6 +457,16 @@ static const provider_class_map_t k_classes_navarra[] = {
                     .label = "PNOA LiDAR ground",                                                  \
                     .ground = {2, 9},                                                              \
                     .fill_holes = true},                                                           \
+        .buildings = {.fetch = cadastre,                                                           \
+                      .label = "Spanish cadastre, buildings",                                      \
+                      .url = "https://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx",                     \
+                      .layer = "BU.BUILDING",                                                      \
+                      .nothing_here = "No records"},                                               \
+        .parcels = {.fetch = cadastre,                                                             \
+                    .label = "Spanish cadastre, parcels",                                          \
+                    .url = "https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx",                       \
+                    .layer = "CP.CADASTRALPARCEL",                                                 \
+                    .nothing_here = "No records"},                                                 \
         .class_map = classes,                                                                      \
         .n_class_map = sizeof(classes) / sizeof(classes[0]),                                       \
         .noise_class = 7,                                                                          \
@@ -465,9 +475,10 @@ static const provider_class_map_t k_classes_navarra[] = {
         .n_credits = sizeof(k_credits) / sizeof(k_credits[0]),                                     \
     }
 
-ZONE(navarra, "navarra", 25830, k_navarra, 0, 0, k_navarra_tiles, k_classes_navarra, 10, 11, 17, 27,
-     28);
-ZONE(pnoa_29, "pnoa-29", 25829, k_outline, -10, -6, k_zone_29, k_classes, 0);
-ZONE(pnoa_30, "pnoa-30", 25830, k_outline, -6, 0, k_zone_30, k_classes, 0);
-ZONE(pnoa_31, "pnoa-31", 25831, k_outline, 0, 5, k_zone_31, k_classes, 0);
-ZONE(canarias, "canarias", 4083, k_islands, 0, 0, k_canaries, k_classes_canaries, 0);
+ZONE(navarra, "navarra", 25830, k_navarra, 0, 0, k_navarra_tiles, k_classes_navarra, NULL, 10, 11,
+     17, 27, 28);
+ZONE(pnoa_29, "pnoa-29", 25829, k_outline, -10, -6, k_zone_29, k_classes, driver_wfs_gml, 0);
+ZONE(pnoa_30, "pnoa-30", 25830, k_outline, -6, 0, k_zone_30, k_classes, driver_wfs_gml, 0);
+ZONE(pnoa_31, "pnoa-31", 25831, k_outline, 0, 5, k_zone_31, k_classes, driver_wfs_gml, 0);
+ZONE(canarias, "canarias", 4083, k_islands, 0, 0, k_canaries, k_classes_canaries, driver_wfs_gml,
+     0);

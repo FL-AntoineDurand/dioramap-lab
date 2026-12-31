@@ -132,6 +132,8 @@ typedef struct provider_vector {
     const char* layer;   // WFS type name; NULL when the URL names the collection
     bool northing_first; // boxes are asked with the northing first (driver_wfs_geojson)
     int page_size;       // OGC API Features: items per request
+    // Words of the error a service answers with where it has nothing (driver_wfs_gml).
+    const char* nothing_here;
     const provider_drop_rule_t* drop; // ends with an empty rule; NULL = keep everything
     const provider_file_t* files;     // by district (driver_shapefiles)
     size_t n_files;
