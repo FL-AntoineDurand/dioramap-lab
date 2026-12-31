@@ -10,7 +10,7 @@
 |---|---|
 | Laser survey | PNOA LiDAR, third survey (2023) in Aragon and the east of Extremadura, second (2015 to 2021) elsewhere |
 | Points per m² | 8 to 10 in the third survey, 0.5 to 4 in the second |
-| Other layers | PNOA photos (15 to 25 cm, colour only), terrain from the laser points; no building outlines nor parcels |
+| Other layers | PNOA photos (15 to 25 cm, colour only), terrain from the laser points, buildings and parcels of the cadastre |
 
 The Basque Country is missing: the archive has no laser points of it.
 
@@ -44,7 +44,7 @@ The Basque Country is missing: the archive has no laser points of it.
 |---|---|
 | Laser survey | PNOA LiDAR, third survey (2023) |
 | Points per m² | about 5 |
-| Other layers | PNOA photos (colour only), terrain from the laser points; no building outlines nor parcels |
+| Other layers | PNOA photos (colour only), terrain from the laser points, buildings and parcels of the cadastre |
 
 <table>
 <tr>

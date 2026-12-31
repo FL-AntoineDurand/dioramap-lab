@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **First step on a GPU**: a build with `DIORAMAP_CUDA` computes point normals on the graphics card, 9 times faster than 4
+  threads on an RTX 3060 (0.1 s for 959,000 points). Other builds are unchanged. `normals-bench` compares both.
 - **Roof outlines follow the laser beams** (`v7-roof-outlines` v4): what was seen under a roof counts where its beam came
   down, so a roof scanned from one side no longer runs into the shadow of its walls. Trees over a roof no longer cut
   into it, and all points of a roof stay inside its outline. On 231 new synthetic houses of ten hard kinds walls go from 92.2 to
@@ -36,6 +38,9 @@
   surveys of 2016 to 2024, photos of the cities of 7.5 to 10 cm. The photos have no infrared. Not in the location picker yet.
 - New shared driver: photos in PMTiles archives, of which only the tiles of the scene are read. The engine now needs `libwebp`.
 - A survey can go on where another one ends (`goes_on`): a scene on the line between them takes the points of both.
+- **Poland** (`pl-gugik`): laser points of 2019 to 2023 for the west, the south and the towns, 18 to 100 per m², photos of 10 cm and finer,
+  buildings and parcels of the land register. Not in the location picker yet.
+- **Spain**: building outlines and parcels of the cadastre, except in Navarra.
 - **Spain** (`es-pnoa-29`, `es-pnoa-30`, `es-pnoa-31`, `es-navarra`, `es-canarias`), without the Basque Country: laser points of the national
   plan PNOA from the Open LiDAR Data archive, 8 to 10 per m² in Aragon and the east of Extremadura, about 5 in the Canary Islands,
   10 to 70 in Navarra, 0.5 to 4 elsewhere; photos of 15 to 25 cm. In the location picker as `'es'`.

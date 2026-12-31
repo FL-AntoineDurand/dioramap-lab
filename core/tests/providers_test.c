@@ -105,7 +105,12 @@ static void test_places(void) {
     expect_place(35.8894, -5.3165, "es-pnoa-30", "Ceuta");
     expect_place(35.2923, -2.9381, "es-pnoa-30", "Melilla");
     expect_place(28.4682, -16.2546, "es-canarias", "Santa Cruz de Tenerife");
+    check(provider_by_id("es-canarias")->buildings.epsg == 32628, "the cadastre's code there");
     expect_place(43.3390, -1.7890, "es-pnoa-30", "Irun");
+    expect_place(50.0617, 19.9373, "pl-gugik", "Kraków");
+    expect_place(54.3486, 18.6532, "pl-gugik", "Gdańsk");
+    expect_place(51.1520, 15.0050, "pl-gugik", "Zgorzelec, across the river from Görlitz");
+    expect_place(51.1528, 14.9870, "de-sn", "Görlitz");
     expect_place(42.8170, -1.6440, "es-navarra", "Pamplona");
     expect_place(42.4668, -2.4455, "es-pnoa-30", "Logroño, beside Navarra");
     expect_place(43.3560, -1.7740, "fr-ign", "Hendaye, across the river");
@@ -198,7 +203,7 @@ static void test_descriptors(void) {
 }
 
 static void test_enable(void) {
-    char err[128] = {0}, names[256];
+    char err[128] = {0}, names[512];
     check(provider_enable_only("fr-ign", err, sizeof(err)) == 0, "enable one");
     check(provider_is_enabled(&provider_fr_ign), "France on");
     check(!provider_is_enabled(&provider_nl_ahn), "Netherlands off");
@@ -214,7 +219,8 @@ static void test_enable(void) {
                  "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
                  "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                  "Belgium (Brussels), "
-                 "Belgium (Flanders), Switzerland, Canada, United States, New Zealand, Spain") == 0,
+                 "Belgium (Flanders), Switzerland, Canada, United States, New Zealand, Spain, "
+                 "Poland") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),

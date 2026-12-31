@@ -126,6 +126,7 @@ int driver_wms_mosaic(step_context_t* ctx, const provider_t* p, const provider_i
         box[3] = fmax(box[3], lat);
     }
 
+    const int e = src->northing_first ? 1 : 0; // first of the two numbers of a corner
     const size_t n = (size_t)size_px * (size_t)size_px;
     uint8_t* rgb = malloc(3 * n);
     uint8_t* missing = malloc(n);
@@ -146,8 +147,8 @@ int driver_wms_mosaic(step_context_t* ctx, const provider_t* p, const provider_i
                                "%s?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=%s&STYLES="
                                "&CRS=EPSG:%d&BBOX=%.3f,%.3f,%.3f,%.3f&WIDTH=%d&HEIGHT=%d"
                                "&FORMAT=image/jpeg&TRANSPARENT=false&BGCOLOR=" NOTHING,
-                               src->url, s->layer, p->epsg, bbox[0], bbox[1], bbox[2], bbox[3],
-                               size_px, size_px);
+                               src->url, s->layer, p->epsg, bbox[e], bbox[1 - e], bbox[2 + e],
+                               bbox[3 - e], size_px, size_px);
         if (m < 0 || (size_t)m >= sizeof(url)) {
             rc = step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
                            sizeof(url));
