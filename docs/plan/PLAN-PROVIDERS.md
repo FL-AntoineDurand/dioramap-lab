@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30), and Spain (2026-12-31) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30), Spain and Poland (2026-12-31) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland and Spain. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province: Ontario, Quebec, New Brunswick, then the cities of the west that publish their photos.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, Spain and Poland. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province: Ontario, Quebec, New Brunswick, then the cities of the west that publish their photos.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -246,7 +246,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P20 | `ca-nb` (New Brunswick), laser files listed by an ArcGIS service, terrain from partial reads of GeoTIFF files | done: eight places inspected, roofs at seven addresses. Picker entry missing |
 | P21 | `ca-vancouver`, `ca-chilliwack`, `ca-edmonton`, `ca-red-deer`, `ca-winnipeg`, photos from PMTiles archives | done: 19 places inspected, building models at three. Picker entry missing |
 | P22 | `es-pnoa-29`, `es-pnoa-30`, `es-pnoa-31`, `es-canarias` | done, with `es-navarra`: 47 places run, the pictures of 28 inspected; building models at the gallery places |
-| P23 | Next countries, from the archive where possible (§12) | open |
+| P23 | `pl-gugik`, and the cadastre of Spain | done: 10 places in Poland, 7 in Spain |
+| P24 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -335,7 +336,7 @@ index files:
 | Saarland 2025 | all | about 4 pts/m² | a terrain service, not needed: done |
 | Switzerland 2022–2023 | 39,514 of 41,285 km², Basel missing | about 14 pts/m² | read from swisstopo instead, which is newer and complete: done |
 | Slovenia | all | 22–49 pts/m² | its map services did not answer from our test machine |
-| Poland | about 60% of the area, all 18 cities checked | not measured | its map services reset connections from our test machine, but answer from an ordinary one; no key needed |
+| Poland 2019–2023 | about half of the area: the west, the south and the towns | 18 to 100 pts/m² | done, see below |
 | Denmark | all | not measured | photos need a token |
 | Wallonia | about half, Liège and Namur missing | not measured | the other half |
 | Luxembourg 2019 | all | not measured | its map services cut the connection from our test machine |
@@ -671,18 +672,40 @@ their own, and so has Navarra. Buildings are the points the survey marks as such
 **Checked in Spain** (2026-12-31): 47 places, in every region but the Basque Country, on the islands, in Ceuta and Melilla, on both sides of the French border and
 at the edges of the zones. A first scene takes 4 to 23 s, in Navarra up to 40 s.
 
+The cadastre (`ovc.catastro.meh.es`, INSPIRE) gives the outlines of buildings and parcels as GML. Where it has nothing it answers with an error
+and code 200, which `nothing_here` names. It refuses the address of some cloud machines.
+
 **Known limits in Spain**
 
 - No points in the Basque Country, in Llívia and in Andorra.
 - Most of the country has 1 to 2 points per m²: walls and small things are thin there, and photos can be years newer than the points.
 - A scene on the line of a zone shows the points of its own zone only.
-- No parcels and no building outlines. The cadastre publishes both, but refused the address of our test machine.
+- No parcels and no building outlines in Navarra, which has a cadastre of its own.
 - Few trees are recognised where the photo shows them in the shade.
 - Building models: few buildings of Navarra get one, the points of its scanner scatter more. In the gallery scene of Roncesvalles
   none did, and the search took 4 minutes.
 
+### Poland
+
+`pl-gugik.c` reads the laser surveys of GUGiK from the archive, one index per year from 2019 on (the files of 2018 are in another projection), and photos,
+buildings and parcels from the services of geoportal.gov.pl. Terrain comes from the ground points.
+
+- The services define EPSG:2180 with the northing first (`northing_first`), also for the boxes of the WFS. Asked the other way round, the photo
+  service answers with a white picture and code 200.
+- Overlapping flight lines have class 12, up to 60% of the points, and are not sorted into ground, trees and roofs. They count as class 1.
+- `HighResolution` has the photos of 10 cm and finer. It covers most of the country. Where it has nothing the scene stops with `NO_DATA`. `StandardResolution`
+  covers everything, but its terms forbid programs that collect pictures, so it is not used.
+- Infrared photos exist as files only, and not everywhere: the greenness of the colour photos stands in.
+
+**Known limits in Poland**
+
+- The archive has about half of the country: not most of the north-east, the centre and the east, except the towns.
+- Some places have no photo of 10 cm (seen in Łeba).
+- Towns right at the German border can be served by the German survey, whose outline goes a little over the border (seen in Słubice).
+- The servers refuse the address of some cloud machines.
+
 **Set aside on 2026-12-30.** The servers of North Rhine-Westphalia and the photo server of Catalonia
-reset connections from our test machine, and the Spanish cadastre refuses its address. The server of
+reset connections from our test machine, though ordinary ones reach them. The server of
 Wallonia does not send its intermediate certificate, so a client that checks certificates cannot
 connect. Slovakia is in the archive for twelve areas only. The open survey of Finland has 0.5 points
 per m², too few for a scene.
