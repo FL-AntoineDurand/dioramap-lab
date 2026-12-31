@@ -16,8 +16,8 @@
   houses with such things beside them false roofs go from 106 to 8, and roofs from 98.1 to 99.4. Other houses stay the
   same. New: `bench.py --clutter`, and the plane type `other` in the roof graph.
 - **A hedge is no wall** (`v7-wall-detect` v9): a hedge or a car under the eaves could be taken for the wall behind it. A
-  line of points now counts as a wall only if the view does not go on beside it. On 96 new synthetic houses with such
-  things beside them walls go from 93.9 to 96.1. Other houses stay the same. New: `bench.py --windows`, walls with windows
+  line of points now counts as a wall only if the view does not go on beside it. On 144 new synthetic houses with such
+  things beside them walls go from 96.4 to 96.9. Other houses stay the same. New: `bench.py --windows`, walls with windows
   that the laser goes through.
 - **Fewer short sides on roofs** (`v7-close-shape` v12): a corner has to be worth more to stay. On 68 real buildings sides
   under 1 m go from 616 to 521. Synthetic houses keep their scores.

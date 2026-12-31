@@ -27,7 +27,7 @@
 #define SEEN_WINDOW_M    0.16   // thickness of a wall as seen by the LiDAR
 #define SEEN_MIN_POINTS  5
 #define BESIDE_M         0.50   // a point this far along the eave from any point of a line is beside the line
-#define BESIDE_MAX       0.10   // points seen behind a line but beside it, per point of the line, at most
+#define BESIDE_MAX       0.33   // points seen behind a line but beside it, per point of the line, at most
 #define EAVES_AGREE      0.25   // part of the length of the eaves that has to show ground this far under them
 #define SEEN_CLEAR_M     0.40   // height margin to roof and floor for a point to be on a wall
 #define EDGE_END_M       1.00   // stretch near an edge end where the next wall's points show up
