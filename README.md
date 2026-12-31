@@ -57,7 +57,7 @@ The buildings are [textured models](#building-models-in-the-viewer), an option o
 | [France](docs/gallery/france.md) | wherever LiDAR HD is published | IGN LiDAR HD |
 | [The Netherlands](docs/gallery/netherlands.md) | all | AHN |
 | [Belgium](docs/gallery/belgium.md) | Flanders and Brussels | DHMV II |
-| [Germany](docs/gallery/germany.md) | Bavaria, Berlin, Rhineland-Palatinate, Saarland, Saxony, and the published part of Brandenburg | one survey per state |
+| [Germany](docs/gallery/germany.md) | Bavaria, Berlin, North Rhine-Westphalia, Rhineland-Palatinate, Saarland, Saxony, and the published part of Brandenburg | one survey per state |
 | [Spain](docs/gallery/spain.md) | all but the Basque Country | PNOA LiDAR |
 | Poland | the west, the south and the towns, about half of the country | GUGiK |
 | [Switzerland](docs/gallery/switzerland.md) | all, with Liechtenstein | swissSURFACE3D |

@@ -111,6 +111,10 @@ export function germanPlaces(geonames, inState) {
     .map(({ label, lon, lat }) => ({ label, lon, lat }));
 }
 
+const nrwWms = (service, layer) => `https://www.wms.nrw.de/geobasis/${service}?SERVICE=WMS` +
+  `&VERSION=1.3.0&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512` +
+  '&FORMAT=image/png&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
+
 const xmlText = (s) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const palatinateWms = (layer) => `https://geo4.service24.rlp.de/wms/${layer}.fcgi?SERVICE=WMS` +
@@ -742,6 +746,34 @@ export const COUNTRIES = {
       .test(p.postcode)),
   },
 
+  // North Rhine-Westphalia
+  'de-nw': {
+    center: [7.55, 51.45],
+    zoom: 7,
+    extent: [5.86, 50.31, 9.47, 52.54],
+    plan: {
+      type: 'raster',
+      tiles: [nrwWms('wms_nw_dtk', 'nw_dtk_col')],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 16, // closer views of the service are the land register, with gaps
+      bounds: [5.86, 50.31, 9.47, 52.54],
+      attribution: '&copy; Geobasis NRW, GeoBasis-DE / BKG (dl-de/by-2-0)',
+    },
+    ortho: {
+      type: 'raster',
+      tiles: [nrwWms('wms_nw_dop', 'nw_dop_rgb')],
+      tileSize: 512,
+      minzoom: 5,
+      maxzoom: 20,
+      bounds: [5.86, 50.31, 9.47, 52.54],
+      attribution: '&copy; Geobasis NRW',
+    },
+    geocode: (q, limit) => germanSearch(q, limit, (p) => new RegExp('^(3[23]|344|376(7|88|9)|4[0-7]|' +
+      '48(1|2|3|4(29|3|77|85|93|96)|5[69]|6|7)|49(4[79]|5)|5[0-23789]|51|53)').test(p.postcode) &&
+      !/^(51598|53(4|5[0-7])|57[56])/.test(p.postcode)),
+  },
+
   // Switzerland and Liechtenstein
   ch: {
     center: [8.23, 46.8],
@@ -835,7 +867,7 @@ export const COUNTRIES = {
 };
 
 /** Names that stand for several entries above. */
-const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl', 'de-by', 'de-rp'] };
+const REGIONS = { be: ['be-vlg', 'be-bru'], de: ['de-be', 'de-bb', 'de-sn', 'de-sl', 'de-by', 'de-rp', 'de-nw'] };
 
 /** Validate a `countries` option; returns the list of known ids. */
 export function resolveCountries(ids) {

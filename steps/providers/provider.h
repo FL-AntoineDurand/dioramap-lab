@@ -294,6 +294,7 @@ extern const provider_t provider_de_sn;
 extern const provider_t provider_de_sl;
 extern const provider_t provider_de_by;
 extern const provider_t provider_de_rp;
+extern const provider_t provider_de_nw;
 extern const provider_t provider_ch_swisstopo;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;

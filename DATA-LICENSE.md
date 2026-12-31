@@ -82,6 +82,13 @@ The credit is "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de".
 
 The credit is "GeoBasis-DE / LVermGeoRP (dl-de/by-2-0)".
 
+**North Rhine-Westphalia** (`www.opengeodata.nrw.de`, `www.wms.nrw.de`, `www.wfs.nrw.de`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| **3D-Messdaten** (point cloud), **DOP** (orthophotos, RGB and infrared), **ALKIS** (buildings, parcels) | Geobasis NRW | [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0), no conditions |
+| Map of the location picker | Geobasis NRW, overviews by BKG | dl-de/zero-2-0, overviews dl-de/by-2-0 |
+
 **Spain** (`www.ign.es`; laser points: COPC copies in the Open LiDAR Data archive, `open-lidar-data.s3.amazonaws.com`; address
 search of the picker: `www.cartociudad.es`):
 
