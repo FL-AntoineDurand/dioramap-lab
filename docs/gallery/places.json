@@ -147,6 +147,45 @@
     ]
   },
   {
+    "id": "spain",
+    "name": "Spain",
+    "regions": [
+      {
+        "name": "Mainland, Balearic Islands, Ceuta and Melilla",
+        "provider": "es-pnoa-29, es-pnoa-30, es-pnoa-31",
+        "survey": "PNOA LiDAR, third survey (2023) in Aragon and the east of Extremadura, second (2015 to 2021) elsewhere",
+        "density": "8 to 10 in the third survey, 0.5 to 4 in the second",
+        "layers": "PNOA photos (15 to 25 cm, colour only), terrain from the laser points; no building outlines nor parcels",
+        "note": "The Basque Country is missing: the archive has no laser points of it.",
+        "places": [
+          { "id": "es-trujillo", "title": "Trujillo castle", "lat": 39.4615, "lon": -5.8836, "radius": 130, "camera": { "from": 200, "hour": 10 } },
+          { "id": "es-loarre", "title": "Loarre castle, below the Pyrenees", "lat": 42.3257, "lon": -0.6122, "radius": 110, "camera": { "from": 170, "hour": 11 } },
+          { "id": "es-albarracin", "title": "Albarracín, the old town", "lat": 40.4077, "lon": -1.4443, "radius": 130, "camera": { "from": 200, "hour": 11 } }
+        ]
+      },
+      {
+        "name": "Navarra",
+        "provider": "es-navarra",
+        "survey": "PNOA LiDAR, survey of Navarra (2017)",
+        "density": "10 to 70",
+        "layers": "PNOA photos (colour only), terrain from the laser points; no building outlines nor parcels",
+        "places": [
+          { "id": "es-roncesvalles", "title": "Roncesvalles, on the way to Santiago", "lat": 43.0095, "lon": -1.3195, "radius": 120, "camera": { "from": 170, "hour": 11 } }
+        ]
+      },
+      {
+        "name": "Canary Islands",
+        "provider": "es-canarias",
+        "survey": "PNOA LiDAR, third survey (2023)",
+        "density": "about 5",
+        "layers": "PNOA photos (colour only), terrain from the laser points; no building outlines nor parcels",
+        "places": [
+          { "id": "es-las-palmas", "title": "Las Palmas, the cathedral", "lat": 28.1007, "lon": -15.4145, "radius": 120, "camera": { "from": 280, "hour": 14 } }
+        ]
+      }
+    ]
+  },
+  {
     "id": "switzerland",
     "name": "Switzerland",
     "regions": [

@@ -97,7 +97,24 @@ static void test_places(void) {
     expect_place(50.7570, 5.7800, "be-vlg", "Voeren, apart from the rest of Flanders");
     expect_place(51.4420, 4.9290, "nl-ahn", "Baarle-Nassau");
     expect_place(53.5511, 9.9937, NULL, "Hamburg");
-    expect_place(40.4168, -3.7038, NULL, "Madrid");
+    expect_place(40.4168, -3.7038, "es-pnoa-30", "Madrid");
+    expect_place(41.6561, -0.8773, "es-pnoa-30", "Zaragoza");
+    expect_place(41.3874, 2.1686, "es-pnoa-31", "Barcelona");
+    expect_place(39.5696, 2.6502, "es-pnoa-31", "Palma, across the sea");
+    expect_place(42.8782, -8.5448, "es-pnoa-29", "Santiago de Compostela");
+    expect_place(35.8894, -5.3165, "es-pnoa-30", "Ceuta");
+    expect_place(35.2923, -2.9381, "es-pnoa-30", "Melilla");
+    expect_place(28.4682, -16.2546, "es-canarias", "Santa Cruz de Tenerife");
+    expect_place(43.3390, -1.7890, "es-pnoa-30", "Irun");
+    expect_place(42.8170, -1.6440, "es-navarra", "Pamplona");
+    expect_place(42.4668, -2.4455, "es-pnoa-30", "Logroño, beside Navarra");
+    expect_place(43.3560, -1.7740, "fr-ign", "Hendaye, across the river");
+    expect_place(42.4317, 1.9283, "es-pnoa-31", "Puigcerdà");
+    expect_place(42.4330, 1.9440, "fr-ign", "Bourg-Madame, across the border");
+    expect_place(42.4640, 1.9800, "fr-ign", "Llívia, inside France");
+    expect_place(42.4640, 2.8630, "fr-ign", "Le Perthus, up to the border");
+    expect_place(42.8950, -0.0960, "fr-ign", "Cauterets, in the Pyrenees");
+    expect_place(38.7223, -9.1393, NULL, "Lisbon");
     expect_place(40.7484, -73.9857, "us-3dep-18", "New York");
     expect_place(25.7780, -80.1330, "us-3dep-17", "Miami Beach");
     expect_place(41.8790, -87.6360, "us-3dep-16", "Chicago");
@@ -192,11 +209,12 @@ static void test_enable(void) {
     check(strstr(err, "atlantis") != NULL, err);
     check(provider_enable_only(NULL, err, sizeof(err)) == 0, "all");
     provider_enabled_countries(names, sizeof(names));
-    check(strcmp(names, "France, Netherlands, Germany (Berlin), "
-                        "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
-                        "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
-                        "Belgium (Brussels), "
-                        "Belgium (Flanders), Switzerland, Canada, United States, New Zealand") == 0,
+    check(strcmp(names,
+                 "France, Netherlands, Germany (Berlin), "
+                 "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
+                 "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
+                 "Belgium (Brussels), "
+                 "Belgium (Flanders), Switzerland, Canada, United States, New Zealand, Spain") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
@@ -229,10 +247,15 @@ static void test_classes(void) {
     provider_map_classes(&provider_fr_ign, c, 5);
     check(c[3] == 26, "French classes are left alone");
     provider_map_classes(&provider_nl_ahn, c, 5);
-    check(provider_drop_class(&provider_fr_ign) == LAZ_DROP_NONE &&
-              provider_drop_class(&provider_nl_ahn) == LAZ_DROP_NONE,
+    check(provider_drop_classes(&provider_fr_ign) == LAZ_DROP_NONE &&
+              provider_drop_classes(&provider_nl_ahn) == LAZ_DROP_NONE,
           "France and the Netherlands keep every point");
-    check(provider_drop_class(&provider_de_be) == 7, "Berlin marks noise");
+    check(provider_drop_classes(&provider_de_be) == LAZ_DROP_NOISE, "Berlin marks noise");
+    check(provider_drop_classes(&provider_de_sl) == LAZ_DROP(30), "another code for noise");
+    check(provider_drop_classes(&provider_es_navarra) ==
+              (LAZ_DROP_NOISE | LAZ_DROP(10) | LAZ_DROP(11) | LAZ_DROP(17) | LAZ_DROP(27) |
+               LAZ_DROP(28)),
+          "Navarra has several");
     check(c[0] == 1 && c[1] == 2 && c[2] == 6 && c[3] == 17 && c[4] == 9, "AHN 26 is a bridge");
     uint8_t b[] = {1, 2, 5, 9};
     provider_map_classes(&provider_de_be, b, 4);
@@ -1083,6 +1106,19 @@ static void test_tile_names(void) {
     check(strstr(items[0], "\"https://b.example/pc/A/3675031.copc.laz\"") && strstr(items[0], "e1"),
           "address and version of a tile");
     check(strcmp(last, "pc/B/3675031.copc.laz") == 0, "where to go on");
+    for (size_t i = 0; i < n; i++)
+        free(items[i]);
+    free(items);
+    // The same names, when they tell the north-west corner: one row of tiles farther south.
+    provider_tile_index_t at_north = ix;
+    at_north.name_at_north = true;
+    const double south[4] = {box[0], box[1] - 1000, box[2], box[3] - 1000};
+    check(s3_page_select("<ListBucketResult><IsTruncated>false</IsTruncated>" S3_FILE(
+                             "pc/A/3675031.copc.laz") S3_FILE("pc/A/3675032.copc.laz")
+                             S3_FILE("pc/A/3675033.copc.laz") "</ListBucketResult>",
+                         &at_north, 1000, south, &items, &n, last, sizeof(last)) == 0 &&
+              n == 2,
+          "names of north-west corners");
     for (size_t i = 0; i < n; i++)
         free(items[i]);
     free(items);

@@ -559,12 +559,6 @@ static int read_archive_index(step_context_t* ctx, const provider_tiles_t* src,
     return 0;
 }
 
-int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
-                              const provider_location_t* loc, char*** out_items, size_t* out_n) {
-    (void)p;
-    return find_in_generations(ctx, src, loc, read_archive_index, out_items, out_n);
-}
-
 // ---------------------------------------------------------------------------
 // OpenTopography: the table of a shapefile holds all there is to know
 // ---------------------------------------------------------------------------
@@ -988,6 +982,8 @@ static int add_listed_tiles(const char* xml, const provider_tile_index_t* ix, si
             strncmp(key, folder, folder_len) != 0 ||
             !tile_name_corner(ix->name, key + folder_len, near, &b[0], &b[1]))
             continue;
+        if (ix->name_at_north)
+            b[1] -= tile[1];
         b[2] = b[0] + tile[0];
         b[3] = b[1] + tile[1];
         if (pick_touches(pk, b) && pick_add(pk, b, url, tag, 0) != 0)
@@ -1114,4 +1110,19 @@ int driver_s3_tiles(step_context_t* ctx, const provider_t* p, const provider_til
                     const provider_location_t* loc, char*** out_items, size_t* out_n) {
     (void)p;
     return find_in_generations(ctx, src, loc, read_s3_names, out_items, out_n);
+}
+
+// A survey of the archive has an index, or names that tell the places of its files.
+static int read_archive_survey(step_context_t* ctx, const provider_tiles_t* src,
+                               const provider_tile_index_t* ix, const store_handle_t* file,
+                               const provider_location_t* loc, char*** items, size_t* n,
+                               double* coverage) {
+    return (ix->name ? read_s3_names : read_archive_index)(ctx, src, ix, file, loc, items, n,
+                                                           coverage);
+}
+
+int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
+                              const provider_location_t* loc, char*** out_items, size_t* out_n) {
+    (void)p;
+    return find_in_generations(ctx, src, loc, read_archive_survey, out_items, out_n);
 }

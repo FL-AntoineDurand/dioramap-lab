@@ -148,7 +148,8 @@ bool vector_is_dropped(const provider_vector_t* src, json_t* feature);
 
 // COPC copies in the Open LiDAR Data archive (https://github.com/flai-ai/
 // open-lidar-data), which holds surveys of many countries in one layout. Same
-// choice between generations as above. `file_property` is "fname".
+// choice between generations as above. `file_property` is "fname". A survey
+// without an index is listed by the names of its files (`name`).
 int driver_archive_tile_index(step_context_t* ctx, const provider_t* p, const provider_tiles_t* src,
                               const provider_location_t* loc, char*** items, size_t* n);
 

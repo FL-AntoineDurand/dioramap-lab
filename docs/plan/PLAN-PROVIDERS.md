@@ -1,11 +1,11 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30), and Spain (2026-12-31) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
 countries. IGN (France) is the first *provider* and keeps its exact behaviour. The
-Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate and Switzerland. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province: Ontario, Quebec, New Brunswick, then the cities of the west that publish their photos.
+Netherlands (AHN) is the second, then come regions: Berlin, Flanders, Saxony, Saarland, Estonia, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland and Spain. The United States are the first country outside Europe, New Zealand the first south of the equator. Canada comes province by province: Ontario, Quebec, New Brunswick, then the cities of the west that publish their photos.
 
 **Scope:** data acquisition only. The viewer pipeline and the `v7` roof chain share the
 acquisition steps, so a country added here is available to both.
@@ -203,7 +203,7 @@ requests (§10).
 | **Denmark** | National, LAZ, 8 pts/m², open with registration [13] | Not verified | Not verified | Not verified | Needs LAZ reader and key |
 | **Luxembourg** | National, zipped LAS, 15 pts/m² [13] | Not verified | Not verified | Not verified | Small, dense, needs LAS reader |
 
-Spain (about 0.5–5 pts/m²), Sweden (0.5–2), England (1–16) and Latvia (4) [13] are open
+Spain (0.5 to 10 pts/m²) is done, see §12. Sweden (0.5–2), England (1–16) and Latvia (4) [13] are open
 or partly open but thinner than LiDAR HD. Test the scene quality on one place
 before planning any of them.
 
@@ -245,7 +245,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P19 | `ca-qc-17` to `ca-qc-21` (Quebec), tiles named in a local grid, photos from a WMS with a layer for each survey | done: ten places inspected, four viewed. Montréal and picker entry missing |
 | P20 | `ca-nb` (New Brunswick), laser files listed by an ArcGIS service, terrain from partial reads of GeoTIFF files | done: eight places inspected, roofs at seven addresses. Picker entry missing |
 | P21 | `ca-vancouver`, `ca-chilliwack`, `ca-edmonton`, `ca-red-deer`, `ca-winnipeg`, photos from PMTiles archives | done: 19 places inspected, building models at three. Picker entry missing |
-| P22 | Next countries, from the archive where possible (§12) | open |
+| P22 | `es-pnoa-29`, `es-pnoa-30`, `es-pnoa-31`, `es-canarias` | done, with `es-navarra`: 47 places run, the pictures of 28 inspected; building models at the gallery places |
+| P23 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -338,7 +339,7 @@ index files:
 | Denmark | all | not measured | photos need a token |
 | Wallonia | about half, Liège and Namur missing | not measured | the other half |
 | Luxembourg 2019 | all | not measured | its map services cut the connection from our test machine |
-| Spain | not measured | 5 pts/m² | no online infrared photos found |
+| Spain 2015–2021 and 2022–2025 | all but the Basque Country; 2022 on: Aragon, the east of Extremadura, the Canary Islands | 0.5 to 4 pts/m², Navarra 10 to 70, 2022 on 5 to 10 | infrared photos, buildings: done without |
 
 The archive is a third party. If it lags behind the source, an official COPC index can be
 listed first in the same descriptor.
@@ -646,6 +647,39 @@ Iowa and a field in Ohio. A first scene takes 18 to 35 s; one of 200 m in San Fr
 - The list of surveys and the photo service are run by third parties, Hobu and Microsoft.
 - Heights are trusted to be metres. They were in the 14 cities checked.
 - The address search of the picker is a list of buildings, without any address in California.
+
+### Spain
+
+`es-pnoa.c` reads the laser surveys of the national plan PNOA from the archive and its photos from the WMS of IGN Spain. The
+survey is cut into UTM zones at 6° west and at the meridian of Greenwich, and so are the descriptors; the Canary Islands have
+their own, and so has Navarra. Buildings are the points the survey marks as such, the terrain comes from the ground points.
+
+- The archive has no index of the third survey on the mainland. Its files are named after their north-west corner (`name_at_north`),
+  so `driver_archive_tile_index` lists the names when an index entry has a pattern of names.
+- East of about 0.2° west, the files of Aragon are in the coordinates of zone 31, though their names are in zone 30. They are left
+  out: the older survey serves this strip.
+- No infrared photo service: the greenness of the colour photos stands in. At 15 places a threshold of 0.02 finds 42% of the points of
+  high vegetation, most others being in the shade, and 5% of the points on roofs.
+- In some regions half of the points have class 0, never classified. They count as class 1. In the Canary Islands, vegetation holds
+  many roofs, as in Alberta, so it becomes class 1 too.
+- Navarra flew its own survey in 2017, with a single-photon scanner and its own classes. Up to a third of its points are false echoes, some
+  70 m up in the air: classes 10, 11, 17, 18, 27 and 28 are left out (`more_noise`). Elsewhere class 17 is a bridge, hence
+  a descriptor of its own, `es-navarra`, whose outline is the area of these tiles.
+- The outline is the area of the tiles, and the French border is the one of IGN France, kept 300 m on the Spanish side: all places in France keep
+  their provider.
+
+**Checked in Spain** (2026-12-31): 47 places, in every region but the Basque Country, on the islands, in Ceuta and Melilla, on both sides of the French border and
+at the edges of the zones. A first scene takes 4 to 23 s, in Navarra up to 40 s.
+
+**Known limits in Spain**
+
+- No points in the Basque Country, in Llívia and in Andorra.
+- Most of the country has 1 to 2 points per m²: walls and small things are thin there, and photos can be years newer than the points.
+- A scene on the line of a zone shows the points of its own zone only.
+- No parcels and no building outlines. The cadastre publishes both, but refused the address of our test machine.
+- Few trees are recognised where the photo shows them in the shade.
+- Building models: few buildings of Navarra get one, the points of its scanner scatter more. In the gallery scene of Roncesvalles
+  none did, and the search took 4 minutes.
 
 **Set aside on 2026-12-30.** The servers of North Rhine-Westphalia and the photo server of Catalonia
 reset connections from our test machine, and the Spanish cadastre refuses its address. The server of

@@ -142,16 +142,17 @@ typedef struct provider_tile_index {
     const char* url;     // GeoJSON or shapefile, tile outlines in the scene CRS
     double bounds[4];    // of all its tiles, scene CRS; all 0 when not known
     // For a survey without an index, whose files are named after their place
-    // (driver_s3_tiles): how the names start, after the folder `url`. {x4} stands
-    // for the first four of the six digits of the tile's west side in metres, {y5}
-    // for the first five of the seven of its south side, # for any digit. {X2} and
-    // {Y2}: only the last two digits of the kilometres; the survey is under 100 km wide.
-    // Or the field with the address of a file (driver_arcgis_tile_index).
+    // (driver_s3_tiles, driver_archive_tile_index): how the names start, after the folder `url`.
+    // {x4} stands for the first four of the six digits of the tile's west side in metres, {y5} for
+    // the first five of the seven of its south side, # for any digit. {X2} and {Y2}: only the last
+    // two digits of the kilometres; the survey is under 100 km wide. Or the field with the address
+    // of a file (driver_arcgis_tile_index).
     const char* name;
     // {bcgs} and {nts}: Canadian map sheets, "092g025_3_4_2" and "083H12SE18SW", with
     // name_epsg 4326.
-    int name_epsg; // CRS of the places in the names; 0: the one of the scene
-    double tile_m; // side of its tiles, when it is not the usual one of the source
+    int name_epsg;      // CRS of the places in the names; 0: the one of the scene
+    bool name_at_north; // the names tell the north-west corner, not the south-west one
+    double tile_m;      // side of its tiles, when it is not the usual one of the source
     // Its tiles are cut where the survey before it in the list ends, so that a scene
     // on that line takes the tiles of both.
     bool goes_on;
@@ -222,6 +223,7 @@ struct provider {
     // echoes from below the ground. 7 also leaves out 18, the standard's class
     // for noise high above the ground. 0 keeps every point.
     uint8_t noise_class;
+    uint8_t more_noise[6]; // other such classes, all below 64; ends with 0
 
     const provider_credit_t* credits;
     size_t n_credits;
@@ -276,7 +278,8 @@ int provider_parse_location(const char* json, size_t len, provider_location_t* o
                             size_t err_len);
 
 // Recode `n` LiDAR classes in place according to the provider's class map.
-int provider_drop_class(const provider_t* p);
+// noise_class and more_noise, as the drop_classes of laz_extract_*.
+uint64_t provider_drop_classes(const provider_t* p);
 void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n);
 
 extern const provider_t provider_fr_ign;
@@ -291,6 +294,8 @@ extern const provider_t provider_ch_swisstopo;
 extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
+extern const provider_t provider_es_navarra, provider_es_pnoa_29, provider_es_pnoa_30,
+    provider_es_pnoa_31, provider_es_canarias;
 extern const provider_t provider_nz_linz;
 extern const provider_t provider_ca_on_15; // UTM zone
 extern const provider_t provider_ca_on_16;

@@ -94,12 +94,11 @@ void unpack_node(void* arg, size_t i) {
     }
 }
 
-// Call fn(point) for every point of the tile inside the disc whose class is not
-// drop_class, in a fixed
-// order: callers that extract different columns in separate passes rely on it.
+// Call fn(point) for every point of the tile inside the disc whose class is not in
+// drop_classes, in a fixed order: callers that extract different columns in separate passes rely on it.
 template <typename Fn>
 void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[4], double cx,
-                            double cy, double radius, int drop_class, thread_pool_t* pool,
+                            double cy, double radius, uint64_t drop_classes, thread_pool_t* pool,
                             Fn fn) {
     const double r2 = radius * radius;
     auto keep = [&](const auto& pt) {
@@ -108,7 +107,7 @@ void for_each_point_in_disc(const uint8_t* bytes, size_t len, const double bbox[
         if (dx * dx + dy * dy > r2)
             return;
         const int cls = pt.Classification();
-        if (cls == drop_class || (drop_class == LAZ_DROP_NOISE && cls == 18))
+        if (cls < 64 && (drop_classes >> cls & 1))
             return;
         fn(pt);
     };
@@ -198,7 +197,7 @@ static int ensure_capacity(laz_pointbuf_t* pb, size_t needed) {
 extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                                           const double bbox_l93[4], double disc_cx,
                                           double disc_cy, double disc_r, int max_depth,
-                                          int drop_class, laz_pointbuf_t* out,
+                                          uint64_t drop_classes, laz_pointbuf_t* out,
                                           thread_pool_t* pool) {
     if (!bytes || !bbox_l93 || !out)
         return -1;
@@ -206,7 +205,7 @@ extern "C" int laz_extract_disc_from_tile(const uint8_t* bytes, size_t len,
                      // at full depth by default; we can add a
                      // resolution cutoff later if needed.
     try {
-        for_each_point_in_disc(bytes, len, bbox_l93, disc_cx, disc_cy, disc_r, drop_class,
+        for_each_point_in_disc(bytes, len, bbox_l93, disc_cx, disc_cy, disc_r, drop_classes,
                                pool, [out](const auto& pt) {
                                    size_t i = out->n_points;
                                    if (ensure_capacity(out, i + 1) != 0)
@@ -308,12 +307,12 @@ static bool grow(laz_attrbuf_t* ab) {
 
 extern "C" int laz_extract_attributes_from_tile(const uint8_t* bytes, size_t len,
                                                 const double bbox[4], double disc_cx,
-                                                double disc_cy, double disc_r, int drop_class,
+                                                double disc_cy, double disc_r, uint64_t drop_classes,
                                                 laz_attrbuf_t* out, thread_pool_t* pool) {
     if (!bytes || !bbox || !out)
         return -1;
     try {
-        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, drop_class, pool,
+        for_each_point_in_disc(bytes, len, bbox, disc_cx, disc_cy, disc_r, drop_classes, pool,
                                [out](const auto& pt) {
             if (out->n_points == out->cap_points && !grow(out))
                 throw std::bad_alloc();
