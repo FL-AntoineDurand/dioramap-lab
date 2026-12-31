@@ -295,7 +295,7 @@ extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
 extern const provider_t provider_es_navarra, provider_es_pnoa_29, provider_es_pnoa_30,
-    provider_es_pnoa_31, provider_es_canarias;
+    provider_es_pnoa_31, provider_es_canarias, provider_pl_gugik;
 extern const provider_t provider_nz_linz;
 extern const provider_t provider_ca_on_15; // UTM zone
 extern const provider_t provider_ca_on_16;
