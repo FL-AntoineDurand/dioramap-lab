@@ -32,6 +32,8 @@
 - **Small slopes get a plane of their own** (`v7-grow-refit-merge` v16): a flat patch of points counts as a roof when
   its points show its slope to within 2 degrees, no longer from a fixed size on. On new synthetic houses with bare places
   walls go from 93.9 to 94.2, other houses stay the same.
+- **Downloads that break off are tried again**, up to three times, as those that time out already were.
+- **North Rhine-Westphalia** (`de-nw`), the seventh German state: laser, photos of 10 cm with infrared, buildings and parcels.
 - **Canada: cities of the west**: Vancouver with Burnaby (`ca-vancouver`), Chilliwack, Edmonton, Red Deer and Winnipeg. Laser
   surveys of 2016 to 2024, photos of the cities of 7.5 to 10 cm. The photos have no infrared. Not in the location picker yet.
 - New shared driver: photos in PMTiles archives, of which only the tiles of the scene are read. The engine now needs `libwebp`.

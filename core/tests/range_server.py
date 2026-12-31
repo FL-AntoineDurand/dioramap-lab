@@ -3,7 +3,8 @@
 # Copyright 2026 Antoine Durand
 """http.server that honours "Range: bytes=a-b". Usage: range_server.py PORT DIR
 
-Paths under /norange/ serve the same files without range support."""
+Paths under /norange/ serve the same files without range support. The first two
+requests under /drops/ get no answer, the connection just closes."""
 import http.server
 import os
 import re
@@ -23,10 +24,17 @@ def load(directory):
 FILES = load(sys.argv[2])
 
 
+drops_left = [None, None]
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
+        if self.path.startswith("/drops/") and drops_left:
+            drops_left.pop()
+            self.close_connection = True
+            return
         whole_only = self.path.startswith("/norange/")
         data = FILES.get(self.path.rsplit("/", 1)[-1])
         if data is None:

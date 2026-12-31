@@ -1,6 +1,6 @@
 # PLAN-PROVIDERS.md: LiDAR coverage beyond France
 
-**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30), Spain and Poland (2026-12-31) implemented.
+**Status:** France, the Netherlands (2026-12-28), Berlin, Flanders with Brussels, Saxony, Saarland, and Estonia (2026-12-29), and the United States, Brandenburg, Bavaria, Rhineland-Palatinate, Switzerland, New Zealand, and Ontario, Quebec, New Brunswick and six cities of the west in Canada (2026-12-30), Spain, Poland and North Rhine-Westphalia (2026-12-31) implemented.
 Milestones in §9.
 
 **Goal:** one engine that builds a scene from the national open data of many
@@ -32,7 +32,7 @@ acquisition steps, so a country added here is available to both.
 | Where | What |
 |---|---|
 | `steps/providers/provider.h` | the descriptor, and what each source must return |
-| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `ch-swisstopo.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones), `nz-linz.c` | one descriptor per country, or per state where states publish the data |
+| `steps/providers/fr-ign.c`, `nl-ahn.c`, `de-be.c`, `de-bb.c`, `de-sn.c`, `de-sl.c`, `de-by.c`, `de-rp.c`, `de-nw.c`, `ch-swisstopo.c`, `be-vlg.c` (both Belgian regions), `ee-maa.c`, `us-3dep.c` (ten UTM zones), `nz-linz.c` | one descriptor per country, or per state where states publish the data |
 | `steps/providers/registry.c` | the list of countries, selection, `canonical-location` reader |
 | `steps/providers/drivers-raster.c` | WMS JPEG, WMS BIL float32, WCS GeoTIFF |
 | `steps/providers/drivers-vector.c`, `gml.c` | WFS GeoJSON, WFS GML, OGC API Features |
@@ -247,7 +247,8 @@ reaching the US audience matters more than speed, it can move up, at a higher co
 | P21 | `ca-vancouver`, `ca-chilliwack`, `ca-edmonton`, `ca-red-deer`, `ca-winnipeg`, photos from PMTiles archives | done: 19 places inspected, building models at three. Picker entry missing |
 | P22 | `es-pnoa-29`, `es-pnoa-30`, `es-pnoa-31`, `es-canarias` | done, with `es-navarra`: 47 places run, the pictures of 28 inspected; building models at the gallery places |
 | P23 | `pl-gugik`, and the cadastre of Spain | done: 10 places in Poland, 7 in Spain |
-| P24 | Next countries, from the archive where possible (§12) | open |
+| P24 | `de-nw` (North Rhine-Westphalia) | done: nine places |
+| P25 | Next countries, from the archive where possible (§12) | open |
 
 `v7-from-address.json` feeds the roof chain with scan angles, flight lines and return
 numbers read from the tiles. The bundled Dahouet test case was found point for point in
@@ -455,6 +456,23 @@ A first scene takes 20 to 73 s.
 - Everything above ground is one class (20).
 - The agency tones its infrared photos flight by flight. In Bernkastel roofs look as bright as leaves, so
   the edges of some roofs are marked as trees.
+
+**North Rhine-Westphalia** publishes one LAZ file per square kilometre, 35,860 of them, up to 550 MB, whose names have no year. Photos
+of 10 cm, infrared, buildings and parcels come from its web services, and terrain from the ground points. The survey sorts
+out the ground, bridges (17) and masts. 20 is the last echo above the ground: roofs, but also cars. 21, 24 and 26 are points computed
+under buildings, cellar entrances and points computed under bridges and trees.
+
+The buildings of the cadastre are kept but for parts of a building listed as well, those under the ground and historic walls.
+
+**Checked in North Rhine-Westphalia** (2026-12-31): Cologne, Münster, Aachen, Bielefeld, Winterberg, Essen, Siegen, the harbour of Duisburg
+and a farm near the Rhine: 6 to 15 points per m², outlines within 0.25 m of the points.
+
+**Known limits in North Rhine-Westphalia**
+
+- The server is slow: a first scene took 1.7 to 3.5 minutes, nearly all for the laser file, which has to be downloaded whole.
+- 0.4 to 15% of the high points on buildings are taken for trees: in the middle of wide roofs (Münster, Essen), and on small steep ones,
+  many in the shade (Aachen).
+- The server refuses the address of some cloud machines.
 
 **Switzerland** lists its survey in a STAC catalogue, one item per square kilometre and year. `driver_stac_sheets` takes the
 newest: a COPC file since 2024, read in part, or a zipped LAS file before, downloaded whole. The survey tells
@@ -706,8 +724,8 @@ buildings and parcels from the services of geoportal.gov.pl. Terrain comes from 
 - Towns right at the German border can be served by the German survey, whose outline goes a little over the border (seen in Słubice).
 - The servers refuse the address of some cloud machines.
 
-**Set aside on 2026-12-30.** The servers of North Rhine-Westphalia and the photo server of Catalonia
-reset connections from our test machine, though ordinary ones reach them. The server of
+**Set aside on 2026-12-30.** The photo server of Catalonia resets connections from our test machine,
+though ordinary ones reach it; the national survey of Spain covers the region. The server of
 Wallonia does not send its intermediate certificate, so a client that checks certificates cannot
 connect. Slovakia is in the archive for twelve areas only. The open survey of Finland has 0.5 points
 per m², too few for a scene.

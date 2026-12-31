@@ -30,6 +30,8 @@ embedder-visible breaking changes.
   Saarland, `geoportal.saarland.de`, knows its addresses. There, whole towns are found too ("Saarbrücken").
 - **Rhineland-Palatinate** (`'de-rp'`, part of `'de'`): map and photos from
   `geo4.service24.rlp.de` (add it to a strict CSP), addresses from `geoportal.saarland.de`.
+- **North Rhine-Westphalia** (`'de-nw'`, part of `'de'`): map and photos from `www.wms.nrw.de` (add it to a strict CSP),
+  addresses from `geoportal.saarland.de`.
 - **Switzerland** and Liechtenstein (`'ch'`): map and photos from `wms.geo.admin.ch`, addresses and towns from
   `api3.geo.admin.ch` (add both to a strict CSP).
 - **United States** (`'us'`): map and photos from `basemap.nationalmap.gov`, address search in the

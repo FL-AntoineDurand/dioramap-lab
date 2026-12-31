@@ -372,6 +372,14 @@ static fetch_error_code_t classify(CURLcode rc, long http_status) {
     }
 }
 
+// The connection broke on the way: worth another try. A certificate that is not
+// accepted is not.
+static bool is_dropped(CURLcode rc) {
+    return rc == CURLE_GOT_NOTHING || rc == CURLE_SEND_ERROR || rc == CURLE_RECV_ERROR ||
+           rc == CURLE_PARTIAL_FILE || rc == CURLE_SSL_CONNECT_ERROR || rc == CURLE_HTTP2 ||
+           rc == CURLE_HTTP2_STREAM;
+}
+
 // ----------------------------------------------------------------------------
 // Failure evidence (docs/ERRORS.md). Every failed fetch_get logs a
 // fetch_failed event and records upstream evidence into the caller's error
@@ -672,7 +680,7 @@ static int fetch_perform(fetch_client_t* c, const char* url, const char* range, 
             break;
         }
         if (code == FETCH_5XX || code == FETCH_TIMEOUT || code == FETCH_DNS_FAIL ||
-            code == FETCH_CONNECT_FAIL ||
+            code == FETCH_CONNECT_FAIL || is_dropped(rc) ||
             code == FETCH_429_RATE_LIMIT || code == FETCH_TRUNCATED) {
             retry = (attempt + 1 < max_attempts);
         }

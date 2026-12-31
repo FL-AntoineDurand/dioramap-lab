@@ -413,6 +413,7 @@ add_library(dioramap_providers STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/greenness.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/ch-swisstopo.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-rp.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/de-nw.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/us-3dep.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/fr-ign.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../steps/providers/nl-ahn.c

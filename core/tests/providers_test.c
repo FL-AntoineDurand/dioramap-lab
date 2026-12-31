@@ -66,6 +66,10 @@ static void test_places(void) {
     expect_place(49.9988, 8.2738, "de-rp", "Mainz");
     expect_place(49.7597, 6.6440, "de-rp", "Trier, inside the French rectangle");
     expect_place(50.3643, 7.6060, "de-rp", "Koblenz");
+    expect_place(50.9413, 6.9583, "de-nw", "Cologne");
+    expect_place(51.9625, 7.6257, "de-nw", "Münster");
+    expect_place(50.7753, 6.0839, "de-nw", "Aachen");
+    expect_place(52.0302, 8.5325, "de-nw", "Bielefeld");
     expect_place(50.0782, 8.2398, "fr-ign", "Wiesbaden, across the Rhine from Mainz");
     expect_place(46.9466, 7.4443, "ch-swisstopo", "Bern");
     expect_place(46.2010, 6.1486, "ch-swisstopo", "Geneva, inside the French rectangle");
@@ -220,7 +224,7 @@ static void test_enable(void) {
                  "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                  "Belgium (Brussels), "
                  "Belgium (Flanders), Switzerland, Canada, United States, New Zealand, Spain, "
-                 "Poland") == 0,
+                 "Poland, Germany (North Rhine-Westphalia)") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
