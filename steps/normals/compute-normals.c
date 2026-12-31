@@ -25,6 +25,7 @@
 //
 // Algorithm matches bench-v2 lib/pipeline/steps/compute-normals.js exactly.
 // kd-tree + PCA implementations live in steps/normals/{kd_tree,pca}.{h,c}.
+// With -DDIORAMAP_CUDA=ON the GPU does the work (compute-normals.cu).
 
 #include <jansson.h>
 #include <math.h>
@@ -38,9 +39,10 @@
 #include "v3/step.h"
 #include "v3/thread_pool.h"
 
+#include "compute-normals.h"
 #include "kd_tree.h"
+#include "normal-of-points.h"
 #include "normals-steps.h"
-#include "pca.h"
 
 enum { PART_POINTS = 2048, MAX_K = 1024 };
 
@@ -109,55 +111,35 @@ static void compute_part(void* arg, size_t part) {
         int idx = median_idx < n_nbrs ? median_idx : n_nbrs - 1;
         spacing[i] = (float)sqrt(neighbors[idx].dist_sq);
 
-        // Centroid + covariance over neighbours. Match bench-v2: sum then
-        // divide by n at the end (one division pass), no Welford.
-        double cx = 0, cy = 0, cz = 0;
-        for (int j = 0; j < n_nbrs; j++) {
-            const double* p = &positions[(size_t)neighbors[j].idx * 3];
-            cx += p[0];
-            cy += p[1];
-            cz += p[2];
-        }
-        cx /= n_nbrs;
-        cy /= n_nbrs;
-        cz /= n_nbrs;
-
-        double c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
-        for (int j = 0; j < n_nbrs; j++) {
-            const double* p = &positions[(size_t)neighbors[j].idx * 3];
-            double dx = p[0] - cx;
-            double dy = p[1] - cy;
-            double dz = p[2] - cz;
-            c00 += dx * dx;
-            c01 += dx * dy;
-            c02 += dx * dz;
-            c11 += dy * dy;
-            c12 += dy * dz;
-            c22 += dz * dz;
-        }
-        double cov[9] = {
-            c00 / n_nbrs, c01 / n_nbrs, c02 / n_nbrs,
-            c01 / n_nbrs, c11 / n_nbrs, c12 / n_nbrs,
-            c02 / n_nbrs, c12 / n_nbrs, c22 / n_nbrs,
-        };
-
         double normal[3];
-        if (pca_smallest_eigenvector(cov, normal) != 0) {
-            normals[i * 3 + 0] = 0.0f;
-            normals[i * 3 + 1] = 0.0f;
-            normals[i * 3 + 2] = 1.0f;
-            continue;
-        }
-        // Flip if z < 0 so the normal points up (v3 uses L93: +z is up).
-        if (normal[2] < 0.0) {
-            normal[0] = -normal[0];
-            normal[1] = -normal[1];
-            normal[2] = -normal[2];
+        if (normal_of_points(positions, neighbors, n_nbrs, normal) != 0) {
+            normal[0] = normal[1] = 0.0;
+            normal[2] = 1.0;
         }
         normals[i * 3 + 0] = (float)normal[0];
         normals[i * 3 + 1] = (float)normal[1];
         normals[i * 3 + 2] = (float)normal[2];
     }
+}
+
+int normals_on_cpu(thread_pool_t* pool, const double* positions, size_t n, int k, int min_neighbors, float* normals,
+                   float* spacing) {
+    kd_tree_t tree;
+    if (kd_build(&tree, positions, n) != 0) return -1;
+    double* laid_out = safe_malloc_array(n, 3 * sizeof(double));
+    int32_t* original = safe_malloc_array(n, sizeof(int32_t));
+    const bool ok = laid_out && original;
+    if (ok) {
+        // Points are taken in the order of the tree: most of the time goes to memory
+        // otherwise.
+        kd_lay_out(&tree, laid_out, original);
+        const work_t w = {&tree, original, k, min_neighbors, normals, spacing, laid_out};
+        pool_parallel_for(pool, (n + PART_POINTS - 1) / PART_POINTS, compute_part, (void*)&w);
+    }
+    free(laid_out);
+    free(original);
+    kd_free(&tree);
+    return ok ? 0 : -1;
 }
 
 static int exec_fn(step_context_t* ctx) {
@@ -209,35 +191,21 @@ static int exec_fn(step_context_t* ctx) {
                                        N * sizeof(float));
     }
 
-    kd_tree_t tree;
-    if (kd_build(&tree, positions, N) != 0) {
+#ifdef DIORAMAP_CUDA
+    if (k <= NORMALS_GPU_MAX_K) {
+        const char* err = normals_on_gpu(positions, N, k, min_neighbors, normals, spacing, NULL);
+        if (err) {
+            free(normals);
+            free(spacing);
+            return step_fail(ctx, V3_ERR_INTERNAL, "the GPU did not compute the normals: %s", err);
+        }
+    } else
+#endif
+    if (normals_on_cpu(step_runner_pool(ctx), positions, N, k, min_neighbors, normals, spacing) != 0) {
         free(normals);
         free(spacing);
         return -1;
     }
-
-    double* laid_out = safe_malloc_array(N, 3 * sizeof(double));
-    int32_t* original = safe_malloc_array(N, sizeof(int32_t));
-    if (!laid_out || !original) {
-        free(laid_out);
-        free(original);
-        kd_free(&tree);
-        free(normals);
-        free(spacing);
-        return -1;
-    }
-
-    // Points are taken in the order of the tree: most of the time goes to memory
-    // otherwise.
-    kd_lay_out(&tree, laid_out, original);
-
-    const work_t w = {&tree, original, k, min_neighbors, normals, spacing, laid_out};
-    pool_parallel_for(step_runner_pool(ctx), (N + PART_POINTS - 1) / PART_POINTS, compute_part,
-                      (void*)&w);
-
-    free(laid_out);
-    free(original);
-    kd_free(&tree);
 
     if (step_write_output_owned(ctx, "lidar-normals", (uint8_t*)normals,
                                  3 * N * sizeof(float)) != 0) {
@@ -271,7 +239,11 @@ const step_def_t compute_normals_def = {
     .n_reads = 1,
     .writes = writes_arr,
     .n_writes = 2,
+#ifdef DIORAMAP_CUDA
+    .compute_location = STEP_CL_GPU,
+#else
     .compute_location = STEP_CL_CPU,
+#endif
     .streaming = false,
     .exec = exec_fn,
 };

@@ -1,39 +1,46 @@
 {
-  "generated": "2026-12-30T13:43:05.193Z",
-  "total": 233,
+  "generated": "2026-12-31T18:25:12.687Z",
+  "total": 234,
   "categoryCounts": {
+    "experiment": 15,
     "development": 88,
     "design": 17,
     "benchmark": 16,
     "bugfix": 28,
-    "experiment": 14,
     "finding": 25,
     "idea": 31,
     "review": 14
   },
   "statusCounts": {
-    "concluded": 194,
+    "concluded": 195,
     "proposed": 32,
     "superseded": 2,
     "running": 1,
     "abandoned": 4
   },
   "tagCounts": {
+    "walls": 12,
+    "overhang": 7,
+    "synthetic": 31,
+    "rejected": 2,
+    "v7": 74,
+    "performance": 7,
+    "cuda": 1,
+    "gpu": 1,
+    "normals": 7,
+    "viewer": 8,
+    "roofs": 2,
+    "outlines": 8,
+    "clutter": 2,
     "close-shape": 14,
     "ridges": 1,
-    "walls": 12,
-    "synthetic": 31,
-    "v7": 74,
-    "viewer": 7,
     "buildings": 1,
     "cache": 4,
     "identity": 1,
     "texture": 3,
     "real-data": 6,
-    "performance": 6,
     "profiling": 2,
     "shadow": 2,
-    "normals": 6,
     "kd-tree": 3,
     "simd": 1,
     "threads": 1,
@@ -43,20 +50,26 @@
     "benchmark": 15,
     "export": 3,
     "large-buildings": 1,
+    "planes": 5,
     "grow-refit-merge": 6,
+    "laser-beams": 1,
+    "shadows": 2,
+    "trees": 1,
+    "regularize": 5,
+    "literature": 1,
+    "jags": 2,
+    "closing": 1,
+    "contest": 1,
     "tile-signals": 4,
     "hemisphere-segment": 3,
-    "outlines": 8,
     "bare-places": 2,
-    "shadows": 2,
     "wings": 3,
-    "regularize": 5,
+    "false-roofs": 1,
     "determinism": 1,
     "random": 1,
     "concurrency": 1,
     "thread-pool": 1,
     "copc": 6,
-    "planes": 5,
     "closed-shape": 1,
     "corners": 3,
     "rows": 1,
@@ -82,8 +95,6 @@
     "clustering": 4,
     "round-parts": 1,
     "dome": 1,
-    "overhang": 7,
-    "jags": 2,
     "watertight": 3,
     "ablation": 2,
     "classify": 2,
@@ -532,16 +543,7 @@
     "parallel-edge": 1,
     "framework": 1,
     "pvgis": 1,
-    "feasibility": 1,
-    "laser-beams": 1,
-    "trees": 1,
-    "literature": 1,
-    "false-roofs": 1,
-    "clutter": 2,
-    "closing": 1,
-    "contest": 1,
-    "roofs": 2,
-    "rejected": 2
+    "feasibility": 1
   },
   "milestones": [
     {
@@ -631,25 +633,6 @@
   ],
   "entries": [
     {
-      "id": "2026-12-31-two-roofs-on-one-plane",
-      "date": "2026-12-31",
-      "title": "Two roofs on one plane, and a wheel that rolled for ever",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "roofs",
-        "outlines",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-whole-sides",
-        "2026-12-30-roofs-over-bare-places"
-      ],
-      "path": "2026/12/2026-12-31-two-roofs-on-one-plane.md"
-    },
-    {
       "id": "2026-12-31-overhang-of-near-eaves",
       "date": "2026-12-31",
       "title": "An overhang guessed from near eaves: better guess, no better models",
@@ -670,6 +653,45 @@
       "path": "2026/12/2026-12-31-overhang-of-near-eaves.md"
     },
     {
+      "id": "2026-12-31-point-normals-on-a-gpu",
+      "date": "2026-12-31",
+      "title": "Point normals on a GPU — what a GeForce RTX 3060 gains",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "performance",
+        "cuda",
+        "gpu",
+        "normals",
+        "viewer"
+      ],
+      "pipeline": null,
+      "refs": [
+        "2026-12-30-faster-steps-on-the-processor",
+        "2026-12-30-several-cores-in-one-step"
+      ],
+      "path": "2026/12/2026-12-31-point-normals-on-a-gpu.md"
+    },
+    {
+      "id": "2026-12-31-two-roofs-on-one-plane",
+      "date": "2026-12-31",
+      "title": "Two roofs on one plane, and a wheel that rolled for ever",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "roofs",
+        "outlines",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-whole-sides",
+        "2026-12-30-roofs-over-bare-places"
+      ],
+      "path": "2026/12/2026-12-31-two-roofs-on-one-plane.md"
+    },
+    {
       "id": "2026-12-30-a-hedge-ends",
       "date": "2026-12-30",
       "title": "A wall runs along the eave, a hedge ends",
@@ -688,102 +710,6 @@
         "2026-12-30-eaves-that-agree"
       ],
       "path": "2026/12/2026-12-30-a-hedge-ends.md"
-    },
-    {
-      "id": "2026-12-30-nearly-equal-planes",
-      "date": "2026-12-30",
-      "title": "Nearly equal planes on one roof: left apart",
-      "category": "experiment",
-      "status": "concluded",
-      "tags": [
-        "roofs",
-        "planes",
-        "grow-refit-merge",
-        "rejected"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-price-of-a-corner"
-      ],
-      "path": "2026/12/2026-12-30-nearly-equal-planes.md"
-    },
-    {
-      "id": "2026-12-30-price-of-a-corner",
-      "date": "2026-12-30",
-      "title": "Short roof sides on real buildings, and the price of a corner",
-      "category": "experiment",
-      "status": "concluded",
-      "tags": [
-        "outlines",
-        "jags",
-        "closing",
-        "contest",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-29-straight-roof-edges",
-        "2026-12-30-original-and-new-outlines",
-        "2026-12-30-whole-sides"
-      ],
-      "path": "2026/12/2026-12-30-price-of-a-corner.md"
-    },
-    {
-      "id": "2026-12-30-roofs-with-points-under-them",
-      "date": "2026-12-30",
-      "title": "Points seen under a small roof no longer rule it out",
-      "category": "bugfix",
-      "status": "concluded",
-      "tags": [
-        "planes",
-        "viewer",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-slopes-with-few-points",
-        "2026-12-30-room-under-a-roof"
-      ],
-      "path": "2026/12/2026-12-30-roofs-with-points-under-them.md"
-    },
-    {
-      "id": "2026-12-30-eaves-that-agree",
-      "date": "2026-12-30",
-      "title": "Eaves that agree on where the walls stand",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "walls",
-        "overhang",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-roofs-over-bare-places"
-      ],
-      "path": "2026/12/2026-12-30-eaves-that-agree.md"
-    },
-    {
-      "id": "2026-12-30-room-under-a-roof",
-      "date": "2026-12-30",
-      "title": "A roof has a room under it",
-      "category": "development",
-      "status": "concluded",
-      "tags": [
-        "planes",
-        "false-roofs",
-        "clutter",
-        "synthetic",
-        "v7"
-      ],
-      "pipeline": "v7",
-      "refs": [
-        "2026-12-30-slopes-with-few-points",
-        "2026-12-30-whole-sides"
-      ],
-      "path": "2026/12/2026-12-30-room-under-a-roof.md"
     },
     {
       "id": "2026-12-30-bare-ridges",
@@ -825,6 +751,24 @@
         "2026-12-30-same-building-same-model"
       ],
       "path": "2026/12/2026-12-30-building-models-in-the-viewer.md"
+    },
+    {
+      "id": "2026-12-30-eaves-that-agree",
+      "date": "2026-12-30",
+      "title": "Eaves that agree on where the walls stand",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "walls",
+        "overhang",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-roofs-over-bare-places"
+      ],
+      "path": "2026/12/2026-12-30-eaves-that-agree.md"
     },
     {
       "id": "2026-12-30-faster-steps-on-the-processor",
@@ -912,6 +856,24 @@
       "path": "2026/12/2026-12-30-lod2-benchmark-second-run.md"
     },
     {
+      "id": "2026-12-30-nearly-equal-planes",
+      "date": "2026-12-30",
+      "title": "Nearly equal planes on one roof: left apart",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "roofs",
+        "planes",
+        "grow-refit-merge",
+        "rejected"
+      ],
+      "pipeline": null,
+      "refs": [
+        "2026-12-30-price-of-a-corner"
+      ],
+      "path": "2026/12/2026-12-30-nearly-equal-planes.md"
+    },
+    {
       "id": "2026-12-30-original-and-new-outlines",
       "date": "2026-12-30",
       "title": "The best of the original outline steps, inside the new one",
@@ -934,6 +896,27 @@
         "2026-05-10-regularization-cost-architecture"
       ],
       "path": "2026/12/2026-12-30-original-and-new-outlines.md"
+    },
+    {
+      "id": "2026-12-30-price-of-a-corner",
+      "date": "2026-12-30",
+      "title": "Short roof sides on real buildings, and the price of a corner",
+      "category": "experiment",
+      "status": "concluded",
+      "tags": [
+        "outlines",
+        "jags",
+        "closing",
+        "contest",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-29-straight-roof-edges",
+        "2026-12-30-original-and-new-outlines",
+        "2026-12-30-whole-sides"
+      ],
+      "path": "2026/12/2026-12-30-price-of-a-corner.md"
     },
     {
       "id": "2026-12-30-roof-steps-that-ask-once",
@@ -980,6 +963,45 @@
         "2026-12-30-whole-sides"
       ],
       "path": "2026/12/2026-12-30-roofs-over-bare-places.md"
+    },
+    {
+      "id": "2026-12-30-roofs-with-points-under-them",
+      "date": "2026-12-30",
+      "title": "Points seen under a small roof no longer rule it out",
+      "category": "bugfix",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "viewer",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-slopes-with-few-points",
+        "2026-12-30-room-under-a-roof"
+      ],
+      "path": "2026/12/2026-12-30-roofs-with-points-under-them.md"
+    },
+    {
+      "id": "2026-12-30-room-under-a-roof",
+      "date": "2026-12-30",
+      "title": "A roof has a room under it",
+      "category": "development",
+      "status": "concluded",
+      "tags": [
+        "planes",
+        "false-roofs",
+        "clutter",
+        "synthetic",
+        "v7"
+      ],
+      "pipeline": "v7",
+      "refs": [
+        "2026-12-30-slopes-with-few-points",
+        "2026-12-30-whole-sides"
+      ],
+      "path": "2026/12/2026-12-30-room-under-a-roof.md"
     },
     {
       "id": "2026-12-30-same-building-same-model",

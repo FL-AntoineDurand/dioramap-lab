@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **First step on a GPU**: a build with `DIORAMAP_CUDA` computes point normals on the graphics card, 9 times faster than 4
+  threads on an RTX 3060 (0.1 s for 959,000 points). Other builds are unchanged. `normals-bench` compares both.
 - **Roof outlines follow the laser beams** (`v7-roof-outlines` v4): what was seen under a roof counts where its beam came
   down, so a roof scanned from one side no longer runs into the shadow of its walls. Trees over a roof no longer cut
   into it, and all points of a roof stay inside its outline. On 231 new synthetic houses of ten hard kinds walls go from 92.2 to

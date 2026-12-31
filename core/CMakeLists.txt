@@ -499,6 +499,17 @@ target_include_directories(dioramap_steps_normals
     PRIVATE include
 )
 target_link_libraries(dioramap_steps_normals PUBLIC dioramap_runner jansson m)
+if(DIORAMAP_CUDA)
+    target_sources(dioramap_steps_normals PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../steps/normals/compute-normals.cu)
+    # Round like the processor: no fused multiply-add.
+    target_compile_options(dioramap_steps_normals PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-fmad=false>)
+    target_compile_definitions(dioramap_steps_normals PUBLIC DIORAMAP_CUDA=1)
+    target_link_libraries(dioramap_steps_normals PUBLIC CUDA::cudart)
+
+    # normals-bench <lidar-positions.bin>... : both versions, times and differences.
+    add_executable(normals-bench ${CMAKE_CURRENT_SOURCE_DIR}/../steps/normals/normals-bench.c)
+    target_link_libraries(normals-bench PRIVATE dioramap_steps_normals)
+endif()
 
 # B5a + B5c: LiDAR rasters + coregister-ortho-lidar. Also exposes
 # raster_format.{h,c} (the multi-channel F32 raster artifact format) used
