@@ -168,6 +168,11 @@ int main(void) {
     fetch_range_session_free(rs);
     free(whole.body);
 
+    char url_drops[512];
+    snprintf(url_drops, sizeof(url_drops), "%s/drops/hello.txt", base);
+    check(fetch_get(c, url_drops, &r) == 0 && r.status_code == 200, "asks again after a drop");
+    free(r.body);
+
     intent_map_close(im);
     store_close(store);
     fetch_client_free(c);
