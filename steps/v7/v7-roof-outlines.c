@@ -107,6 +107,7 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
     const uint8_t* sect = NULL;
     size_t slen = 0, n_out = 0, tlv_len = 0;
     uint32_t n = 0, stride = 0;
+    size_t room = 64;       // for outlines
     rg_plane_record_t* planes = NULL;
     outline_t* o = NULL;
     double *xy = NULL, *house = NULL;
@@ -116,7 +117,7 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
     if (rg_reader_section(&r, RG_SECT_PLANES, &sect, &slen) == 0) rg_section_header(sect, slen, &n, &stride);
     if (stride != sizeof(*planes)) n = 0;
     planes = (rg_plane_record_t*)safe_calloc_array((size_t)n + 1, sizeof(*planes));
-    o = (outline_t*)safe_calloc_array((size_t)n + 1, sizeof(*o));
+    o = (outline_t*)safe_calloc_array(room, sizeof(*o));
     xy = (double*)safe_malloc_array((size_t)b->n_pts + 1, 2 * sizeof(double));
     house = (double*)safe_malloc_array((size_t)b->n_pts + 1, 2 * sizeof(double));
     if (!planes || !o || !xy || !house) goto done;
@@ -143,24 +144,40 @@ static int do_building(const uint8_t* bytes, size_t len, const building_t* b, in
             xy[2 * m + 1] = positions[3 * (size_t)b->gidx[k] + 1];
             m++;
         }
-        outline_t* q = &o[n_out];
-        *q = (outline_t){.plane = p->id, .normal = {p->normal[0], p->normal[1], p->normal[2]}, .d = p->d};
         const double plane[4] = {p->normal[0], p->normal[1], p->normal[2], p->d};
         const int own = first_owner + (int)p->id;
-        v7_ro_scan_t at;
-        if (v7_ro_scan_at_roof(&at, &near, beams, plane, xy, m, own) != 0) goto done;
-        const int drawn = v7_ro_outline(xy, m, slope_of(p) < FLAT_SLOPE ? angle : atan2(p->normal[1], p->normal[0]), own,
-                                        &at, towers, n_towers, &q->xy, &q->n);
-        v7_ro_scan_free(&at);
-        if (drawn != 0) goto done;
-        if (q->n) n_out++;
+        // One outline for each separate area of the plane: two roofs can lie on one plane.
+        bool first = true;
+        while (m) {
+            if (n_out == room) {
+                outline_t* more = (outline_t*)safe_realloc_array(o, 2 * room, sizeof(*o));
+                if (!more) goto done;
+                o = more;
+                room *= 2;
+            }
+            outline_t* q = &o[n_out];
+            *q = (outline_t){.plane = p->id, .normal = {p->normal[0], p->normal[1], p->normal[2]}, .d = p->d};
+            v7_ro_scan_t at;
+            if (v7_ro_scan_at_roof(&at, &near, beams, plane, xy, m, own) != 0) goto done;
+            const int drawn = v7_ro_outline(xy, m, slope_of(p) < FLAT_SLOPE ? angle : atan2(p->normal[1], p->normal[0]), own,
+                                            &at, towers, n_towers, &q->xy, &q->n);
+            v7_ro_scan_free(&at);
+            if (drawn != 0) goto done;
+            if (!q->n) break;
+            if (first || v7_ro_is_next_roof(q->xy, q->n, xy, m, scan)) n_out++;
+            const size_t left = v7_ro_points_left(q->xy, q->n, xy, m);
+            if (o + n_out == q) { free(q->xy); q->xy = NULL; }
+            if (left == m) break;
+            m = left;
+            first = false;
+        }
     }
     static const uint32_t REPLACED[] = {RG_SECT_CORNERS, RG_SECT_EDGES, RG_SECT_POLYGON_PATHS, RG_SECT_POLYGON_HOLES};
     if (rg_writer_passthrough_n(&w, &r, REPLACED, sizeof(REPLACED) / sizeof(REPLACED[0])) != 0) goto done;
     if (emit(&w, o, n_out) != 0 || rg_writer_finalize(&w, &tlv, &tlv_len) != 0) goto done;
     rc = blob_push(out, tlv, tlv_len);
 done:
-    if (o) for (uint32_t i = 0; i < n; i++) free(o[i].xy);
+    if (o) for (size_t i = 0; i < n_out; i++) free(o[i].xy);
     free(o);
     free(planes);
     free(xy);
@@ -319,7 +336,7 @@ static const step_write_t v7_roof_outlines_writes[] = {
 
 const step_def_t v7_roof_outlines_def = {
     .name             = "v7-roof-outlines",
-    .version          = 4,  // v4: sees the scan along the laser beams, trees over a roof do not end it; v3: planes typed OTHER get an outline too, so that walls can stand on them
+    .version          = 5,  // v5: every separate area of a plane gets an outline, and the wheel no longer rolls to and fro between two points; v4: sees the scan along the laser beams, trees over a roof do not end it; v3: planes typed OTHER get an outline too, so that walls can stand on them
     .reads            = v7_roof_outlines_reads,
     .n_reads          = sizeof(v7_roof_outlines_reads) / sizeof(v7_roof_outlines_reads[0]),
     .writes           = v7_roof_outlines_writes,

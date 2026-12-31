@@ -15,6 +15,10 @@
   under it. It is at least 1.8 m above the ground, and no narrow strip in front of a wall. On 160 new synthetic
   houses with such things beside them false roofs go from 106 to 8, and roofs from 98.1 to 99.4. Other houses stay the
   same. New: `bench.py --clutter`, and the plane type `other` in the roof graph.
+- **Two roofs on one plane** (`v7-roof-outlines` v5): a slope that a cross wing cuts in two, or two flat roofs at one
+  height, now give two roofs. Before, only the larger one was drawn. Walls of synthetic houses with a cross wing go from
+  98.6 to 99.8, and ten real buildings get better. A roof beside a bare place could also get no outline at all,
+  because the search ran in circles. New: `bench.py --cross`.
 - **A hedge is no wall** (`v7-wall-detect` v9): a hedge or a car under the eaves could be taken for the wall behind it. A
   line of points now counts as a wall only if the view does not go on beside it. On 144 new synthetic houses with such
   things beside them walls go from 96.4 to 96.9. Other houses stay the same. New: `bench.py --windows`, walls with windows
