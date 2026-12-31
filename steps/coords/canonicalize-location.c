@@ -47,7 +47,7 @@ static int cmp_int(const void* a, const void* b) {
 // over the place, for border areas covered by two countries.
 static const provider_t* choose_provider(step_context_t* ctx, const char* id, double lon,
                                          double lat) {
-    char countries[256];
+    char countries[512];
     provider_enabled_countries(countries, sizeof(countries));
     const provider_t* p = id ? provider_by_id(id) : provider_for_point(lon, lat);
     if (id && !p) {

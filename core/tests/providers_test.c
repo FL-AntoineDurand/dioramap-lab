@@ -218,7 +218,8 @@ static void test_enable(void) {
                  "Germany (Saxony), Germany (Brandenburg), Germany (Saarland), "
                  "Germany (Bavaria), Germany (Rhineland-Palatinate), Estonia, "
                  "Belgium (Brussels), "
-                 "Belgium (Flanders), Switzerland, Canada, United States, New Zealand, Spain, Poland") == 0,
+                 "Belgium (Flanders), Switzerland, Canada, United States, New Zealand, Spain, "
+                 "Poland") == 0,
           names);
     check(provider_enable_only("us,de-be", err, sizeof(err)) == 0, "a whole country");
     check(provider_is_enabled(&provider_us_3dep_10) && provider_is_enabled(&provider_us_3dep_19),
