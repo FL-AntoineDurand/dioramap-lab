@@ -4,6 +4,8 @@
 // the engine's country providers (steps/providers/). To add a country, add an
 // entry here; the rest of the picker does not name any.
 //
+// `opaque`: the tiles are black across the border, so they go under those of the others.
+//
 // geocode(query, limit) → { url, parse(json) → [{ label, lon, lat }] }, or null
 // when the service cannot look up such a query. With `text: true`, parse gets the
 // answer as text. A result may have `locate`, { url, parse(json) → { lon, lat } },
@@ -43,6 +45,31 @@ const spanishWms = (service, layer) => `https://www.ign.es/wms-inspire/${service
   `&REQUEST=GetMap&LAYERS=${layer}&STYLES=&CRS=EPSG:3857&WIDTH=512&HEIGHT=512&FORMAT=image/png` +
   '&TRANSPARENT=true&BBOX={bbox-epsg-3857}';
 const CARTOCIUDAD = 'https://www.cartociudad.es/geocoder/api/geocoder';
+
+const polishPhotos = {
+  type: 'raster',
+  tiles: ['https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS' +
+          '&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg' +
+          '&TILEMATRIXSET=EPSG:3857&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}'],
+  tileSize: 256,
+  minzoom: 5,
+  maxzoom: 18,
+  bounds: [14.07, 49.0, 24.2, 54.9],
+  attribution: '&copy; <a href="https://www.geoportal.gov.pl">GUGiK</a>',
+};
+
+// The place of a Polish address, or a town: many share a name, so the county tells them apart.
+export function polishPlaces(json) {
+  return Object.values(json.results ?? {}).filter((r) => r.x && r.y).map((r) => ({
+    label: [
+      [r.street || r.city, r.number].filter(Boolean).join(' '),
+      r.street || r.number ? [r.code, r.city].filter(Boolean).join(' ') : r.commune,
+      r.county === r.city ? null : r.county,
+    ].filter(Boolean).join(', '),
+    lon: Number(r.x),
+    lat: Number(r.y),
+  }));
+}
 
 const BRANDENBURG = 'https://isk.geobasis-bb.de';
 
@@ -789,6 +816,20 @@ export const COUNTRIES = {
           },
         }),
       })),
+    }),
+  },
+
+  // Poland. Its street maps are not offered in this projection: the photos stand in.
+  pl: {
+    center: [19.2, 52.0],
+    zoom: 5.4,
+    extent: [14.07, 49.0, 24.2, 54.9],
+    opaque: true,
+    plan: polishPhotos,
+    ortho: polishPhotos,
+    geocode: (q) => ({
+      url: `https://services.gugik.gov.pl/uug/?request=GetAddress&srid=4326&address=${encodeURIComponent(q)}`,
+      parse: polishPlaces,
     }),
   },
 };
