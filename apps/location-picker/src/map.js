@@ -51,8 +51,9 @@ function buildStyle(basemap, countries) {
   const sources = {};
   const layers = [];
   const world = Math.max(0, ...countries.map((id) => COUNTRIES[id].orthoWorldMaxzoom ?? 0));
+  const opaqueFirst = [...countries].sort((a, b) => !!COUNTRIES[b].opaque - !!COUNTRIES[a].opaque);
   const add = (kind, maxzoom) => {
-    for (const id of countries) {
+    for (const id of opaqueFirst) {
       const name = `${id}-${kind}`;
       sources[name] = COUNTRIES[id][kind];
       const minzoom = kind === 'ortho' && !COUNTRIES[id].orthoWorldMaxzoom ? world : 0;

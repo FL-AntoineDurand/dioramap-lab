@@ -38,6 +38,8 @@ embedder-visible breaking changes.
   use the map.
 - **Spain** (`'es'`): map and photos from `www.ign.es`, addresses, streets and towns from
   `www.cartociudad.es` (add both to a strict CSP). The place of a street or town is asked when it is chosen.
+- **Poland** (`'pl'`): photos from `mapy.geoportal.gov.pl`, also in place of a street map, addresses and towns from
+  `services.gugik.gov.pl` (add both to a strict CSP). Many towns share a name: the results show the county.
 - With several countries, a result that also has the house number of the search comes first of all,
   then the one that holds more of its words.
 - The start view fits the chosen countries, and is no longer empty with `'be'` or `'de'` alone.

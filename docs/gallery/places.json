@@ -155,7 +155,7 @@
         "provider": "es-pnoa-29, es-pnoa-30, es-pnoa-31",
         "survey": "PNOA LiDAR, third survey (2023) in Aragon and the east of Extremadura, second (2015 to 2021) elsewhere",
         "density": "8 to 10 in the third survey, 0.5 to 4 in the second",
-        "layers": "PNOA photos (15 to 25 cm, colour only), terrain from the laser points; no building outlines nor parcels",
+        "layers": "PNOA photos (15 to 25 cm, colour only), terrain from the laser points, buildings and parcels of the cadastre",
         "note": "The Basque Country is missing: the archive has no laser points of it.",
         "places": [
           { "id": "es-trujillo", "title": "Trujillo castle", "lat": 39.4615, "lon": -5.8836, "radius": 130, "camera": { "from": 200, "hour": 10 } },
@@ -178,7 +178,7 @@
         "provider": "es-canarias",
         "survey": "PNOA LiDAR, third survey (2023)",
         "density": "about 5",
-        "layers": "PNOA photos (colour only), terrain from the laser points; no building outlines nor parcels",
+        "layers": "PNOA photos (colour only), terrain from the laser points, buildings and parcels of the cadastre",
         "places": [
           { "id": "es-las-palmas", "title": "Las Palmas, the cathedral", "lat": 28.1007, "lon": -15.4145, "radius": 120, "camera": { "from": 280, "hour": 14 } }
         ]

@@ -129,8 +129,12 @@ typedef struct provider_vector {
                  const double bbox[4], int max_count, uint8_t** out, size_t* out_len);
     const char* label;
     const char* url;
-    const char* layer;                // WFS type name; NULL when the URL names the collection
-    int page_size;                    // OGC API Features: items per request
+    const char* layer;   // WFS type name; NULL when the URL names the collection
+    bool northing_first; // boxes are asked with the northing first (driver_wfs_geojson)
+    int epsg;            // when the service knows the scene CRS under another code (driver_wfs_gml)
+    int page_size;       // OGC API Features: items per request
+    // Words of the error a service answers with where it has nothing (driver_wfs_gml).
+    const char* nothing_here;
     const provider_drop_rule_t* drop; // ends with an empty rule; NULL = keep everything
     const provider_file_t* files;     // by district (driver_shapefiles)
     size_t n_files;
@@ -295,7 +299,7 @@ extern const provider_t provider_be_bru;
 extern const provider_t provider_be_vlg;
 extern const provider_t provider_ee_maa;
 extern const provider_t provider_es_navarra, provider_es_pnoa_29, provider_es_pnoa_30,
-    provider_es_pnoa_31, provider_es_canarias;
+    provider_es_pnoa_31, provider_es_canarias, provider_pl_gugik;
 extern const provider_t provider_nz_linz;
 extern const provider_t provider_ca_on_15; // UTM zone
 extern const provider_t provider_ca_on_16;

@@ -47,7 +47,7 @@ static int cmp_int(const void* a, const void* b) {
 // over the place, for border areas covered by two countries.
 static const provider_t* choose_provider(step_context_t* ctx, const char* id, double lon,
                                          double lat) {
-    char countries[256];
+    char countries[512];
     provider_enabled_countries(countries, sizeof(countries));
     const provider_t* p = id ? provider_by_id(id) : provider_for_point(lon, lat);
     if (id && !p) {
@@ -215,7 +215,7 @@ const step_def_t canonicalize_location_def = {
     //        outline moves, so that a place cached under another provider is
     //        resolved anew. The step is cheap and downstream steps key on its
     //        output bytes, so scenes of unaffected places stay cached.
-    .version = 19, // v19: Spain. Bump with every new provider or revision
+    .version = 20, // v20: Poland, Spanish cadastre. Bump with every new provider or revision
 
     .reads = reads_arr,
     .n_reads = 1,
