@@ -32,6 +32,9 @@
   surveys of 2016 to 2024, photos of the cities of 7.5 to 10 cm. The photos have no infrared. Not in the location picker yet.
 - New shared driver: photos in PMTiles archives, of which only the tiles of the scene are read. The engine now needs `libwebp`.
 - A survey can go on where another one ends (`goes_on`): a scene on the line between them takes the points of both.
+- **Spain** (`es-pnoa-29`, `es-pnoa-30`, `es-pnoa-31`, `es-navarra`, `es-canarias`), without the Basque Country: laser points of the national
+  plan PNOA from the Open LiDAR Data archive, 8 to 10 per m² in Aragon and the east of Extremadura, about 5 in the Canary Islands,
+  10 to 70 in Navarra, 0.5 to 4 elsewhere; photos of 15 to 25 cm. In the location picker as `'es'`.
 - **Canada: New Brunswick** (`ca-nb`), the whole province: laser surveys of 2015 to 2025, photos, 1 m terrain model, building
   outlines and parcels of GeoNB; roofs too. The photos have no infrared. Not in the location picker yet.
 - New shared drivers: laser files listed by an ArcGIS service, and photos from an ArcGIS map service.

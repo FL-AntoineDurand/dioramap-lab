@@ -82,6 +82,15 @@ The credit is "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de".
 
 The credit is "GeoBasis-DE / LVermGeoRP (dl-de/by-2-0)".
 
+**Spain** (`www.ign.es`; laser points: COPC copies in the Open LiDAR Data archive, `open-lidar-data.s3.amazonaws.com`; address
+search of the picker: `www.cartociudad.es`):
+
+| Dataset | Source | Licence |
+|---|---|---|
+| PNOA LiDAR, second and third survey | Instituto Geográfico Nacional and CNIG, with the regions | CC BY 4.0, credit "scne.es" |
+| PNOA orthophotos (RGB, 15 to 25 cm) and base map | the same | CC BY 4.0, credit "scne.es" |
+| CartoCiudad addresses | the same | CC BY 4.0, credit "scne.es" |
+
 **Switzerland** (`data.geo.admin.ch`, `wms.geo.admin.ch`, `api3.geo.admin.ch`), with Liechtenstein:
 
 | Dataset | Source | Licence |

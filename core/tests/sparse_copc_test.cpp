@@ -156,8 +156,8 @@ int main(int argc, char** argv) {
         laz_pointbuf_t d;
         laz_pointbuf_init(&d);
         laz_attrbuf_t td = {};
-        check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, cls, &d, nullptr) == 0 &&
-                  laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, cls, &td, nullptr) ==
+        check(laz_extract_disc_from_tile(whole, file.size(), bbox, cx, cy, r, 8, LAZ_DROP(cls), &d, nullptr) == 0 &&
+                  laz_extract_attributes_from_tile(whole, file.size(), bbox, cx, cy, r, LAZ_DROP(cls), &td, nullptr) ==
                       0,
               "without one class");
         size_t kept = 0;

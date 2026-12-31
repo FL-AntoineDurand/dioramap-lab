@@ -24,7 +24,8 @@ static const provider_t* const g_providers[] = {
     &provider_ca_on_15,    &provider_ca_on_16,     &provider_ca_on_17,      &provider_ca_on_18,
     &provider_ca_qc_17,    &provider_ca_qc_18,     &provider_ca_qc_19,      &provider_ca_qc_20,
     &provider_ca_qc_21,    &provider_ca_vancouver, &provider_ca_chilliwack, &provider_ca_edmonton,
-    &provider_ca_red_deer, &provider_ca_winnipeg,
+    &provider_ca_red_deer, &provider_ca_winnipeg,  &provider_es_navarra,    &provider_es_pnoa_29,
+    &provider_es_pnoa_30,  &provider_es_pnoa_31,   &provider_es_canarias,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
@@ -179,9 +180,13 @@ int provider_read_location(step_context_t* ctx, provider_location_t* out) {
     return 0;
 }
 
-// noise_class as the drop_class of laz_extract_*.
-int provider_drop_class(const provider_t* p) {
-    return p && p->noise_class ? p->noise_class : LAZ_DROP_NONE;
+uint64_t provider_drop_classes(const provider_t* p) {
+    if (!p || p->noise_class == 0)
+        return LAZ_DROP_NONE;
+    uint64_t drop = p->noise_class == 7 ? LAZ_DROP_NOISE : LAZ_DROP(p->noise_class);
+    for (size_t i = 0; i < sizeof(p->more_noise) && p->more_noise[i] != 0; i++)
+        drop |= LAZ_DROP(p->more_noise[i]);
+    return drop;
 }
 
 void provider_map_classes(const provider_t* p, uint8_t* classes, size_t n) {

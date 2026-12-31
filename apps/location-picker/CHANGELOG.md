@@ -36,6 +36,8 @@ embedder-visible breaking changes.
   list of buildings of `services2.arcgis.com` (add both to a strict CSP). The search needs a house
   number, and a ZIP code or a town. Many places have no address there, California none at all:
   use the map.
+- **Spain** (`'es'`): map and photos from `www.ign.es`, addresses, streets and towns from
+  `www.cartociudad.es` (add both to a strict CSP). The place of a street or town is asked when it is chosen.
 - With several countries, a result that also has the house number of the search comes first of all,
   then the one that holds more of its words.
 - The start view fits the chosen countries, and is no longer empty with `'be'` or `'de'` alone.

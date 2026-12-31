@@ -58,6 +58,7 @@ The buildings are [textured models](#building-models-in-the-viewer), an option o
 | [The Netherlands](docs/gallery/netherlands.md) | all | AHN |
 | [Belgium](docs/gallery/belgium.md) | Flanders and Brussels | DHMV II |
 | [Germany](docs/gallery/germany.md) | Bavaria, Berlin, Rhineland-Palatinate, Saarland, Saxony, and the published part of Brandenburg | one survey per state |
+| [Spain](docs/gallery/spain.md) | all but the Basque Country | PNOA LiDAR |
 | [Switzerland](docs/gallery/switzerland.md) | all, with Liechtenstein | swissSURFACE3D |
 | [Estonia](docs/gallery/estonia.md) | all | Maa- ja Ruumiamet |
 | [United States](docs/gallery/united-states.md) | where a 3DEP survey is published, without Alaska and Hawaii | USGS 3DEP |

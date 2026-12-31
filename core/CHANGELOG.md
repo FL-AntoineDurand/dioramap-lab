@@ -28,6 +28,8 @@ What a change means for scenes and models is in the main [CHANGELOG.md](../CHANG
   and `laz_ground_sums` adds up ground heights in a grid.
 - Provider `ch-swisstopo`. Item format `"las"` for LAS files, zipped or not.
 - Providers `ee-maa` and `de-sl`. Leaving out class 7 (`LAZ_DROP_NOISE`) also leaves out class 18.
+- `laz_extract_*` take a set of classes to leave out, one bit per class (`LAZ_DROP(c)`), no longer a single one.
+- Providers `es-navarra`, `es-pnoa-29`, `es-pnoa-30`, `es-pnoa-31` and `es-canarias`.
 
 ## 0.3.0 — 2026-11-25 (failure reports end to end; extension seams)
 
