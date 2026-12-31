@@ -24,6 +24,7 @@
 #include "v3/runner.h"
 #include "v3/store.h"
 
+#include "grid-knn.h"
 #include "kd_tree.h"
 #include "normals-steps.h"
 #include "pca.h"
@@ -631,7 +632,72 @@ static void test_compute_spacing_few_points_fallback(void) {
 
 // ----------------------------------------------------------------------------
 
+// ─── the search of the GPU version ─────────────────────────────────
+
+static int cmp_cube(const void* a, const void* b) {
+    const int32_t *x = a, *y = b;   // cube, point
+    return x[0] != y[0] ? (x[0] > y[0]) - (x[0] < y[0]) : (x[1] > y[1]) - (x[1] < y[1]);
+}
+
+// Same distances as the tree, from grids of any size; larger cubes for the points
+// that a grid leaves open.
+static void test_grid_knn_like_tree(void) {
+    enum { N = 3000, K = 16 };
+    double* pts = malloc(3 * N * sizeof(double));
+    double* sorted = malloc(3 * N * sizeof(double));
+    int32_t* keys = malloc(2 * N * sizeof(int32_t));
+    int32_t* original = malloc(N * sizeof(int32_t));
+    srand(7);
+    for (int i = 0; i < N; i++) {
+        // A rough ground in centimetres, with many equal distances, a wall, and strays.
+        const bool wall = i % 5 == 0, stray = i % 500 == 0;
+        pts[3 * i] = 400000.0 + (wall ? 10.0 : (rand() % 2000) * 0.01);
+        pts[3 * i + 1] = 6500000.0 + (rand() % 2000) * 0.01;
+        pts[3 * i + 2] = stray ? 90.0 + i * 0.01 : wall ? (rand() % 800) * 0.01 : (rand() % 20) * 0.01;
+    }
+    kd_tree_t tree;
+    CHECK(kd_build(&tree, pts, N) == 0);
+    const double cells[] = {0.3, 1.0, 5.0, 200.0};
+    int open_points = 0, wrong = 0;
+    for (size_t c = 0; c < sizeof(cells) / sizeof(cells[0]); c++) {
+        knn_grid_t g = {.lo = {400000.0, 6500000.0, 0.0}, .cell = cells[c]};
+        const double size[3] = {20.0, 20.0, 125.0};
+        for (int a = 0; a < 3; a++) g.n[a] = (int32_t)(size[a] / g.cell) + 1;
+        const size_t cubes = (size_t)g.n[0] * (size_t)g.n[1] * (size_t)g.n[2];
+        int32_t* start = calloc(cubes + 1, sizeof(int32_t));
+        for (int i = 0; i < N; i++) {
+            const double* p = &pts[3 * i];
+            keys[2 * i] = grid_cube(&g, grid_at(&g, 0, p[0]), grid_at(&g, 1, p[1]), grid_at(&g, 2, p[2]));
+            keys[2 * i + 1] = i;
+            start[keys[2 * i] + 1]++;
+        }
+        for (size_t i = 0; i < cubes; i++) start[i + 1] += start[i];
+        qsort(keys, N, 2 * sizeof(int32_t), cmp_cube);
+        for (int i = 0; i < N; i++) {
+            original[i] = keys[2 * i + 1];
+            memcpy(&sorted[3 * i], &pts[3 * original[i]], 3 * sizeof(double));
+        }
+        g.start = start;
+        g.positions = sorted;
+        g.original = original;
+        for (int i = 0; i < N; i++) {
+            kd_neighbor_t a[K], b[K];
+            int na = 0, nb = 0;
+            CHECK(kd_knn(&tree, &pts[3 * i], K, a, &na) == 0);
+            if (!grid_knn(&g, &pts[3 * i], K, 2, b, &nb)) { open_points++; continue; }
+            wrong += na != nb;
+            for (int j = 0; j < na && na == nb; j++) wrong += a[j].dist_sq != b[j].dist_sq;
+        }
+        free(start);
+    }
+    CHECK(wrong == 0);
+    CHECK(open_points > 0);
+    kd_free(&tree);
+    free(pts); free(sorted); free(keys); free(original);
+}
+
 int main(void) {
+    test_grid_knn_like_tree();
     test_kdtree_random_matches_brute();
     test_kdtree_query_at_existing_point();
     test_kdtree_empty_and_single();
