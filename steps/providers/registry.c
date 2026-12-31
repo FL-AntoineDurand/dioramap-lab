@@ -15,15 +15,16 @@
 // that places covered before keep their provider. New Brunswick is the exception: its
 // outline follows the rivers that make the border, the one of the United States does not.
 static const provider_t* const g_providers[] = {
-    &provider_fr_ign,     &provider_nl_ahn,     &provider_de_be,      &provider_de_sn,
-    &provider_de_bb,      &provider_de_sl,      &provider_de_by,      &provider_de_rp,
-    &provider_ee_maa,     &provider_be_bru,     &provider_be_vlg,     &provider_ch_swisstopo,
-    &provider_ca_nb,      &provider_us_3dep_10, &provider_us_3dep_11, &provider_us_3dep_12,
-    &provider_us_3dep_13, &provider_us_3dep_14, &provider_us_3dep_15, &provider_us_3dep_16,
-    &provider_us_3dep_17, &provider_us_3dep_18, &provider_us_3dep_19, &provider_nz_linz,
-    &provider_ca_on_15,   &provider_ca_on_16,   &provider_ca_on_17,   &provider_ca_on_18,
-    &provider_ca_qc_17,   &provider_ca_qc_18,   &provider_ca_qc_19,   &provider_ca_qc_20,
-    &provider_ca_qc_21,
+    &provider_fr_ign,      &provider_nl_ahn,       &provider_de_be,         &provider_de_sn,
+    &provider_de_bb,       &provider_de_sl,        &provider_de_by,         &provider_de_rp,
+    &provider_ee_maa,      &provider_be_bru,       &provider_be_vlg,        &provider_ch_swisstopo,
+    &provider_ca_nb,       &provider_us_3dep_10,   &provider_us_3dep_11,    &provider_us_3dep_12,
+    &provider_us_3dep_13,  &provider_us_3dep_14,   &provider_us_3dep_15,    &provider_us_3dep_16,
+    &provider_us_3dep_17,  &provider_us_3dep_18,   &provider_us_3dep_19,    &provider_nz_linz,
+    &provider_ca_on_15,    &provider_ca_on_16,     &provider_ca_on_17,      &provider_ca_on_18,
+    &provider_ca_qc_17,    &provider_ca_qc_18,     &provider_ca_qc_19,      &provider_ca_qc_20,
+    &provider_ca_qc_21,    &provider_ca_vancouver, &provider_ca_chilliwack, &provider_ca_edmonton,
+    &provider_ca_red_deer, &provider_ca_winnipeg,
 };
 #define N_PROVIDERS (sizeof(g_providers) / sizeof(g_providers[0]))
 
