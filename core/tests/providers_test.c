@@ -202,7 +202,7 @@ static void test_descriptors(void) {
 }
 
 static void test_enable(void) {
-    char err[128] = {0}, names[256];
+    char err[128] = {0}, names[512];
     check(provider_enable_only("fr-ign", err, sizeof(err)) == 0, "enable one");
     check(provider_is_enabled(&provider_fr_ign), "France on");
     check(!provider_is_enabled(&provider_nl_ahn), "Netherlands off");
