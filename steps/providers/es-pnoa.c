@@ -428,6 +428,10 @@ static const provider_class_map_t k_classes_navarra[] = {
     {0, 1}, {8, 1}, {21, 1}, {22, 2}, {23, 3}, {24, 4}, {25, 5}, {26, 6}, {32, 17},
 };
 
+// The cadastre has the Canary Islands as WGS 84 / UTM 28N, the same coordinates to
+// better than a metre, and answers "No records" to their own code.
+#define CADASTRE_EPSG(epsg) ((epsg) == 4083 ? 32628 : (epsg))
+
 // Greenness measured at 15 places: at 0.02, 42% of the points the survey calls high
 // vegetation are green, most others being in the shade, and 5% of the points on roofs.
 #define ZONE(name, id_text, epsg_code, ring, west, east, surveys, classes, cadastre, ...)          \
@@ -460,11 +464,13 @@ static const provider_class_map_t k_classes_navarra[] = {
         .buildings = {.fetch = cadastre,                                                           \
                       .label = "Spanish cadastre, buildings",                                      \
                       .url = "https://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx",                     \
+                      .epsg = CADASTRE_EPSG(epsg_code),                                            \
                       .layer = "BU.BUILDING",                                                      \
                       .nothing_here = "No records"},                                               \
         .parcels = {.fetch = cadastre,                                                             \
                     .label = "Spanish cadastre, parcels",                                          \
                     .url = "https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx",                       \
+                    .epsg = CADASTRE_EPSG(epsg_code),                                              \
                     .layer = "CP.CADASTRALPARCEL",                                                 \
                     .nothing_here = "No records"},                                                 \
         .class_map = classes,                                                                      \

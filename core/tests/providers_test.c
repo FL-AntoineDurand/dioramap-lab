@@ -105,6 +105,7 @@ static void test_places(void) {
     expect_place(35.8894, -5.3165, "es-pnoa-30", "Ceuta");
     expect_place(35.2923, -2.9381, "es-pnoa-30", "Melilla");
     expect_place(28.4682, -16.2546, "es-canarias", "Santa Cruz de Tenerife");
+    check(provider_by_id("es-canarias")->buildings.epsg == 32628, "the cadastre's code there");
     expect_place(43.3390, -1.7890, "es-pnoa-30", "Irun");
     expect_place(50.0617, 19.9373, "pl-gugik", "Kraków");
     expect_place(54.3486, 18.6532, "pl-gugik", "Gdańsk");

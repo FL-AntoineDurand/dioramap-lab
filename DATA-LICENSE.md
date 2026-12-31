@@ -90,7 +90,7 @@ search of the picker: `www.cartociudad.es`):
 | PNOA LiDAR, second and third survey | Instituto Geográfico Nacional and CNIG, with the regions | CC BY 4.0, credit "scne.es" |
 | PNOA orthophotos (RGB, 15 to 25 cm) and base map | the same | CC BY 4.0, credit "scne.es" |
 | CartoCiudad addresses | the same | CC BY 4.0, credit "scne.es" |
-| Buildings and parcels (`ovc.catastro.meh.es`) | Dirección General del Catastro | [licence](https://www.catastro.hacienda.gob.es/webinspire/documentos/Licencia_en.pdf), credit "Dirección General del Catastro" |
+| Buildings and parcels (`ovc.catastro.meh.es`) | Dirección General del Catastro | [own licence](https://www.catastro.hacienda.gob.es/webinspire/documentos/Licencia_en.pdf): commercial use allowed for products that transform the data; the original data may not be passed on or sold, nor the result be called cadastral information. Credit "Dirección General del Catastro" |
 
 **Poland** (`mapy.geoportal.gov.pl`; laser points: COPC copies in the Open LiDAR Data archive):
 

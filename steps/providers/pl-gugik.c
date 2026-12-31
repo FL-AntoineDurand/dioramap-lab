@@ -121,7 +121,9 @@ const provider_t provider_pl_gugik = {
                   .n_surveys = sizeof(k_photos) / sizeof(k_photos[0]),
                   .max_px = 4096,
                   .northing_first = true},
-    // No infrared service: files only, not everywhere.
+    // No infrared service: files only, not everywhere. Greenness measured at ten places:
+    // at 0.02, 37 to 89% of the points the survey calls high vegetation are green, and 0
+    // to 3% of the points on buildings. The lowest is a photo of trees without leaves.
     .ortho_nir = {.fetch = driver_greenness,
                   .label = "GUGiK greenness",
                   .red_channel = 1,

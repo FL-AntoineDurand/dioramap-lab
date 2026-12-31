@@ -122,12 +122,13 @@ static bool says_nothing_here(const provider_vector_t* src, const fetch_response
 int driver_wfs_gml(step_context_t* ctx, const provider_t* p, const provider_vector_t* src,
                    const double bbox[4], int max_count, uint8_t** out, size_t* out_len) {
     char url[2048];
-    int n = snprintf(url, sizeof(url),
-                     "%s?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=%s&COUNT=%d"
-                     "&SRSNAME=urn:ogc:def:crs:EPSG::%d"
-                     "&BBOX=%.3f,%.3f,%.3f,%.3f,urn:ogc:def:crs:EPSG::%d",
-                     src->url, src->layer, max_count, p->epsg, bbox[0], bbox[1], bbox[2], bbox[3],
-                     p->epsg);
+    const int epsg = src->epsg ? src->epsg : p->epsg;
+    int n =
+        snprintf(url, sizeof(url),
+                 "%s?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=%s&COUNT=%d"
+                 "&SRSNAME=urn:ogc:def:crs:EPSG::%d"
+                 "&BBOX=%.3f,%.3f,%.3f,%.3f,urn:ogc:def:crs:EPSG::%d",
+                 src->url, src->layer, max_count, epsg, bbox[0], bbox[1], bbox[2], bbox[3], epsg);
     if (n < 0 || (size_t)n >= sizeof(url))
         return step_fail(ctx, V3_ERR_INTERNAL, "request URL does not fit in %zu bytes",
                          sizeof(url));

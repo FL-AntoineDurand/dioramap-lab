@@ -700,7 +700,9 @@ buildings and parcels from the services of geoportal.gov.pl. Terrain comes from 
 **Known limits in Poland**
 
 - The archive has about half of the country: not most of the north-east, the centre and the east, except the towns.
-- Some places have no photo of 10 cm (seen in Łeba).
+- Some places have no photo of 10 cm (seen in Łeba, which fails with `NO_DATA`). Where the photos stop inside a scene, the rest is white.
+- Up to 60% of the points have no class of their own: those of overlapping flight lines.
+- Trees photographed without leaves are not recognised by colour.
 - Towns right at the German border can be served by the German survey, whose outline goes a little over the border (seen in Słubice).
 - The servers refuse the address of some cloud machines.
 
