@@ -22,7 +22,8 @@ import numpy as np
 import render
 import watertight
 from graph import read_buildings
-from houses import House, catalogue, flat, gable, random_bare, random_clutter, random_houses, random_patchy, random_rows, random_wings
+from houses import House, catalogue, flat, gable, random_bare, random_clutter, random_cross, random_houses
+from houses import random_patchy, random_rows, random_wings
 from rooftop import with_trees
 from scan import scan, write_case
 from score import score
@@ -221,6 +222,7 @@ def main():
     ap.add_argument("--random", type=int, metavar="N", help="score N random houses, without baseline")
     ap.add_argument("--patchy", action="store_true", help="with --random: bent rows with bare patches in the scan")
     ap.add_argument("--wings", action="store_true", help="with --random: houses with wings and round towers at several heights")
+    ap.add_argument("--cross", action="store_true", help="with --random: long gables cut in two by a cross wing or a taller block")
     ap.add_argument("--rows", action="store_true", help="with --random: rows of three to five houses, each with a model of its own")
     ap.add_argument("--bare", action="store_true", help="with --random: N plain houses and N with wings, with bare places along ridges, hips and valleys")
     ap.add_argument("--clutter", action="store_true", help="with --random: N plain houses and N with wings, with trees, hedges, low boxes and ledges at their walls")
@@ -237,15 +239,15 @@ def main():
         return self_test()
     if not args.bin or not args.out:
         ap.error("--bin and --out are required")
-    if (args.patchy or args.wings or args.rows or args.bare or args.clutter) and not args.random:
-        ap.error("--patchy, --wings, --rows, --bare and --clutter go with --random")
+    if (args.patchy or args.wings or args.rows or args.bare or args.clutter or args.cross) and not args.random:
+        ap.error("--patchy, --wings, --rows, --bare, --clutter and --cross go with --random")
     other_scan = args.one_side or args.trees or args.windows or args.pulses is not None
     if args.pulses is not None and args.pulses <= 0:
         ap.error("--pulses must be more than 0")
     if (args.random or other_scan) and args.save_baseline:
         ap.error("the baseline only holds catalogue houses")
     make = (random_patchy if args.patchy else random_wings if args.wings else random_rows if args.rows
-            else random_bare if args.bare else random_clutter if args.clutter else random_houses)
+            else random_cross if args.cross else random_bare if args.bare else random_clutter if args.clutter else random_houses)
     houses = make(args.random, args.seed) if args.random else catalogue()
     for i, house in enumerate(houses.values()):
         house.one_side = args.one_side

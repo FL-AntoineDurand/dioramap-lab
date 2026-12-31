@@ -476,6 +476,28 @@ def random_wings(count, seed):
     return out
 
 
+def random_cross(count, seed):
+    """Random long gables cut in two by a cross wing or a taller block, so that two roofs lie on one plane."""
+    rng = np.random.default_rng(seed + 9000)
+    pick = lambda lo, hi: float(rng.uniform(lo, hi))
+    out = {}
+    for k in range(count):
+        w, l, eave, deg = pick(7.5, 10), pick(17, 24), pick(4, 6), pick(0, 180)
+        ridge, over = eave + pick(2.2, 3.6), pick(0.0, 0.4)
+        wide, y = pick(4.5, 7), pick(-2, 2)
+        a = np.radians(deg)
+        at = (-y * np.sin(a), y * np.cos(a))
+        kind = ("same", "taller", "block")[k % 3]
+        if kind == "block":
+            cut = flat(w + pick(0.5, 3), wide, ridge + pick(0.5, 2.5), at=at, deg=deg)
+        else:
+            up = 0.0 if kind == "same" else pick(0.6, 2)
+            cut = gable(wide, w + pick(2, 5), eave + up, ridge + up, at=at, deg=deg + 90, overhang=over)
+        name = f"cross-{seed}-{k:02d}-{kind}"
+        out[name] = House(name, [gable(w, l, eave, ridge, deg=deg, overhang=over), cut])
+    return out
+
+
 def random_bare(count, seed):
     """Random gables, hips and houses with wings, with bare places along the lines where roofs meet."""
     rng = np.random.default_rng(seed + 5000)

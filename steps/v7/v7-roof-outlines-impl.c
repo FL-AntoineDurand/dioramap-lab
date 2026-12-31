@@ -45,6 +45,8 @@
 #define MIN_SIDE_M     0.35    // shortest side
 #define REACH_M        1.2     // furthest corner from the contour, plus what is hidden there
 #define OUTER_PART     0.95    // a side lies further out than this part of its contour
+#define APART_M        0.75    // points of a plane this far outside a roof are not on that roof
+#define MIN_NEXT_M2    4.0     // a further roof on the same plane
 
 typedef struct vec { double x, y; } vec_t;
 
@@ -245,7 +247,9 @@ static int roll(const v7_ro_scan_t* s, int p, vec_t* hub) {
                 const int q = (int)s->idx[i];
                 const vec_t d = {s->xy[2 * q] - at.x, s->xy[2 * q + 1] - at.y};
                 const double len = hypot(d.x, d.y);
-                if (len < 1e-6 || len > 2.0 * WHEEL_M) continue;
+                // Two points exactly a wheel apart: it slips through. If it stopped, it
+                // would touch both from both sides, and roll to and fro for ever.
+                if (len < 1e-6 || len > 2.0 * WHEEL_M - 1e-6) continue;
                 const double h = sqrt(fmax(0.0, WHEEL_M * WHEEL_M - 0.25 * len * len)) / len;
                 const vec_t e = {0.5 * d.x + h * d.y, 0.5 * d.y - h * d.x};   // hub from p, touching both
                 double turn = atan2(e.y, e.x) - from;
@@ -920,4 +924,46 @@ done:
     free(limits);
     if (rc != 0) { free(*out); *out = NULL; *n_out = 0; }
     return rc;
+}
+
+// ── More roofs on one plane ───────────────────────────────────────
+
+static bool ring_covers(const vec_t* ring, size_t n, vec_t p) {
+    bool in = false;
+    for (size_t i = 0, j = n - 1; i < n; j = i++) {
+        const vec_t a = ring[j], b = ring[i];
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)) in = !in;
+    }
+    return in;
+}
+
+static double ring_dist(const vec_t* ring, size_t n, vec_t p) {
+    double least = INFINITY;
+    for (size_t i = 0, j = n - 1; i < n; j = i++) {
+        const vec_t d = sub(ring[i], ring[j]), v = sub(p, ring[j]);
+        const double len2 = dot(d, d), t = len2 > 0.0 ? fmax(0.0, fmin(1.0, dot(v, d) / len2)) : 0.0;
+        least = fmin(least, hypot(v.x - t * d.x, v.y - t * d.y));
+    }
+    return least;
+}
+
+size_t v7_ro_points_left(const double* ring, size_t n_ring, double* xy, size_t n) {
+    const vec_t* r = (const vec_t*)(const void*)ring;
+    size_t left = 0;
+    for (size_t i = 0; i < n; i++) {
+        const vec_t p = {xy[2 * i], xy[2 * i + 1]};
+        if (ring_covers(r, n_ring, p) || ring_dist(r, n_ring, p) < APART_M) continue;
+        xy[2 * left] = p.x;
+        xy[2 * left++ + 1] = p.y;
+    }
+    return left;
+}
+
+bool v7_ro_is_next_roof(const double* ring, size_t n_ring, const double* xy, size_t n, const v7_ro_scan_t* scan) {
+    const vec_t* r = (const vec_t*)(const void*)ring;
+    if (ring_area(r, (int)n_ring) < MIN_NEXT_M2) return false;
+    size_t mine = 0, seen = 0;
+    for (size_t i = 0; i < n; i++) mine += ring_covers(r, n_ring, (vec_t){xy[2 * i], xy[2 * i + 1]});
+    for (size_t i = 0; i < scan->n; i++) seen += ring_covers(r, n_ring, (vec_t){scan->xy[2 * i], scan->xy[2 * i + 1]});
+    return mine >= MIN_POINTS && 2 * mine >= seen;
 }

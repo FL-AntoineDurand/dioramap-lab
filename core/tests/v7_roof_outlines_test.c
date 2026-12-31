@@ -230,6 +230,40 @@ static void test_stray_point(void) {
     CHECK(n_out == 4 && fabs(area() - before) < 0.3);
 }
 
+// Two groups of points exactly as far apart as the wheel is wide. It must not
+// roll to and fro between them.
+static void test_a_wheel_apart(void) {
+    n_all = n_roof = 0;
+    for (int y = 0; y <= 6; y++)
+        for (int x = 0; x <= 12; x++) add(0.5 * x, 0.5 * y, ROOF);
+    for (int y = 0; y <= 2; y++) add(7.5, 0.5 * y, ROOF);
+    free(out);
+    CHECK(v7_ro_outline(roof, n_roof, 0.0, ROOF, NULL, NULL, 0, &out, &n_out) == 0);
+    CHECK(n_out == 4 && fabs(area() - 18.0) < 1.0);
+}
+
+// Something else lies between two parts of one plane: the second part is
+// another roof, unless it is a scrap or mostly shows something else.
+static void test_next_roof(void) {
+    sample(two_parts);
+    CHECK(draw(0.0, NULL, 0) == 0);
+    CHECK(fabs(area() - 18.0) < 1.5);                           // x from 0 to 3
+    const size_t left = v7_ro_points_left(out, n_out, roof, n_roof);
+    CHECK(left > 80 && left < n_roof);
+    for (size_t i = 0; i < left; i++) CHECK(roof[2 * i] > 7.0);
+    n_roof = left;
+    CHECK(draw(0.0, NULL, 0) == 0);
+    CHECK(fabs(area() - 15.0) < 2.0);                           // from 7.5 to 10
+    v7_ro_scan_t scan;
+    if (v7_ro_scan_init(&scan, all, owner, n_all) != 0) { CHECK(false); return; }
+    CHECK(v7_ro_is_next_roof(out, n_out, roof, n_roof, &scan));
+    CHECK(!v7_ro_is_next_roof(out, n_out, roof, n_roof / 3, &scan));
+    const double scrap[8] = {8, 1, 9.5, 1, 9.5, 3, 8, 3};
+    CHECK(!v7_ro_is_next_roof(scrap, 4, roof, n_roof, &scan));
+    v7_ro_scan_free(&scan);
+    CHECK(v7_ro_points_left(out, n_out, roof, n_roof) == 0);
+}
+
 static void test_too_little(void) {
     n_all = n_roof = 0;
     CHECK(draw(0.0, NULL, 0) == 0 && n_out == 0);
@@ -251,6 +285,8 @@ int main(void) {
     test_trees();
     test_hidden_end();
     test_stray_point();
+    test_a_wheel_apart();
+    test_next_roof();
     test_too_little();
     free(out);
     printf("v7_roof_outlines_test: %d checks, %d failed\n", g_checks, g_failed);

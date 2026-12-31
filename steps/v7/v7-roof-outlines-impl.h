@@ -29,6 +29,7 @@
 #ifndef V3_STEPS_V7_ROOF_OUTLINES_IMPL_H
 #define V3_STEPS_V7_ROOF_OUTLINES_IMPL_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -88,6 +89,22 @@ int v7_ro_scan_at_roof(v7_ro_scan_t* s, const v7_ro_scan_t* scan, const v7_ro_be
 */
 int v7_ro_outline(const double* xy, size_t n, double angle, int own, const v7_ro_scan_t* scan,
                   const v7_ro_disc_t* hidden, size_t n_hidden, double** out, size_t* n_out);
+
+// Two roofs can lie on one plane, with something else between them. After the
+// outline `ring` of n_ring corners: moves the points of the plane that are not
+// on that roof to the front of xy, and returns their number.
+/*@
+  requires n_ring >= 3 && \valid_read(ring + (0 .. 2 * n_ring - 1));
+  requires n == 0 || \valid(xy + (0 .. 2 * n - 1));
+  assigns xy[0 .. 2 * n - 1];
+  ensures \result <= n;
+*/
+size_t v7_ro_points_left(const double* ring, size_t n_ring, double* xy, size_t n);
+
+// Is the outline of such points another roof? xy are the n points it was drawn
+// around. Scraps are not, nor is a place where more than half of the points of
+// the scan are on something else.
+bool v7_ro_is_next_roof(const double* ring, size_t n_ring, const double* xy, size_t n, const v7_ro_scan_t* scan);
 
 #ifdef __cplusplus
 }

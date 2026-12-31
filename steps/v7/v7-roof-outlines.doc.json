@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "step": "v7-roof-outlines",
-  "step_version": 4,
+  "step_version": 5,
   "summary": "Draws the outline of every roof from its laser points, in plan, as whole straight sides. Corners are never searched for: they are the places where two sides meet. An edge only counts where the laser saw something else beyond it, at the height of the roof.",
   "phases": [
     {"id": "0", "name": "The scan at the height of the roof", "description": "Every roof looks at the scan in its own plane. A point more than 2 cm under the plane goes to where its laser beam crossed the plane (bi-directions): the beam came down there, so there is no roof at that place. Beside a wall the ground is only seen some way out, but the beams that reach it came down close to the eave. Points above the plane stay where they are, except plants (classes 3 to 5) more than 0.3 m above it, which are left out: a tree over a roof does not end it. Points up to 15 m from the roof are looked at."},
@@ -10,12 +10,13 @@
     {"id": "C", "name": "Evidence", "description": "A sample more than 0.4 m from every point of the roof does not count: the wheel cuts across inner corners and over bare places. The others show where the roof ends when something else was seen within 0.35 m beyond them. From there to 0.7 m they count less and less, further away or within 0.6 m of a round tower not at all. The hidden length between two samples is kept."},
     {"id": "D", "name": "Sides", "description": "Of all ways to divide the contour into straight sides, the cheapest one (dynamic programming). A side costs 3, plus the squared distance to its samples in units of 0.1 m, plus 3 when it runs neither along nor across the slope. A flat roof uses the main direction of the building. No side has to cross a hidden piece."},
     {"id": "E", "name": "Corners", "description": "Each side is moved out to the 95th percentile of its samples. Neighbouring sides meet in a corner when that lies within 1.2 m of the contour, plus the hidden length there, else they are joined by a step. When two sides run opposite ways and the end between them is hidden, a side across closes it, just beyond the last points of the roof (all but two, which may be strays). Where the outline crosses itself, the larger loop is kept."},
-    {"id": "F", "name": "Bare places beside the roof", "description": "The laser sees something everywhere, so a roof ends where something else was seen, not where its points stop. When the roof touches a bare place inside the hull of the roofs of its building, B to E run once more with points laid there too, up to 4 m from the roof. They do not cross the line of a side that is known by more than 0.2 m. A side is known when something was seen beyond it over 1 m. The edge of the laid points counts a tenth of an edge with points."}
+    {"id": "F", "name": "Bare places beside the roof", "description": "The laser sees something everywhere, so a roof ends where something else was seen, not where its points stop. When the roof touches a bare place inside the hull of the roofs of its building, B to E run once more with points laid there too, up to 4 m from the roof. They do not cross the line of a side that is known by more than 0.2 m. A side is known when something was seen beyond it over 1 m. The edge of the laid points counts a tenth of an edge with points."},
+    {"id": "G", "name": "More roofs on one plane", "description": "A cross wing can cut a slope in two, and two houses can have roofs on one plane. The points of the plane more than 0.75 m outside the outline go through A to F again, until none are left. Such a further outline counts when it has at least 4 m2, and at least half of the points of the scan in it are its own."}
   ],
   "parameters": [],
   "reads": ["lidar-positions", "bi-directions", "lidar-classifications", "per-building-records", "building-local-frames", "grm-owner", "round-parts", "boundary-topology-roof-graph"],
   "writes": [
-    {"name": "roof-outlines-graph", "description": "The graph of v7-boundary-topology with CORNERS and POLYGON_PATHS replaced by the outlines, one per roof, counter-clockwise from above. Roofs with fewer than 12 points or less than 0.3 m2 get none. No holes, and no outlines for walls and the ground."}
+    {"name": "roof-outlines-graph", "description": "The graph of v7-boundary-topology with CORNERS and POLYGON_PATHS replaced by the outlines, one per roof, counter-clockwise from above. Roofs on one plane have the same plane id. Roofs with fewer than 12 points or less than 0.3 m2 get none. No holes, and no outlines for walls and the ground."}
   ],
   "open_questions": [
     "Outlines have no holes: a courtyard is found by v7-close-shape, from the laser points.",
